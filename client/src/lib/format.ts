@@ -88,6 +88,7 @@ export const FOLDERS: { key: Folder; label: string; short: string; hint: string 
   { key: 'income', label: tr('دخل من فاتورة خارجية'), short: tr('دخل خارجي'), hint: tr('فاتورة عملتها برا البرنامج') },
   { key: 'bank', label: tr('كشف حساب البنك'), short: tr('كشف بنك'), hint: tr('كشف الحساب الشهري') },
   { key: 'loan', label: tr('قروض وتمويل'), short: tr('قرض'), hint: tr('مصاري استلفتها للشركة أو رجّعتها — مو دخل ولا مصروف') },
+  { key: 'register', label: tr('الكاسة'), short: tr('الكاسة'), hint: tr('إقفال الكاسة كل يوم وملفات الكاسة للمحاسب') },
 ];
 
 /** VAT contained in a gross amount (119,00 € at 19 % → 19,00 €) */

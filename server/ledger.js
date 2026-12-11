@@ -43,6 +43,22 @@ export function entriesBetween(start, end) {
 
 const sum = (arr, fn) => arr.reduce((s, x) => s + (fn(x) || 0), 0);
 
+/** A cash register entry's own data (daily closing or file), or null. */
+export function registerOf(e) {
+  if (e?.folder !== 'register' || !e.register_json) return null;
+  try { return JSON.parse(e.register_json); } catch { return null; }
+}
+
+/** Gross amounts per VAT rate of an income entry: a register closing has several, other entries one. */
+export function vatLinesOf(e) {
+  const r = registerOf(e);
+  if (r?.kind === 'file') return [];
+  if (r && Array.isArray(r.vat) && r.vat.length) return r.vat.map((l) => ({ rate: Number(l.rate) || 0, gross_cents: Number(l.gross_cents) || 0 }));
+  const rate = Number(e.vat_rate) || 0;
+  return rate ? [{ rate, gross_cents: e.amount_cents }] : [];
+}
+const vatOfEntry = (e) => vatLinesOf(e).reduce((s, l) => s + vatPart(l.gross_cents, l.rate), 0);
+
 /**
  * All figures of a period. `invoices`/`entries` may be passed in when the caller already loaded them.
  * Returned money is in cents; *_net = without VAT that can be passed on / deducted.
@@ -67,10 +83,14 @@ export function periodFigures(start, end, { invoices = invoicesBetween(start, en
     const t = computeTotals(inv.items, inv.tax_mode, inv.tax_treatment || 'auto');
     for (const l of t.taxLines) addOut(l.rate, l.base_cents, l.tax_cents);
   }
-  for (const e of list('income')) {
-    if (!deductible(e)) continue;
-    const tax = vatPart(e.amount_cents, e.vat_rate);
-    addOut(Number(e.vat_rate), e.amount_cents - tax, tax);
+  // manual income and the cash register's daily closings (VAT charged from the day the company charges VAT)
+  const charged = (e) => since !== null && e.date >= since;
+  for (const e of [...list('income'), ...list('register')]) {
+    if (!charged(e)) continue;
+    for (const l of vatLinesOf(e)) {
+      const tax = vatPart(l.gross_cents, l.rate);
+      addOut(l.rate, l.gross_cents - tax, tax);
+    }
   }
   // Input VAT (Vorsteuer) from receipts — only deductible from the day the company charges VAT itself
   const vin = {};
@@ -91,11 +111,12 @@ export function periodFigures(start, end, { invoices = invoicesBetween(start, en
   const incomeInvoices = sum(invoices, (i) => i.total_cents);
   const incomeInvoicesNet = sum(invoices, (i) => i.net_cents);
   const incomeManual = sum(list('income'), (e) => e.amount_cents);
-  const incomeManualVat = sum(list('income').filter(deductible), (e) => vatPart(e.amount_cents, e.vat_rate));
+  const incomeRegister = sum(list('register'), (e) => e.amount_cents); // register files have 0
+  const incomeManualVat = sum([...list('income'), ...list('register')].filter(charged), vatOfEntry);
   const expenses = sum(EXPENSE_FOLDERS.flatMap(list), (e) => e.amount_cents);
   const vatIn = Object.values(vin).reduce((s, l) => s + l.tax_cents, 0);
   const vatOut = Object.values(out).reduce((s, l) => s + l.tax_cents, 0);
-  const incomeNet = incomeInvoicesNet + incomeManual - incomeManualVat;
+  const incomeNet = incomeInvoicesNet + incomeManual + incomeRegister - incomeManualVat;
   const expensesNet = expenses - vatIn;
   const loansReceived = sum(list('loan').filter((e) => e.loan_kind !== 'repaid'), (e) => e.amount_cents);
   const loansRepaid = sum(list('loan').filter((e) => e.loan_kind === 'repaid'), (e) => e.amount_cents);
@@ -103,9 +124,13 @@ export function periodFigures(start, end, { invoices = invoicesBetween(start, en
   return {
     byFolder,
     totals: {
-      income_cents: incomeInvoices + incomeManual,
+      income_cents: incomeInvoices + incomeManual + incomeRegister,
       income_invoices_cents: incomeInvoices,
       income_manual_cents: incomeManual,
+      register_cents: incomeRegister,
+      register_cash_cents: sum(list('register'), (e) => registerOf(e)?.cash_cents),
+      register_card_cents: sum(list('register'), (e) => registerOf(e)?.card_cents),
+      register_days: list('register').filter((e) => registerOf(e)?.kind !== 'file' && e.amount_cents > 0).length,
       income_net_cents: incomeNet,
       expenses_cents: expenses,
       expenses_net_cents: expensesNet,

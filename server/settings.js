@@ -21,6 +21,10 @@ export const DEFAULT_SETTINGS = {
     iban: '',
     bic: '',
   },
+  // A shop with a cash register gets the daily closing (Z report) and the register files for the accountant.
+  register: {
+    enabled: false,
+  },
   // Country the company works in (VAT rates, money, invoice wording) and the currency its books are kept in.
   region: {
     country: 'DE',
@@ -114,7 +118,7 @@ export function saveSettings(partial) {
 }
 
 /** First settings of a new company (from the sign-up form). */
-export function seedSettings({ company, owner, email, taxMode, country }) {
+export function seedSettings({ company, owner, email, taxMode, country, hasRegister }) {
   const code = COUNTRIES[country] ? country : 'DE';
   const info = countryInfo(code);
   const lang = mainLangOf(code);
@@ -126,6 +130,7 @@ export function seedSettings({ company, owner, email, taxMode, country }) {
     region: { country: code, currency: info.currency },
     tax: { mode: taxMode === 'kleinunternehmer' ? 'kleinunternehmer' : 'standard', defaultRate: info.rates[0] },
     invoice: { defaultLanguage: lang },
+    register: { enabled: !!hasRegister },
   });
 }
 

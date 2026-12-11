@@ -18,7 +18,7 @@ export default function SettingsSection() {
   const { section = '' } = useParams();
   const meta = SECTIONS.find((s) => s.key === section);
   if (!meta) return <Navigate to="/settings" replace />;
-  const C = { company: Company, design: Design, tax: Tax, email: EmailSettings, notifications: NotificationSettings, subscriptions: Subscriptions, account: Account, backup: Backup, trash: Trash, audit: Audit }[section as 'company'];
+  const C = { company: Company, design: Design, tax: Tax, register: RegisterSettings, email: EmailSettings, notifications: NotificationSettings, subscriptions: Subscriptions, account: Account, backup: Backup, trash: Trash, audit: Audit }[section as 'company'];
   return (
     <div className="animate-fade-up">
       <PageHeader back="/settings" title={meta.label} />
@@ -462,6 +462,44 @@ function Tax() {
         <p className="text-xs text-gray-500">{tr('إذا عملت فواتير هالسنة قبل البرنامج، حط الرقم الجاي هون. ما فيك ترجع الترقيم لورا.')}</p>
       </Card>
       <Button size="lg" block loading={busy} onClick={save} icon={<Check className="size-5" />}>{tr('حفظ')}</Button>
+    </div>
+  );
+}
+
+// ───────────── Cash register ─────────────
+function RegisterSettings() {
+  const q = useSettings();
+  const qc = useQueryClient();
+  const { toast } = useUi();
+  const [busy, setBusy] = useState(false);
+  if (q.isLoading || !q.data) return <Loading />;
+  const on = !!q.data.register?.enabled;
+  const set = async (v: boolean) => {
+    setBusy(true);
+    try {
+      await api('/settings', { method: 'PUT', body: { register: { enabled: v } } });
+      qc.invalidateQueries({ queryKey: ['settings'] });
+      toast(v ? tr('تمام، الكاسة صارت بالبرنامج') : tr('انشالت الكاسة من القوائم'));
+    } catch (e: any) {
+      toast(e.message, 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="space-y-4">
+      <Card className="space-y-3 p-4">
+        <Toggle label={tr('عندي كاسة بالمحل')} checked={on} onChange={(v) => !busy && set(v)} />
+        <p className="text-sm leading-relaxed text-gray-600">{tr('للمحلات اللي فيها كاسة (سوبرماركت، مطعم، محل): بتسجّل مبيعات كل يوم وبترفع ملفات الكاسة، وكلو بيطلع مرتب بملف المحاسب.')}</p>
+      </Card>
+      <Card className="space-y-3 p-4 text-sm leading-relaxed text-gray-700">
+        <div className="text-[15px] font-bold text-gray-900">{tr('شو بيصير لما تشغّلها؟')}</div>
+        <p>• {tr('بزر + في «إقفال الكاسة»: كل يوم بآخر الدوام بتصوّر تقرير الكاسة (Z-Bon) والبرنامج بيقرا الأرقام، أو بتكتب الكاش والبطاقة بإيدك.')}</p>
+        <p>• {tr('إذا بتبيع بنسب ضريبة مختلفة (متل الأكل وغيرو) بتقسم المبيعات حسب النسبة.')}</p>
+        <p>• {tr('آخر الشهر بترفع أي ملف بتطلّعو الكاسة للمحاسب (تقرير الشهر، DATEV، DSFinV-K، Excel، ZIP).')}</p>
+        <p>• {tr('كل هالشي بيروح بمجلد «07_Kasse» بملف المحاسب، والمبيعات بتنحسب بالدخل والضريبة.')}</p>
+        <p className="flex items-start gap-1.5 rounded-xl bg-amber-50 p-3 text-xs text-amber-900"><ShieldCheck className="mt-0.5 size-4 shrink-0" /> {tr('البرنامج ما بيصير كاسة وما بيحتاج أي شهادة: الكاسة نفسها بتضل هي اللي بتسجّل كل بيعة وبتحفظها حسب القانون.')}</p>
+      </Card>
     </div>
   );
 }

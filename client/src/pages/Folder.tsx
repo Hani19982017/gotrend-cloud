@@ -1,10 +1,10 @@
 import React from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { Plus, Receipt, FolderOpen, Camera } from 'lucide-react';
+import { Plus, Receipt, FolderOpen, Camera, Calculator, FileSpreadsheet } from 'lucide-react';
 import { api } from '../lib/api';
-import type { Folder, MonthData } from '../lib/types';
-import { ymLabel, folderLabel, clientName, fmtDayMonth, statusInfo, defaultDateFor } from '../lib/format';
+import type { Entry, Folder, MonthData } from '../lib/types';
+import { ymLabel, folderLabel, clientName, fmtDayMonth, statusInfo, defaultDateFor, fmtEur } from '../lib/format';
 import { Button, Card, Loading, ErrorBox, PageHeader, Empty, Money, Badge, Section } from '../components/ui';
 import EntryRow from '../components/EntryRow';
 import { useCapture } from '../components/Layout';
@@ -76,6 +76,55 @@ export default function FolderPage() {
               </Section>
             )}
           </>
+        )}
+      </div>
+    );
+  }
+
+  if (folder === 'register') {
+    const reg = data.entries.register || [];
+    const t = data.totals;
+    const info = (e: Entry) => { try { return JSON.parse(e.register_json || '{}'); } catch { return {}; } };
+    return (
+      <div className="animate-fade-up">
+        {header}
+        <div className="mb-4 flex flex-wrap gap-2">
+          <Button icon={<Calculator className="size-5" />} onClick={() => nav(`/entry/new?folder=register&date=${defaultDateFor(ym)}`)}>{tr('إقفال اليوم')}</Button>
+          <Button variant="secondary" icon={<FileSpreadsheet className="size-5" />} onClick={() => nav(`/entry/new?folder=register&kind=file&date=${defaultDateFor(ym)}`)}>{tr('ملف من الكاسة')}</Button>
+        </div>
+        {reg.length > 0 && (
+          <Card className="mb-4 grid grid-cols-3 divide-x divide-gray-100 rtl:divide-x-reverse">
+            <div className="px-2 py-3.5 text-center"><div className="text-xs text-gray-500">{tr('أيام مسجّلة')}</div><div className="num mt-0.5 text-base font-bold">{t.register_days || 0}</div></div>
+            <div className="px-2 py-3.5 text-center"><div className="text-xs text-gray-500">{tr('كاش')}</div><Money cents={t.register_cash_cents || 0} className="mt-0.5 block whitespace-nowrap text-base font-bold" /></div>
+            <div className="px-2 py-3.5 text-center"><div className="text-xs text-gray-500">{tr('بطاقة')}</div><Money cents={t.register_card_cents || 0} className="mt-0.5 block whitespace-nowrap text-base font-bold" /></div>
+          </Card>
+        )}
+        {reg.length === 0 ? (
+          <Card><Empty icon={<Calculator className="size-6" />} title={tr('ما في شي من الكاسة بهالشهر')} text={tr('كل يوم بآخر الدوام: صوّر تقرير الكاسة أو اكتب مبيعات اليوم. وآخر الشهر ارفع الملف اللي بتطلّعه الكاسة للمحاسب.')} /></Card>
+        ) : (
+          <Card className="divide-y divide-gray-100">
+            {reg.map((e) => {
+              const r = info(e);
+              const isFile = r.kind === 'file';
+              return (
+                <Link key={e.id} to={`/entry/${e.id}`} className="flex items-center gap-3 p-3.5 transition hover:bg-gray-50">
+                  <div className={isFile ? 'flex size-10 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-emerald-600' : 'flex size-10 shrink-0 items-center justify-center rounded-xl bg-brand-50 text-brand-600'}>
+                    {isFile ? <FileSpreadsheet className="size-5" /> : <Calculator className="size-5" />}
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <div className="truncate font-semibold text-gray-900">{isFile ? e.description || tr('ملف من الكاسة') : tr('إقفال {0}', [fmtDayMonth(e.date)])}</div>
+                    <div className="truncate text-xs text-gray-500">
+                      {isFile ? tr('{0} ملف', [e.files.length]) : [r.cash_cents ? `${tr('كاش')} \u2066${fmtEur(r.cash_cents)}\u2069` : '', r.card_cents ? `${tr('بطاقة')} \u2066${fmtEur(r.card_cents)}\u2069` : ''].filter(Boolean).join(' · ')}
+                    </div>
+                  </div>
+                  <div className="flex flex-col items-end gap-1">
+                    {!isFile && <Money cents={e.amount_cents} className="font-bold text-gray-900" />}
+                    {!isFile && !e.files.length && <Badge tone="amber">{tr('بدون تقرير')}</Badge>}
+                  </div>
+                </Link>
+              );
+            })}
+          </Card>
         )}
       </div>
     );

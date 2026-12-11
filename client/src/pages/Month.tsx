@@ -3,10 +3,10 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   ChevronRight, ChevronLeft, Receipt, ShoppingBag, Repeat, Wallet, Landmark, CheckCircle2, Circle, Download, Share2,
-  AlertTriangle, PackageCheck, Upload, CalendarCheck2, FileText, TrendingUp, TrendingDown, HandCoins, Images, BarChart3, StickyNote, Check,
+  AlertTriangle, PackageCheck, Upload, CalendarCheck2, FileText, TrendingUp, TrendingDown, HandCoins, Images, BarChart3, StickyNote, Check, Calculator,
 } from 'lucide-react';
 import { api, apiBlob, downloadFrom, shareBlob } from '../lib/api';
-import type { MonthData } from '../lib/types';
+import type { MonthData, Settings } from '../lib/types';
 import { fmtEur, shiftYm, ymLabel, currentYm, fmtDate, clientName, defaultDateFor, todayIso } from '../lib/format';
 import { captureStore } from '../lib/captureStore';
 import { Button, Card, Loading, ErrorBox, Money, Section, Sheet, cx, useAsync, useUi, Badge } from '../components/ui';
@@ -19,6 +19,7 @@ export default function MonthPage() {
   const nav = useNavigate();
   const qc = useQueryClient();
   const { data, isLoading, error } = useQuery<MonthData>({ queryKey: ['month', ym], queryFn: () => api(`/months/${ym}`) });
+  const settingsQ = useQuery<Settings>({ queryKey: ['settings'], queryFn: () => api('/settings'), staleTime: 60_000 });
   const [exportOpen, setExportOpen] = useState(false);
   const { run, busy } = useAsync();
   const docs = useAsync();
@@ -56,18 +57,30 @@ export default function MonthPage() {
 
   const t = data.totals;
   const c = data.checks;
+  const reg = data.entries.register || [];
+  const regInfo = (e: (typeof reg)[number]) => { try { return JSON.parse(e.register_json || '{}'); } catch { return {}; } };
+  const hasRegister = !!settingsQ.data?.register?.enabled || reg.length > 0;
+  const registerFiles = reg.filter((e) => regInfo(e).kind === 'file' && e.files.length).length;
   const subsDone = data.subscriptions.filter((s) => s.entry_id && s.has_file).length;
   const checklist = [
     { ok: c.missingFiles === 0, label: c.missingFiles === 0 ? tr('كل المصاريف إلها إيصال') : tr('{0} مصروف بدون إيصال', [c.missingFiles]), to: firstMissing(data) },
     ...(data.subscriptions.length ? [{ ok: c.missingSubs === 0, label: tr('إيصالات الاشتراكات {0}/{1}', [subsDone, data.subscriptions.length]), to: '#subs' }] : []),
     { ok: c.bankStatement, label: c.bankStatement ? tr('كشف الحساب مرفوع') : tr('كشف حساب البنك لسا ما انرفع'), to: c.bankStatement ? `/month/${ym}/bank` : `/entry/new?folder=bank&date=${defaultDateFor(ym)}` },
     { ok: c.drafts === 0, label: c.drafts === 0 ? tr('ما في فواتير مسودة') : tr('{0} فاتورة مسودة لسا ما صدرت', [c.drafts]), to: '/invoices?tab=draft' },
+    // a shop with a register: the month's file from the register for the accountant
+    ...(hasRegister ? [{
+      ok: registerFiles > 0,
+      label: registerFiles > 0 ? tr('ملف الكاسة للشهر مرفوع') : tr('ملف الكاسة للشهر لسا ما انرفع'),
+      to: registerFiles > 0 ? `/month/${ym}/register` : `/entry/new?folder=register&kind=file&date=${defaultDateFor(ym)}`,
+    }] : []),
   ];
   const done = checklist.filter((x) => x.ok).length;
   const pct = Math.round((done / checklist.length) * 100);
 
   const folders = [
-    { key: 'invoices', label: tr('فواتير العملاء'), icon: Receipt, color: 'from-emerald-500 to-emerald-600', count: data.invoices.length + data.entries.income.length, cents: t.income_cents, warn: data.entries.income.filter((e) => !e.files.length).length },
+    { key: 'invoices', label: tr('فواتير العملاء'), icon: Receipt, color: 'from-emerald-500 to-emerald-600', count: data.invoices.length + data.entries.income.length, cents: t.income_invoices_cents + t.income_manual_cents, warn: data.entries.income.filter((e) => !e.files.length).length },
+    ...(hasRegister ? [{ key: 'register', label: tr('الكاسة'), icon: Calculator, color: 'from-fuchsia-500 to-pink-600', count: reg.length, cents: t.register_cents || 0,
+      warn: reg.filter((e) => regInfo(e).kind !== 'file' && e.amount_cents > 0 && !e.files.length).length }] : []),
     { key: 'purchase', label: tr('المشتريات'), icon: ShoppingBag, color: 'from-amber-400 to-orange-500', count: data.entries.purchase.length, cents: t.purchase_cents, warn: data.entries.purchase.filter((e) => !e.files.length).length },
     { key: 'subscription', label: tr('الاشتراكات'), icon: Repeat, color: 'from-violet-500 to-purple-600', count: data.entries.subscription.length, cents: t.subscription_cents, warn: data.entries.subscription.filter((e) => !e.files.length).length },
     { key: 'other', label: tr('مصاريف تانية'), icon: Wallet, color: 'from-sky-500 to-blue-600', count: data.entries.other.length, cents: t.other_cents, warn: data.entries.other.filter((e) => !e.files.length).length },
@@ -313,6 +326,7 @@ function ExportSheet({ open, onClose, data }: { open: boolean; onClose: () => vo
         <li>📁 04_Sonstige_Ausgaben <span className="text-gray-400">({data.entries.other.length})</span></li>
         <li>📁 05_Kontoauszug <span className="text-gray-400">({data.entries.bank.length})</span></li>
         {(data.entries.loan || []).length > 0 && <li>📁 06_Darlehen <span className="text-gray-400">({data.entries.loan.length})</span></li>}
+        {(data.entries.register || []).length > 0 && <li>📁 07_Kasse <span className="text-gray-400">({data.entries.register.length})</span></li>}
       </ul>
       {notesCount > 0 && (
         <div className="mt-3 flex items-start gap-2 rounded-2xl bg-indigo-50 p-3 text-sm text-indigo-900"><StickyNote className="mt-0.5 size-4 shrink-0" /> {tr('{0} ملاحظة للمحاسب رح تطلع واضحة بأول الملخص', [notesCount])}</div>

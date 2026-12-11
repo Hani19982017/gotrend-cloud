@@ -1,5 +1,5 @@
 import React, { Suspense, lazy, useEffect } from 'react';
-import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
+import { Navigate, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { api } from './lib/api';
 import Layout from './components/Layout';
@@ -8,6 +8,7 @@ import Login from './pages/Login';
 import MonthPage from './pages/Month';
 import FolderPage from './pages/Folder';
 import EntryPage from './pages/Entry';
+import RegisterEntry from './pages/RegisterEntry';
 import InvoicesPage from './pages/Invoices';
 import ClientsPage from './pages/Clients';
 import ClientDetail from './pages/ClientDetail';
@@ -16,7 +17,7 @@ import RemindersPage from './pages/Reminders';
 import { currentYm } from './lib/format';
 import { tr } from './lib/i18n';
 import { startNative } from './lib/native';
-import type { AuthState } from './lib/types';
+import type { AuthState, Entry } from './lib/types';
 
 const InvoiceEditor = lazy(() => import('./pages/InvoiceEditor'));
 const InvoiceView = lazy(() => import('./pages/InvoiceView'));
@@ -38,7 +39,16 @@ const PUBLIC = ['/login', '/signup', '/forgot', '/reset'];
 /** A new photo while the form is open: start a fresh form with it (otherwise the photo would be lost). */
 function NewEntry() {
   const loc = useLocation();
+  // the cash register (daily closing, register files) has a screen of its own
+  if (new URLSearchParams(loc.search).get('folder') === 'register') return <RegisterEntry key={loc.key} />;
   return <EntryPage key={loc.key} />;
+}
+
+function EditEntry() {
+  const { id } = useParams();
+  const q = useQuery<Entry>({ queryKey: ['entry', id], queryFn: () => api(`/entries/${id}`) });
+  if (q.data?.folder === 'register') return <RegisterEntry key={q.data.id} entry={q.data} />;
+  return <EntryPage />;
 }
 
 export default function App() {
@@ -91,7 +101,7 @@ export default function App() {
             <Route path="/month/:ym" element={<MonthPage />} />
             <Route path="/month/:ym/:folder" element={<FolderPage />} />
             <Route path="/entry/new" element={<NewEntry />} />
-            <Route path="/entry/:id" element={<EntryPage />} />
+            <Route path="/entry/:id" element={<EditEntry />} />
             <Route path="/reminders" element={<RemindersPage />} />
             <Route path="/documents" element={<DocumentsPage />} />
             <Route path="/documents/:id" element={<DocumentView />} />

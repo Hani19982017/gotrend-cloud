@@ -3,12 +3,17 @@
 // customer can never cost more than planned. Documents are sent to Anthropic only for the request; the API does not
 // train on them (commercial terms) — say so in the privacy policy.
 import fs from 'node:fs';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import multer from 'multer';
+import { fileTypeFromFile } from 'file-type';
 import { Router } from 'express';
-import { db, filesDir, currentTenantId, storedPath } from './db.js';
+import { db, filesDir, currentTenantId, storedPath, TMP_DIR } from './db.js';
 import { recordAiUsage, aiUsageThisMonth, aiRequestsToday } from './platform.js';
 import { imageForAi } from './compress.js';
 import { HttpError, wrap, str, todayBerlin, moneyContext } from './util.js';
-import { countryName } from './countries.js';
+import { countryName, ratesOf } from './countries.js';
+import { getSettings } from './settings.js';
 
 export const aiEnabled = () => Boolean(process.env.ANTHROPIC_API_KEY);
 export const MODEL = process.env.AI_MODEL || 'claude-haiku-5-5';
@@ -284,7 +289,93 @@ export async function askAboutFile(block, history, req) {
 
 // ───────────── API ─────────────
 
+// ───────────── Cash register: the day's closing (Z report) read from a photo or PDF ─────────────
+const ZBON_TOOL = {
+  name: 'save_closing',
+  description: "Save the figures of a shop cash register's end-of-day report (Z report, Z-Bon, Tagesabschluss, Kassenbericht).",
+  input_schema: {
+    type: 'object',
+    properties: {
+      date: { ...nullableDate, description: 'Business day of the report, YYYY-MM-DD, or null' },
+      total: { type: ['number', 'null'], description: 'Gross sales of the day after cancellations and refunds' },
+      cash: { type: ['number', 'null'], description: 'Of that, paid in cash' },
+      card: { type: ['number', 'null'], description: 'Of that, paid by card (EC/debit, credit card, phone)' },
+      other: { type: ['number', 'null'], description: 'Of that, paid in any other way (voucher, on account …)' },
+      vat: {
+        type: 'array',
+        description: 'Gross sales per VAT rate as printed on the report (empty if the report shows none)',
+        items: { type: 'object', properties: { rate: { type: 'number' }, gross: { type: 'number' } }, required: ['rate', 'gross'] },
+      },
+      report_number: { type: ['string', 'null'], description: 'Z number of the report if printed' },
+    },
+    required: ['date', 'total', 'cash', 'card', 'vat'],
+  },
+};
+
+/** Numbers the model returned, made safe: money ≥ 0 with cents, rates of the company's country, a real date. */
+export function cleanClosing(raw, rates) {
+  const money = (v) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 && v < 1e9 ? Math.round(v * 100) / 100 : null);
+  const date = typeof raw?.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(raw.date) && !Number.isNaN(Date.parse(raw.date)) ? raw.date : null;
+  const vat = (Array.isArray(raw?.vat) ? raw.vat : [])
+    .map((l) => ({ rate: Number(l?.rate), gross: money(l?.gross) }))
+    .filter((l) => l.gross && rates.includes(l.rate));
+  let cash = money(raw?.cash);
+  let card = money(raw?.card);
+  const other = money(raw?.other);
+  const total = money(raw?.total);
+  // only a total printed: count it as cash, the owner sees it and can change it
+  if (total && cash === null && card === null) cash = total;
+  return { date, total, cash, card, other, vat, report_number: typeof raw?.report_number === 'string' ? raw.report_number.slice(0, 40) : null };
+}
+
+const zbonUpload = multer({
+  storage: multer.diskStorage({
+    destination: (_req, _file, cb) => { fs.mkdirSync(TMP_DIR, { recursive: true }); cb(null, TMP_DIR); },
+    filename: (_req, _file, cb) => cb(null, `zbon_${Date.now()}_${crypto.randomBytes(6).toString('hex')}.tmp`),
+  }),
+  limits: { fileSize: MAX_FILE, files: 1 },
+});
+
+export async function readClosing(block, req) {
+  const m = moneyContext();
+  const rates = ratesOf(getSettings());
+  const json = await callClaude({
+    feature: 'zbon',
+    model: MODEL,
+    req,
+    max_tokens: 600,
+    system: `You read the end-of-day report of a shop's cash register in ${countryName(m.country, 'en')}; amounts are in ${m.currency}. `
+      + `The VAT rates there are ${rates.join(', ')} %. Take the numbers exactly as printed; never guess: use null or an empty list when something is not on the report. `
+      + 'Sales are gross (with VAT). Do not count cash put into or taken out of the drawer as sales.',
+    tools: [ZBON_TOOL],
+    tool_choice: { type: 'tool', name: 'save_closing' },
+    messages: [{ role: 'user', content: [block, { type: 'text', text: "Read this register report and save the day's figures with the tool." }] }],
+  });
+  const use = (json.content || []).find((c) => c.type === 'tool_use' && c.name === 'save_closing');
+  if (!use) throw new HttpError(502, 'ما قدر الذكاء الاصطناعي يقرا التقرير');
+  return cleanClosing(use.input, rates);
+}
+
 export const aiRouter = Router();
+
+aiRouter.post('/ai/zbon', zbonUpload.single('file'), wrap(async (req, res) => {
+  const tmp = req.file?.path;
+  try {
+    if (!tmp) throw new HttpError(400, 'صوّر تقرير آخر النهار أو ارفعه PDF');
+    const type = await fileTypeFromFile(tmp).catch(() => null);
+    let block;
+    if (type?.mime === 'application/pdf') {
+      block = { type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: fs.readFileSync(tmp).toString('base64') } };
+    } else if (['image/jpeg', 'image/png', 'image/webp'].includes(type?.mime)) {
+      block = { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: (await imageForAi(fs.readFileSync(tmp))).toString('base64') } };
+    } else {
+      throw new HttpError(400, 'الذكاء الاصطناعي بيقرا صور أو PDF بس');
+    }
+    res.json(await readClosing(block, req));
+  } finally {
+    if (tmp && path.dirname(path.resolve(tmp)) === path.resolve(TMP_DIR)) fs.rmSync(tmp, { force: true });
+  }
+}));
 
 aiRouter.get('/ai/usage', (req, res) => {
   const u = aiUsageThisMonth(req.tenant.id);

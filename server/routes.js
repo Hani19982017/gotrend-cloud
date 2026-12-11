@@ -37,16 +37,47 @@ function sha256File(p) {
 
 const EXT = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/heic': 'heic', 'image/heif': 'heif', 'application/pdf': 'pdf' };
 
+// What cash registers hand out for the accountant (Z reports, DSFinV-K, DATEV and Excel exports): allowed in the
+// register folder only, always served as a download.
+const REGISTER_MIME = {
+  'application/zip': 'zip', 'application/x-zip-compressed': 'zip', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': 'xlsx',
+  'application/x-cfb': 'xls', 'application/vnd.ms-excel': 'xls', 'application/vnd.oasis.opendocument.spreadsheet': 'ods', 'application/xml': 'xml',
+};
+const REGISTER_TEXT = { csv: 'text/csv', txt: 'text/plain', tsv: 'text/tab-separated-values', json: 'application/json', xml: 'application/xml' };
+
+/** A text export (CSV, TXT, JSON, XML) has no signature: known by its name, and only if it really is text. */
+function registerTextType(tmpPath, originalName) {
+  const ext = String(originalName || '').toLowerCase().split('.').pop();
+  if (!REGISTER_TEXT[ext]) return null;
+  const fd = fs.openSync(tmpPath, 'r');
+  try {
+    const buf = Buffer.alloc(65536);
+    const n = fs.readSync(fd, buf, 0, buf.length, 0);
+    if (buf.subarray(0, n).includes(0)) return null;
+  } finally {
+    fs.closeSync(fd);
+  }
+  return { mime: REGISTER_TEXT[ext], ext };
+}
+
 /** Moves one uploaded temp file into the archive of an entry (type checked by content, not by name). */
 async function storeOne(entryId, tmpPath, originalName, uploadedSize) {
   let size = uploadedSize;
   const type = await fileTypeFromFile(tmpPath).catch(() => null);
-  const mime = type?.mime;
-  if (!mime || !ALLOWED_MIME.includes(mime)) {
-    fs.rmSync(tmpPath, { force: true });
-    throw new HttpError(400, `نوع الملف مو مدعوم: ${originalName}. المسموح: صور أو PDF`);
+  let mime = type?.mime;
+  const isRegister = db.prepare('SELECT folder FROM entries WHERE id = ?').get(entryId)?.folder === 'register';
+  let registerExt = null;
+  if (isRegister && (!mime || !ALLOWED_MIME.includes(mime))) {
+    if (mime && REGISTER_MIME[mime]) registerExt = REGISTER_MIME[mime];
+    else if (!mime) { const t = registerTextType(tmpPath, originalName); if (t) { mime = t.mime; registerExt = t.ext; } }
   }
-  let ext = EXT[mime];
+  if (!mime || (!ALLOWED_MIME.includes(mime) && !registerExt)) {
+    fs.rmSync(tmpPath, { force: true });
+    throw new HttpError(400, isRegister
+      ? `نوع الملف مو مدعوم: ${originalName}. المسموح: صور، PDF، أو ملفات الكاسة (CSV، Excel، ZIP، XML، TXT)`
+      : `نوع الملف مو مدعوم: ${originalName}. المسموح: صور أو PDF`);
+  }
+  let ext = registerExt || EXT[mime];
   let finalMime = mime;
   // Photos are made smaller on the server too (phones, e-mail attachments): long edge ≤ 2000 px, JPEG.
   const compressed = await compressStoredImage(tmpPath, mime);
@@ -106,6 +137,47 @@ function getEntry(id, includeDeleted = false) {
   if (!row) throw new HttpError(404, 'الإيصال مو موجود');
   return withFiles([row])[0];
 }
+/**
+ * A cash register entry: a day's closing (sales by payment and by VAT rate, from the Z report) or a file of the
+ * register for the accountant. VAT: reduced rates are typed in, the rest of the day's sales is at the standard rate.
+ */
+function registerFields(body, existing, settings) {
+  let raw = body.register;
+  if (typeof raw === 'string') { try { raw = JSON.parse(raw); } catch { raw = null; } }
+  let old = null;
+  try { old = existing.register_json ? JSON.parse(existing.register_json) : null; } catch { old = null; }
+  const r = raw && typeof raw === 'object' ? raw : old || {};
+  if (r.kind === 'file') return { kind: 'file', amount_cents: 0, vat_rate: null, payment_method: 'other', json: { kind: 'file' } };
+  const cents = (v) => Math.abs(toCents(v ?? 0) || 0);
+  const cash = cents(r.cash);
+  const card = cents(r.card);
+  const other = cents(r.other);
+  const total = cash + card + other;
+  const lines = [];
+  if (settings.tax.mode === 'standard') {
+    const rates = ratesOf(settings);
+    const keep = new Set((old?.vat || []).map((l) => Number(l.rate))); // rates of a closing made before a change of country
+    const byRate = new Map();
+    for (const l of Array.isArray(r.vat) ? r.vat : []) {
+      const rate = Number(l?.rate);
+      const g = cents(l?.gross);
+      if (!g || rate === rates[0] || (!rates.includes(rate) && !keep.has(rate))) continue;
+      byRate.set(rate, (byRate.get(rate) || 0) + g);
+    }
+    let rest = total;
+    for (const [rate, g] of byRate) { lines.push({ rate, gross_cents: g }); rest -= g; }
+    if (rest < 0) throw new HttpError(400, 'المبالغ حسب نسبة الضريبة أكبر من مبيعات اليوم');
+    if (rest > 0) lines.unshift({ rate: rates[0], gross_cents: rest });
+  }
+  return {
+    kind: 'day',
+    amount_cents: total,
+    vat_rate: lines.length === 1 ? lines[0].rate : null,
+    payment_method: card > cash ? 'card' : 'cash',
+    json: { kind: 'day', cash_cents: cash, card_cents: card, other_cents: other, vat: lines },
+  };
+}
+
 function entryFields(body, existing = {}) {
   const folder = FOLDERS.includes(body.folder) ? body.folder : existing.folder || 'purchase';
   const date = body.date !== undefined ? assertDate(body.date) : existing.date || todayBerlin();
@@ -123,19 +195,21 @@ function entryFields(body, existing = {}) {
     const loan = db.prepare("SELECT id FROM entries WHERE id = ? AND folder = 'loan' AND (loan_kind IS NULL OR loan_kind = 'received')").get(related);
     if (!loan || loan.id === existing.id) related = null;
   }
+  const reg = folder === 'register' ? registerFields(body, existing, getSettings()) : null;
   return {
     folder,
     date,
     vendor: body.vendor !== undefined ? str(body.vendor, 150) : existing.vendor || '',
     description: body.description !== undefined ? str(body.description, 500) : existing.description || '',
-    amount_cents: body.amount !== undefined ? Math.abs(toCents(body.amount)) : existing.amount_cents || 0,
-    payment_method: METHODS.includes(body.payment_method) ? body.payment_method : existing.payment_method || 'card',
+    amount_cents: reg ? reg.amount_cents : body.amount !== undefined ? Math.abs(toCents(body.amount)) : existing.amount_cents || 0,
+    payment_method: reg ? reg.payment_method : METHODS.includes(body.payment_method) ? body.payment_method : existing.payment_method || 'card',
     notes: body.notes !== undefined ? str(body.notes, 2000) : existing.notes || '',
     subscription_id: ['subscription', 'other'].includes(folder) ? subId : null,
-    vat_rate: ['bank', 'loan'].includes(folder) ? null : vat,
+    vat_rate: reg ? reg.vat_rate : ['bank', 'loan'].includes(folder) ? null : vat,
     due_date: due,
     loan_kind: loanKind,
     related_id: related,
+    register_json: reg ? JSON.stringify(reg.json) : null,
   };
 }
 
@@ -168,8 +242,8 @@ router.get('/entries/:id', (req, res) => res.json(getEntry(req.params.id)));
 router.post('/entries', upload.array('files', 12), wrap(async (req, res) => {
   try {
     const f = entryFields(req.body);
-    const info = db.prepare(`INSERT INTO entries (folder, date, vendor, description, amount_cents, payment_method, notes, subscription_id, vat_rate, due_date, loan_kind, related_id)
-      VALUES (@folder, @date, @vendor, @description, @amount_cents, @payment_method, @notes, @subscription_id, @vat_rate, @due_date, @loan_kind, @related_id)`).run(f);
+    const info = db.prepare(`INSERT INTO entries (folder, date, vendor, description, amount_cents, payment_method, notes, subscription_id, vat_rate, due_date, loan_kind, related_id, register_json)
+      VALUES (@folder, @date, @vendor, @description, @amount_cents, @payment_method, @notes, @subscription_id, @vat_rate, @due_date, @loan_kind, @related_id, @register_json)`).run(f);
     const id = Number(info.lastInsertRowid);
     let result;
     try {
@@ -190,7 +264,7 @@ router.put('/entries/:id', wrap((req, res) => {
   const f = entryFields(req.body, existing);
   db.prepare(`UPDATE entries SET folder=@folder, date=@date, vendor=@vendor, description=@description, amount_cents=@amount_cents,
     payment_method=@payment_method, notes=@notes, subscription_id=@subscription_id, vat_rate=@vat_rate, due_date=@due_date,
-    loan_kind=@loan_kind, related_id=@related_id, updated_at=datetime('now') WHERE id=@id`).run({ ...f, id: existing.id });
+    loan_kind=@loan_kind, related_id=@related_id, register_json=@register_json, updated_at=datetime('now') WHERE id=@id`).run({ ...f, id: existing.id });
   audit(req, 'update', 'entry', existing.id, f);
   res.json(getEntry(existing.id));
 }));
@@ -405,7 +479,8 @@ export function monthData(ym) {
     const e = entries.find((x) => x.subscription_id === s.id);
     return { ...s, entry_id: e?.id ?? null, has_file: !!e?.files.length };
   });
-  const missingFiles = entries.filter((e) => !['bank', 'loan'].includes(e.folder) && !e.files.length).length;
+  // the register's closings have their own hint (Z report missing) on the register folder
+  const missingFiles = entries.filter((e) => !['bank', 'loan', 'register'].includes(e.folder) && !e.files.length).length;
   const month = db.prepare('SELECT * FROM months WHERE ym = ?').get(ym) || { ym, done_at: null, exported_at: null, note: '' };
   // Loans that are still open at the end of this month (for the accountant), with what was paid back
   const loans = loanOverview(end).filter((l) => l.remaining_cents > 0 || byFolder.loan.some((e) => e.id === l.id || e.related_id === l.id));
@@ -574,6 +649,7 @@ router.put('/settings', wrap((req, res) => {
       patch.email[k] = v.trim() ? v : DEFAULT_SETTINGS.email[k] ?? '';
     }
   }
+  if (b.register && typeof b.register === 'object' && b.register.enabled !== undefined) patch.register = { enabled: !!b.register.enabled };
   if (b.invoice) {
     const i = b.invoice;
     patch.invoice = {};

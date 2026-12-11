@@ -130,3 +130,31 @@ test('an invoice PDF comes out in every language', async () => {
     assert.ok(pdf.length > 3000 && pdf.subarray(0, 5).toString() === '%PDF-', lang);
   }
 });
+
+test('an existing company database gets the cash register folder without losing anything', async () => {
+  const { default: Database } = await import('better-sqlite3');
+  const { migrate } = await import('../server/db.js');
+  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'gt-mig-')), 'gotrend.db');
+  const d = new Database(file);
+  // the entries table as it was before the register existed
+  d.exec(`CREATE TABLE entries (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    folder TEXT NOT NULL CHECK (folder IN ('purchase','subscription','other','income','bank','loan')),
+    date TEXT NOT NULL, vendor TEXT NOT NULL DEFAULT '', description TEXT NOT NULL DEFAULT '', amount_cents INTEGER NOT NULL DEFAULT 0,
+    payment_method TEXT NOT NULL DEFAULT 'card', notes TEXT NOT NULL DEFAULT '', subscription_id INTEGER, vat_rate INTEGER, due_date TEXT,
+    loan_kind TEXT, related_id INTEGER REFERENCES entries(id) ON DELETE SET NULL,
+    created_at TEXT NOT NULL DEFAULT (datetime('now')), updated_at TEXT NOT NULL DEFAULT (datetime('now')), deleted_at TEXT)`);
+  d.prepare("INSERT INTO entries (folder, date, vendor, amount_cents, vat_rate, loan_kind, due_date) VALUES ('loan', '2026-01-05', 'Bank', 500000, NULL, 'received', '2027-01-05')").run();
+  d.prepare("INSERT INTO entries (folder, date, vendor, amount_cents, vat_rate) VALUES ('purchase', '2026-01-06', 'Metro', 11900, 19)").run();
+  migrate(d);
+  assert.match(d.prepare("SELECT sql FROM sqlite_master WHERE name = 'entries'").get().sql, /'register'/);
+  const rows = d.prepare('SELECT folder, vendor, amount_cents, vat_rate, loan_kind, due_date, register_json FROM entries ORDER BY id').all();
+  assert.deepEqual(rows, [
+    { folder: 'loan', vendor: 'Bank', amount_cents: 500000, vat_rate: null, loan_kind: 'received', due_date: '2027-01-05', register_json: null },
+    { folder: 'purchase', vendor: 'Metro', amount_cents: 11900, vat_rate: 19, loan_kind: null, due_date: null, register_json: null },
+  ]);
+  d.prepare("INSERT INTO entries (folder, date, amount_cents, register_json) VALUES ('register', '2026-01-07', 1000, '{\"kind\":\"day\"}')").run();
+  migrate(d); // again: nothing happens the second time
+  assert.equal(d.prepare('SELECT COUNT(*) c FROM entries').get().c, 3);
+  d.close();
+});

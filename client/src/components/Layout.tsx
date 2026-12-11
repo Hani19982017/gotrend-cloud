@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
-import { CalendarDays, FileText, Plus, Users, Settings as SettingsIcon, Camera, Paperclip, PenLine, Receipt, FileSignature, LogOut, BarChart3, Mail, Menu, HandCoins, Bell, ScanSearch, Shield, Sparkles, AlertTriangle } from 'lucide-react';
+import { CalendarDays, FileText, Plus, Users, Settings as SettingsIcon, Camera, Paperclip, PenLine, Receipt, FileSignature, LogOut, BarChart3, Mail, Menu, HandCoins, Bell, ScanSearch, Shield, Sparkles, AlertTriangle, Calculator } from 'lucide-react';
 import { cx, Sheet, releaseIdleScrollLock } from './ui';
 import { captureStore } from '../lib/captureStore';
 import { currentYm, defaultDateFor, setCurrency } from '../lib/format';
@@ -122,6 +122,7 @@ export default function Layout() {
 
   const actions = [
     { label: tr('صوّر إيصال'), sub: tr('بالكاميرا فوراً'), icon: Camera, color: 'bg-brand-600 text-white', onClick: takePhoto },
+    ...(settings.data?.register?.enabled ? [{ label: tr('إقفال الكاسة'), sub: tr('مبيعات اليوم'), icon: Calculator, color: 'bg-fuchsia-100 text-fuchsia-700', onClick: () => go(`/entry/new?folder=register&date=${defaultDateFor(capture.viewedYm())}`) }] : []),
     { label: tr('ارفع ملف'), sub: tr('صورة أو PDF'), icon: Paperclip, color: 'bg-sky-100 text-sky-700', htmlFor: 'gt-file' },
     { label: tr('مصروف بدون ملف'), sub: tr('إدخال يدوي'), icon: PenLine, color: 'bg-amber-100 text-amber-700', onClick: () => go(`/entry/new?date=${defaultDateFor(capture.viewedYm())}`) },
     { label: tr('فاتورة جديدة'), sub: tr('لعميل'), icon: Receipt, color: 'bg-emerald-100 text-emerald-700', onClick: () => go('/invoices/new') },

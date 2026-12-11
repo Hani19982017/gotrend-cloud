@@ -1,4 +1,4 @@
-export type Folder = 'purchase' | 'subscription' | 'other' | 'income' | 'bank' | 'loan';
+export type Folder = 'purchase' | 'subscription' | 'other' | 'income' | 'bank' | 'loan' | 'register';
 export type PaymentMethod = 'card' | 'bank' | 'cash' | 'paypal' | 'other';
 export type InvoiceKind = 'invoice' | 'quote' | 'storno';
 export type InvoiceStatus = 'draft' | 'issued' | 'paid' | 'cancelled' | 'accepted' | 'declined';
@@ -26,6 +26,8 @@ export interface Entry {
   due_date: string | null;
   loan_kind: 'received' | 'repaid' | null;
   related_id: number | null;
+  /** cash register: { kind: 'day', cash_cents, card_cents, other_cents, vat: [{rate, gross_cents}] } or { kind: 'file' } */
+  register_json?: string | null;
   created_at: string;
   updated_at: string;
   deleted_at: string | null;
@@ -51,6 +53,8 @@ export interface Totals {
   income_cents: number;
   income_invoices_cents: number;
   income_manual_cents: number;
+  /** cash register closings of the period: sales, cash, card, number of days */
+  register_cents?: number; register_cash_cents?: number; register_card_cents?: number; register_days?: number;
   income_net_cents: number;
   expenses_cents: number;
   expenses_net_cents: number;
@@ -237,6 +241,7 @@ export interface Settings {
     website: string; vatId: string; taxNumber: string; bankName: string; accountHolder: string; iban: string; bic: string;
   };
   region: { country: string; currency: string };
+  register: { enabled: boolean };
   tax: { mode: 'kleinunternehmer' | 'standard'; defaultRate: number; standardSince: string; startYear: number | ''; smallBusinessRef: string };
   email: Record<string, string>;
   /** What the app needs to know about the company's country (from the server). */

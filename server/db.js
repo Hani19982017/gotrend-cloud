@@ -15,7 +15,8 @@ export const TMP_DIR = path.join(DATA_DIR, 'tmp');
 for (const d of [DATA_DIR, TENANTS_DIR, ARCHIVE_DIR, TMP_DIR]) fs.mkdirSync(d, { recursive: true });
 
 /** Folders an entry can live in. 'loan' = Darlehen/Finanzierung (zählt weder als Einnahme noch als Ausgabe). */
-export const ENTRY_FOLDERS = ['purchase', 'subscription', 'other', 'income', 'bank', 'loan'];
+// register = the shop's cash register: daily closings (Z report) and the register's own export files for the accountant
+export const ENTRY_FOLDERS = ['purchase', 'subscription', 'other', 'income', 'bank', 'loan', 'register'];
 
 const ENTRIES_TABLE = (name) => `
 CREATE TABLE IF NOT EXISTS ${name} (
@@ -32,6 +33,7 @@ CREATE TABLE IF NOT EXISTS ${name} (
   due_date TEXT,
   loan_kind TEXT,
   related_id INTEGER REFERENCES entries(id) ON DELETE SET NULL,
+  register_json TEXT,
   created_at TEXT NOT NULL DEFAULT (datetime('now')),
   updated_at TEXT NOT NULL DEFAULT (datetime('now')),
   deleted_at TEXT
@@ -280,10 +282,45 @@ function upgradeEntries(d) {
   console.log(`[db] entries upgraded (${before} rows)`);
 }
 
+/**
+ * The cash register folder (daily closings, register files) and its column. Same documented rebuild as above;
+ * every column the old table has is carried over.
+ */
+function upgradeEntriesForRegister(d) {
+  const sql = tableSql(d, 'entries');
+  if (!sql || sql.includes("'register'")) return;
+  safetyCopy(d, 'vor_kasse');
+  const before = d.prepare('SELECT COUNT(*) AS c FROM entries').get().c;
+  const filesBefore = d.prepare('SELECT COUNT(*) AS c FROM files').get().c;
+  d.pragma('foreign_keys = OFF');
+  try {
+    d.transaction(() => {
+      d.exec('DROP TABLE IF EXISTS entries_new');
+      d.exec(ENTRIES_TABLE('entries_new'));
+      const newCols = new Set(d.pragma('table_info(entries_new)').map((c) => c.name));
+      const cols = d.pragma('table_info(entries)').map((c) => c.name).filter((c) => newCols.has(c)).join(', ');
+      d.exec(`INSERT INTO entries_new (${cols}) SELECT ${cols} FROM entries`);
+      d.exec('DROP TABLE entries');
+      d.exec('ALTER TABLE entries_new RENAME TO entries');
+      d.exec('CREATE INDEX IF NOT EXISTS idx_entries_date ON entries(date)');
+      const after = d.prepare('SELECT COUNT(*) AS c FROM entries').get().c;
+      const filesAfter = d.prepare('SELECT COUNT(*) AS c FROM files').get().c;
+      if (after !== before || filesAfter !== filesBefore) throw new Error(`entries register upgrade count mismatch ${before}/${after} ${filesBefore}/${filesAfter}`);
+      const broken = [...d.pragma('foreign_key_check(entries)'), ...d.pragma('foreign_key_check(files)')];
+      if (broken.length) throw new Error(`entries register upgrade foreign key check failed: ${JSON.stringify(broken.slice(0, 3))}`);
+    })();
+  } finally {
+    d.pragma('foreign_keys = ON');
+  }
+  console.log(`[db] entries upgraded for the cash register (${before} rows)`);
+}
+
 /** Creates missing tables and upgrades old databases. Safe to run on every open and after a restore. */
 export function migrate(d) {
   d.exec(SCHEMA);
   upgradeEntries(d);
+  upgradeEntriesForRegister(d);
+  d.exec(SCHEMA); // indexes of rebuilt tables
   return d;
 }
 

@@ -8,8 +8,8 @@ import { getSettings } from './settings.js';
 import { monthData } from './routes.js';
 import { getInvoicePdf, parseInvoice } from './invoices.js';
 import { registerFonts, pdfToBuffer, safeHex } from './pdf/common.js';
-import { wrap, assertYm, fmtEur, fmtNum, fmtDate, safeFileName, audit, todayBerlin } from './util.js';
-import { vatPart } from './ledger.js';
+import { wrap, assertYm, fmtEur, fmtNum, fmtDate, safeFileName, audit, todayBerlin, moneyContext } from './util.js';
+import { vatPart, registerOf, vatLinesOf } from './ledger.js';
 import { countryOf, currencyOf, countryInfo, countryName, smallRefOf, formatVatId } from './countries.js';
 
 export const exportRouter = Router();
@@ -23,6 +23,7 @@ const FOLDER_DIRS = {
   other: '04_Sonstige_Ausgaben',
   bank: '05_Kontoauszug',
   loan: '06_Darlehen',
+  register: '07_Kasse',
 };
 const FOLDER_LABEL = {
   income: 'Einnahme (extern)',
@@ -31,7 +32,11 @@ const FOLDER_LABEL = {
   other: 'Sonstige Ausgabe',
   bank: 'Kontoauszug',
   loan: 'Darlehen',
+  register: 'Kasse – Tagesabschluss',
 };
+/** A register entry is a day's closing (Z report) or one of the register's own export files. */
+const registerLabel = (e) => (registerOf(e)?.kind === 'file' ? 'Kasse – Export' : 'Kasse – Tagesabschluss');
+const artOf = (folder, e) => (folder === 'loan' ? loanLabel(e) : folder === 'register' ? registerLabel(e) : FOLDER_LABEL[folder]);
 const loanLabel = (e) => (e.loan_kind === 'repaid' ? 'Darlehen – Rückzahlung' : 'Darlehen – erhalten');
 const METHOD_DE = { card: 'Karte', bank: 'Überweisung', cash: 'Bar', paypal: 'PayPal', other: 'Sonstige' };
 
@@ -40,8 +45,17 @@ export function monthLabel(ym) {
   return `${MONTHS_DE[m - 1]} ${y}`;
 }
 
-function extOf(mime) {
-  return { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/heic': 'heic', 'image/heif': 'heif', 'application/pdf': 'pdf' }[mime] || 'bin';
+function extOf(mime, name = '') {
+  const known = {
+    'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/heic': 'heic', 'image/heif': 'heif', 'application/pdf': 'pdf',
+    // files of the cash register
+    'text/csv': 'csv', 'text/plain': 'txt', 'text/tab-separated-values': 'tsv', 'application/json': 'json', 'application/xml': 'xml',
+    'application/zip': 'zip', 'application/x-zip-compressed': 'zip', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': 'xlsx',
+    'application/x-cfb': 'xls', 'application/vnd.ms-excel': 'xls', 'application/vnd.oasis.opendocument.spreadsheet': 'ods',
+  }[mime];
+  if (known) return known;
+  const own = /\.([a-z0-9]{1,5})$/i.exec(name)?.[1];
+  return own ? own.toLowerCase() : 'bin';
 }
 
 // Decide file names for every entry file so CSV, PDF and ZIP agree
@@ -64,14 +78,16 @@ function planFiles(data) {
     plan.push({ type: 'invoice', id: inv.id, dir: FOLDER_DIRS.invoices, name });
     inv.zipName = name;
   }
-  for (const folder of ['income', 'purchase', 'subscription', 'other', 'bank', 'loan']) {
+  const cur = moneyContext().currency;
+  for (const folder of ['income', 'purchase', 'subscription', 'other', 'bank', 'loan', 'register']) {
     for (const e of data.entries[folder] || []) {
       e.zipNames = [];
-      const amount = e.amount_cents ? `_${fmtNum(e.amount_cents)}EUR` : '';
-      const base = `${e.date}_${safeFileName(e.vendor || FOLDER_LABEL[folder], 40)}${amount}`;
+      const amount = e.amount_cents ? `_${fmtNum(e.amount_cents)}${cur}` : '';
+      const label = folder === 'register' ? (registerOf(e)?.kind === 'file' ? 'Kasse_Export' : 'Z-Bon') : FOLDER_LABEL[folder];
+      const base = `${e.date}_${safeFileName(e.vendor || label, 40)}${amount}`;
       e.files.forEach((f, idx) => {
         const suffix = e.files.length > 1 ? `_Teil${idx + 1}` : '';
-        const name = unique(FOLDER_DIRS[folder], `${base}${suffix}.${extOf(f.mime)}`);
+        const name = unique(FOLDER_DIRS[folder], `${base}${suffix}.${extOf(f.mime, f.original_name)}`);
         plan.push({ type: 'file', id: f.id, dir: FOLDER_DIRS[folder], name });
         e.zipNames.push(name);
       });
@@ -94,6 +110,22 @@ function buildCsv(data) {
     const status = inv.kind === 'storno' ? 'Storno' : inv.status === 'paid' ? `Bezahlt ${fmtDate(inv.paid_date)}` : inv.status === 'cancelled' ? 'Storniert' : 'Offen';
     rows.push([fmtDate(inv.issue_date), inv.number, kind, inv.client?.company || inv.client?.contact || '', inv.title || '',
       fmtNum(inv.net_cents), inv.tax_cents ? '' : '0 %', fmtNum(inv.tax_cents), fmtNum(inv.total_cents), '', 'Überweisung', status, inv.zipName, inv.internal_note || '']);
+  }
+  for (const e of data.entries.register || []) {
+    // one line per VAT rate of a day's closing, so the accountant can book it as it is
+    const r = registerOf(e);
+    const pay = r?.kind === 'file' ? '' : [r?.cash_cents ? `Bar ${fmtNum(r.cash_cents)}` : '', r?.card_cents ? `Karte ${fmtNum(r.card_cents)}` : '', r?.other_cents ? `Sonstige ${fmtNum(r.other_cents)}` : ''].filter(Boolean).join(' · ');
+    const lines = vatLinesOf(e);
+    const files = (e.zipNames || []).join(', ');
+    const status = r?.kind === 'file' ? 'Export der Kasse' : e.files.length ? 'Z-Bon vorhanden' : 'Z-BON FEHLT';
+    if (!lines.length) {
+      rows.push([fmtDate(e.date), '', registerLabel(e), e.vendor, [e.description, pay].filter(Boolean).join(' – '), '', '', '', e.amount_cents ? fmtNum(e.amount_cents) : '', '', pay ? 'Bar/Karte' : '', status, files, e.notes || '']);
+    }
+    for (const l of lines) {
+      const vat = vatPart(l.gross_cents, l.rate);
+      rows.push([fmtDate(e.date), '', registerLabel(e), e.vendor, [e.description, pay].filter(Boolean).join(' – '),
+        fmtNum(l.gross_cents - vat), `${l.rate} %`, fmtNum(vat), fmtNum(l.gross_cents), '', 'Bar/Karte', status, files, e.notes || '']);
+    }
   }
   for (const folder of ['income', 'purchase', 'subscription', 'other', 'bank', 'loan']) {
     for (const e of data.entries[folder] || []) {
@@ -168,10 +200,10 @@ async function buildSummaryPdf(data, settings) {
   for (const inv of data.invoices) {
     if (inv.internal_note && inv.internal_note.trim()) noteLines.push({ head: `${fmtDate(inv.issue_date)} · ${inv.number} · ${inv.client?.company || inv.client?.contact || ''} · ${fmtEur(inv.total_cents)}`, body: inv.internal_note.trim() });
   }
-  for (const folder of ['income', 'purchase', 'subscription', 'other', 'bank', 'loan']) {
+  for (const folder of ['income', 'purchase', 'subscription', 'other', 'bank', 'loan', 'register']) {
     for (const e of data.entries[folder] || []) {
       if (!e.notes || !e.notes.trim()) continue;
-      const art = folder === 'loan' ? loanLabel(e) : FOLDER_LABEL[folder];
+      const art = artOf(folder, e);
       const due = folder === 'loan' && e.due_date ? ` · Rückzahlung bis ${fmtDate(e.due_date)}` : '';
       noteLines.push({ head: `${fmtDate(e.date)} · ${art} · ${e.vendor || ''}${e.amount_cents ? ` · ${fmtEur(e.amount_cents)}` : ''}${due}`, body: e.notes.trim() });
     }
@@ -196,11 +228,13 @@ async function buildSummaryPdf(data, settings) {
   const missing = [];
   for (const f of ['purchase', 'subscription', 'other', 'income']) for (const e of data.entries[f]) if (!e.files.length) missing.push(e);
   const missSubs = data.subscriptions.filter((s) => !s.entry_id);
-  if (missing.length || missSubs.length || !data.checks.bankStatement) {
+  const missingZ = (data.entries.register || []).filter((e) => registerOf(e)?.kind !== 'file' && e.amount_cents > 0 && !e.files.length);
+  if (missing.length || missSubs.length || missingZ.length || !data.checks.bankStatement) {
     const lines = [];
     if (!data.checks.bankStatement) lines.push('• Kontoauszug für diesen Monat fehlt noch.');
     for (const e of missing) lines.push(`• Beleg fehlt: ${fmtDate(e.date)} ${e.vendor || ''} ${fmtEur(e.amount_cents)}`);
     for (const s of missSubs) lines.push(`• Abo ohne Beleg: ${s.name} (${fmtEur(s.amount_cents)})`);
+    for (const e of missingZ) lines.push(`• Z-Bon fehlt: Tagesabschluss ${fmtDate(e.date)} ${fmtEur(e.amount_cents)}`);
     const h = lines.length * 12 + 26;
     ensure(h);
     doc.save().roundedRect(50, y, W, h, 6).fill('#fef3c7').restore();
@@ -239,7 +273,24 @@ async function buildSummaryPdf(data, settings) {
   const invRows = data.invoices.map((i) => [fmtDate(i.issue_date), i.number, [i.client?.company || i.client?.contact || '', i.internal_note ? `Notiz: ${i.internal_note}` : ''].filter(Boolean).join('\n'),
     i.kind === 'storno' ? 'Stornorechnung' : i.status === 'paid' ? 'Bezahlt' : i.status === 'cancelled' ? 'Storniert' : 'Offen', fmtEur(i.total_cents)]);
   for (const e of data.entries.income) invRows.push([fmtDate(e.date), 'extern', e.vendor, e.files.length ? 'Beleg anbei' : 'BELEG FEHLT', fmtEur(e.amount_cents)]);
-  section('Einnahmen – Ausgangsrechnungen', invRows, invCols, 'Summe Einnahmen', data.totals.income_cents);
+  for (const e of data.entries.register || []) {
+    if (registerOf(e)?.kind === 'file') continue;
+    invRows.push([fmtDate(e.date), 'Kasse', 'Tagesabschluss', e.files.length ? 'Z-Bon anbei' : 'Z-BON FEHLT', fmtEur(e.amount_cents)]);
+  }
+  section('Einnahmen – Ausgangsrechnungen und Kasse', invRows, invCols, 'Summe Einnahmen', data.totals.income_cents);
+
+  const reg = data.entries.register || [];
+  if (reg.length) {
+    const rCols = [{ h: 'Datum', w: 60 }, { h: 'Bar', w: 75, a: 'right' }, { h: 'Karte', w: 75, a: 'right' }, { h: 'USt-Aufteilung (brutto)', w: 150 }, { h: 'Datei', w: 60 }, { h: 'Umsatz', w: W - 420, a: 'right' }];
+    const rRows = reg.map((e) => {
+      const r = registerOf(e) || {};
+      if (r.kind === 'file') return [fmtDate(e.date), '', '', [e.description || 'Export der Kasse', e.notes ? `Notiz: ${e.notes}` : ''].filter(Boolean).join('\n'), `${e.files.length} Datei${e.files.length === 1 ? '' : 'en'}`, ''];
+      const split = vatLinesOf(e).map((l) => `${l.rate} %: ${fmtEur(l.gross_cents)}`).join('\n');
+      return [fmtDate(e.date), fmtEur(r.cash_cents || 0), fmtEur(r.card_cents || 0), [split, e.notes ? `Notiz: ${e.notes}` : ''].filter(Boolean).join('\n'),
+        e.files.length ? 'Z-Bon' : 'FEHLT', fmtEur(e.amount_cents)];
+    });
+    section('Kasse – Tagesabschlüsse und Exporte der Kasse', rRows, rCols, 'Summe Kasse', data.totals.register_cents || 0);
+  }
 
   const eCols = [{ h: 'Datum', w: 60 }, { h: 'Lieferant', w: 120 }, { h: 'Beschreibung', w: 140 }, { h: 'Zahlung', w: 65 }, { h: 'Beleg', w: 45 }, { h: 'Betrag', w: W - 430, a: 'right' }];
   const descOf = (e) => [e.description, e.vat_rate ? `enth. ${e.vat_rate} % USt: ${fmtEur(vatPart(e.amount_cents, e.vat_rate))}` : '', e.notes ? `Notiz: ${e.notes}` : ''].filter(Boolean).join('\n');

@@ -348,7 +348,7 @@ export default function EntryPage() {
       {/* Fields */}
       <Card className="space-y-4 p-4">
         <Field label={tr('المجلد')} group>
-          <Chips value={d.folder} onChange={(v) => set('folder', v)} options={FOLDERS.map((f) => ({ value: f.key, label: f.short }))} />
+          <Chips value={d.folder} onChange={(v) => set('folder', v)} options={FOLDERS.filter((f) => f.key !== 'register').map((f) => ({ value: f.key, label: f.short }))} />
         </Field>
 
         {isLoan && (

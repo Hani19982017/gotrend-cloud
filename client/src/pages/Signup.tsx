@@ -15,7 +15,7 @@ const PERKS = [
 ];
 
 export default function Signup({ onDone }: { onDone: () => void }) {
-  const [f, setF] = useState({ company: '', name: '', email: '', password: '', password2: '', taxMode: 'standard', country: guessCountry(), acceptTerms: false });
+  const [f, setF] = useState({ company: '', name: '', email: '', password: '', password2: '', taxMode: 'standard', country: guessCountry(), hasRegister: 'no', acceptTerms: false });
   const [err, setErr] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
   const set = (k: 'company' | 'name' | 'email' | 'password' | 'password2') => (e: React.ChangeEvent<HTMLInputElement>) => setF({ ...f, [k]: e.target.value });
@@ -27,7 +27,7 @@ export default function Signup({ onDone }: { onDone: () => void }) {
     if (!f.acceptTerms) return setErr(new Error(tr('لازم توافق على الشروط وسياسة الخصوصية')));
     setBusy(true);
     try {
-      await api('/auth/signup', { body: { ...f, lang } });
+      await api('/auth/signup', { body: { ...f, hasRegister: f.hasRegister === 'yes', lang } });
       onDone();
     } catch (e2) {
       setErr(e2);
@@ -71,6 +71,12 @@ export default function Signup({ onDone }: { onDone: () => void }) {
             <Segmented value={f.taxMode} onChange={(v) => setF({ ...f, taxMode: v })} options={[
               { value: 'standard', label: f.country === 'DE' ? tr('ضريبة عادية ١٩٪') : tr('ضريبة عادية') },
               { value: 'kleinunternehmer', label: f.country === 'DE' ? tr('شركة صغيرة §19') : tr('مشروع صغير بدون ضريبة') },
+            ]} />
+          </Field>
+          <Field label={tr('عندك كاسة بالمحل؟')} hint={tr('إذا أي: بتسجّل مبيعات كل يوم من تقرير الكاسة')}>
+            <Segmented value={f.hasRegister} onChange={(v) => setF({ ...f, hasRegister: v })} options={[
+              { value: 'no', label: tr('لا') },
+              { value: 'yes', label: tr('أي، عندي كاسة') },
             ]} />
           </Field>
           <label className="flex items-start gap-2.5 text-sm text-gray-600">

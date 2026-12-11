@@ -88,6 +88,14 @@ before(async () => {
     aiCalls.push(body);
     res.setHeader('content-type', 'application/json');
     const usage = { input_tokens: 4000, output_tokens: 300 };
+    if (body.tools?.[0]?.name === 'save_closing') {
+      return res.end(JSON.stringify({
+        content: [{ type: 'tool_use', name: 'save_closing', id: 'tu_z', input: {
+          date: '2026-12-10', total: 2000, cash: 1500, card: 500, vat: [{ rate: 19, gross: 1200 }, { rate: 7, gross: 800 }, { rate: 16, gross: 5 }], report_number: 'Z 42',
+        } }],
+        stop_reason: 'tool_use', usage,
+      }));
+    }
     if (body.tools) {
       return res.end(JSON.stringify({
         content: [{
@@ -578,6 +586,97 @@ test('a company in the Netherlands: Dutch VAT rates, its own language and curren
   assert.equal(r.status, 200);
   r = await api('DE2', 'GET', '/api/settings');
   assert.deepEqual([r.data.meta.country, r.data.meta.currency, r.data.tax.defaultRate], ['DE', 'EUR', 19]);
+});
+
+test('cash register: daily closings with VAT split, register files, AI reads the Z report, all in the accountant package', async () => {
+  let r = await api('SHOP', 'POST', '/api/auth/signup', { company: 'Laden GmbH', name: 'Ali', email: 'ali@laden.test', password: 'geheim123', acceptTerms: true, hasRegister: true });
+  assert.equal(r.status, 200);
+  r = await api('SHOP', 'GET', '/api/settings');
+  assert.equal(r.data.register.enabled, true);
+  const ym = new Date().toISOString().slice(0, 7);
+  const day = `${ym}-01`;
+
+  // a day: 1.500 € cash + 500 € card, of which 800 € food at 7 % → the rest (1.200 €) at 19 %, with the Z report photo
+  let fd = new FormData();
+  fd.append('folder', 'register');
+  fd.append('date', day);
+  fd.append('register', JSON.stringify({ kind: 'day', cash: '1500', card: '500', vat: [{ rate: 7, gross: '800' }, { rate: 19, gross: '999' }] }));
+  fd.append('files', new Blob([PDF], { type: 'application/pdf' }), 'zbon.pdf');
+  r = await api('SHOP', 'POST', '/api/entries', undefined, { form: fd });
+  assert.equal(r.status, 200);
+  const closing = r.data.entry;
+  assert.equal(closing.amount_cents, 200000);
+  assert.equal(closing.vat_rate, null);
+  assert.deepEqual(JSON.parse(closing.register_json).vat, [{ rate: 19, gross_cents: 120000 }, { rate: 7, gross_cents: 80000 }]);
+
+  // more VAT-split than sales is refused
+  r = await api('SHOP', 'POST', '/api/entries', { folder: 'register', date: day, register: { kind: 'day', cash: '100', vat: [{ rate: 7, gross: '150' }] } });
+  assert.equal(r.status, 400);
+
+  // the register's own export for the accountant: CSV is fine here, a web page is not; CSV is not a receipt elsewhere
+  fd = new FormData();
+  fd.append('folder', 'register');
+  fd.append('date', day);
+  fd.append('description', 'Monatsbericht');
+  fd.append('register', JSON.stringify({ kind: 'file' }));
+  fd.append('files', new Blob(['Datum;Umsatz\n01.12.;2000,00\n'], { type: 'text/csv' }), 'kasse.csv');
+  r = await api('SHOP', 'POST', '/api/entries', undefined, { form: fd });
+  assert.equal(r.status, 200);
+  assert.equal(r.data.entry.amount_cents, 0);
+  assert.equal(r.data.entry.files[0].mime, 'text/csv');
+  const csvFile = r.data.entry.files[0].id;
+  const dl = await api('SHOP', 'GET', `/api/files/${csvFile}`, undefined, { raw: true });
+  assert.match(dl.headers.get('content-disposition'), /^attachment/); // never shown in the browser
+  fd = new FormData();
+  fd.append('folder', 'register');
+  fd.append('date', day);
+  fd.append('register', JSON.stringify({ kind: 'file' }));
+  fd.append('files', new Blob(['<html><script>alert(1)</script></html>'], { type: 'text/html' }), 'x.html');
+  r = await api('SHOP', 'POST', '/api/entries', undefined, { form: fd });
+  assert.equal(r.status, 400);
+  fd = new FormData();
+  fd.append('folder', 'purchase');
+  fd.append('amount', '10');
+  fd.append('files', new Blob(['a;b\n'], { type: 'text/csv' }), 'a.csv');
+  r = await api('SHOP', 'POST', '/api/entries', undefined, { form: fd });
+  assert.equal(r.status, 400);
+
+  // the month: register sales are income, VAT per rate, cash and card apart
+  r = await api('SHOP', 'GET', `/api/months/${ym}`);
+  const t = r.data.totals;
+  assert.equal(t.register_cents, 200000);
+  assert.equal(t.register_cash_cents, 150000);
+  assert.equal(t.register_card_cents, 50000);
+  assert.equal(t.register_days, 1);
+  assert.equal(t.income_cents, 200000);
+  const out = Object.fromEntries(r.data.vat.out.map((l) => [l.rate, l.tax_cents]));
+  assert.equal(out[19], Math.round(120000 * 19 / 119));
+  assert.equal(out[7], Math.round(80000 * 7 / 107));
+  assert.equal(t.vat_out_cents, out[19] + out[7]);
+
+  // the accountant's package has the register folder with the Z report and the export
+  const zip = await api('SHOP', 'GET', `/api/months/${ym}/export`, undefined, { raw: true });
+  assert.equal(zip.status, 200);
+  const bytes = Buffer.from(await zip.arrayBuffer()).toString('latin1');
+  assert.match(bytes, /07_Kasse\/[^\/]*Z-Bon[^\/]*\.pdf/);
+  assert.match(bytes, /07_Kasse\/[^\/]*Kasse_Export[^\/]*\.csv/);
+
+  // the AI reads a Z report: numbers and VAT rates of the country only (16 % does not exist here)
+  fd = new FormData();
+  fd.append('file', new Blob([PDF], { type: 'application/pdf' }), 'zbon.pdf');
+  r = await api('SHOP', 'POST', '/api/ai/zbon', undefined, { form: fd });
+  assert.equal(r.status, 200);
+  assert.deepEqual(r.data, { date: '2026-12-10', total: 2000, cash: 1500, card: 500, other: null, vat: [{ rate: 19, gross: 1200 }, { rate: 7, gross: 800 }], report_number: 'Z 42' });
+  const zcall = aiCalls.at(-1);
+  assert.equal(zcall.tools[0].name, 'save_closing');
+  assert.match(zcall.system, /Germany; amounts are in EUR/);
+
+  // editing a closing keeps its files; switching the register off hides it in the app only
+  r = await api('SHOP', 'PUT', `/api/entries/${closing.id}`, { folder: 'register', date: day, register: { kind: 'day', cash: '1600', card: '500' } });
+  assert.equal(r.data.amount_cents, 210000);
+  assert.equal(r.data.files.length, 1);
+  r = await api('SHOP', 'PUT', '/api/settings', { register: { enabled: false } });
+  assert.equal(r.data.register.enabled, false);
 });
 
 test('rules without the server: time zones, repeats, AI clean-up, access', async () => {
