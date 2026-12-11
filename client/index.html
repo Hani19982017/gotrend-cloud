@@ -3,18 +3,99 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <meta name="theme-color" content="#4f46e5" />
+    <meta name="theme-color" content="#ffffff" />
+    <meta name="description" content="NIVO SMART · شركتك، فواتيرك، ومحاسبتك، كلّها في مكان واحد. · Ihr Unternehmen. Ihre Belege. Ihre Buchhaltung – alles an einem Ort." />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
-    <meta name="apple-mobile-web-app-title" content="Go.Trend" />
+    <meta name="apple-mobile-web-app-title" content="NIVO SMART" />
+    <meta name="application-name" content="NIVO SMART" />
     <meta name="robots" content="noindex, nofollow" />
     <link rel="manifest" href="/manifest.webmanifest" />
-    <link rel="icon" href="/icon.svg" type="image/svg+xml" />
-    <link rel="apple-touch-icon" href="/icon-192.png" />
-    <title>Go.Trend Buchhaltung</title>
+    <link rel="icon" href="/favicon-32.png" sizes="32x32" type="image/png" />
+    <link rel="icon" href="/favicon-64.png" sizes="64x64" type="image/png" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <title>NIVO SMART</title>
+    <style>
+      /* NIVO SMART logo, built from its parts so it can move: the N with its orbit, four pixel squares, the line,
+         "NIVO" and "SMART". Positions are the official logo's (brand guide), in % of the logo / of the mark.
+         Used by the start screen below and by the app (BrandLogo, BrandMark, every loading screen). */
+      .nv-logo{position:relative;aspect-ratio:1969/544}
+      .nv-markbox{position:relative;aspect-ratio:697/544}
+      /* no width here: Tailwind's classes sit in a cascade layer and would lose against it; the page sets the width */
+      .nv-l{position:absolute;display:block;max-width:none;margin:0;user-select:none;-webkit-user-select:none;-webkit-user-drag:none;pointer-events:none}
+      /* the mark: alone (.nv-markbox) or as the left part of the whole logo (.nv-mk, same height, 35.4 % of its width) */
+      .nv-mk{position:absolute;left:0;top:0;width:35.399%;height:100%}
+      .nv-mk .nv-body,.nv-mk .nv-shine,.nv-markbox .nv-body,.nv-markbox .nv-shine{left:0;top:18.75%;width:100%;height:81.25%}
+      .nv-mk .nv-sq1,.nv-markbox .nv-sq1{left:61.836%;top:16.36%;width:12.769%;height:16.544%}
+      .nv-mk .nv-sq2,.nv-markbox .nv-sq2{left:73.888%;top:5.515%;width:9.326%;height:11.765%}
+      .nv-mk .nv-sq3,.nv-markbox .nv-sq3{left:80.057%;top:17.463%;width:7.891%;height:10.11%}
+      .nv-mk .nv-sq4,.nv-markbox .nv-sq4{left:83.788%;top:-.551%;width:7.604%;height:9.191%}
+      .nv-logo .nv-div{left:38.141%;top:23.162%;width:.609%;height:71.14%;background:#010f27;border-radius:9px}
+      .nv-logo .nv-nivo{left:42.204%;top:20.772%;width:57.796%;height:53.125%}
+      .nv-logo .nv-smart{left:42.204%;top:79.412%;width:57.796%;height:16.544%}
+      /* a light band crossing the N, cut to its shape */
+      .nv-shine{opacity:0;background:linear-gradient(105deg,transparent 42%,rgba(255,255,255,.8) 50%,transparent 58%) 100% 0/300% 100% no-repeat;
+        -webkit-mask-image:url(/brand/nv-body.webp);mask-image:url(/brand/nv-body.webp);-webkit-mask-size:100% 100%;mask-size:100% 100%;-webkit-mask-repeat:no-repeat;mask-repeat:no-repeat}
+      @keyframes nv-body{from{opacity:0;transform:translateY(5%) scale(.7) rotate(-9deg);filter:blur(5px)}to{opacity:1;transform:none;filter:none}}
+      @keyframes nv-pop{from{opacity:0;transform:translate(-140%,150%) scale(.15)}to{opacity:1;transform:none}}
+      @keyframes nv-center{from{transform:translateX(91.25%)}to{transform:none}}
+      @keyframes nv-blink{0%,100%{opacity:1}50%{opacity:.25}}
+      @keyframes nv-grow{from{transform:scaleY(0)}to{transform:none}}
+      @keyframes nv-slide{from{opacity:0;transform:translateX(9%)}to{opacity:1;transform:none}}
+      @keyframes nv-rise{from{opacity:0;transform:translateY(55%)}to{opacity:1;transform:none}}
+      @keyframes nv-shine{0%{opacity:1;background-position:100% 0}42%{opacity:1;background-position:0 0}43%,100%{opacity:0;background-position:0 0}}
+      @keyframes nv-float{0%,100%{transform:translateY(0)}50%{transform:translateY(-4%)}}
+      @keyframes nv-fade{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+      /* the opening: the N swings in at the centre, its pixels fly out of it, then it moves aside for the name */
+      .nv-intro .nv-mk{animation:nv-center .65s cubic-bezier(.65,0,.35,1) .95s both}
+      .nv-intro .nv-body{animation:nv-body .75s cubic-bezier(.2,.9,.25,1) both}
+      .nv-intro .nv-sq1{animation:nv-pop .45s cubic-bezier(.34,1.56,.64,1) .4s both,nv-blink 1.6s ease-in-out 2.2s infinite}
+      .nv-intro .nv-sq2{animation:nv-pop .45s cubic-bezier(.34,1.56,.64,1) .48s both,nv-blink 1.6s ease-in-out 2.35s infinite}
+      .nv-intro .nv-sq3{animation:nv-pop .45s cubic-bezier(.34,1.56,.64,1) .56s both,nv-blink 1.6s ease-in-out 2.5s infinite}
+      .nv-intro .nv-sq4{animation:nv-pop .45s cubic-bezier(.34,1.56,.64,1) .64s both,nv-blink 1.6s ease-in-out 2.65s infinite}
+      .nv-intro .nv-div{animation:nv-grow .4s ease-out 1.35s both}
+      .nv-intro .nv-nivo{animation:nv-slide .55s cubic-bezier(.2,.9,.25,1) 1.38s both}
+      .nv-intro .nv-smart{animation:nv-rise .5s ease-out 1.55s both}
+      .nv-intro .nv-shine{animation:nv-shine 2.6s ease-in-out 1.75s infinite}
+      /* loading: the pixels blink one after the other, a light crosses the N */
+      .nv-loading{animation:nv-float 2.4s ease-in-out infinite}
+      .nv-loading .nv-sq1{animation:nv-blink 1.3s ease-in-out infinite}
+      .nv-loading .nv-sq2{animation:nv-blink 1.3s ease-in-out .16s infinite}
+      .nv-loading .nv-sq3{animation:nv-blink 1.3s ease-in-out .32s infinite}
+      .nv-loading .nv-sq4{animation:nv-blink 1.3s ease-in-out .48s infinite}
+      .nv-loading .nv-shine{animation:nv-shine 1.9s ease-in-out .3s infinite}
+      /* start screen */
+      .nv-splash{position:fixed;inset:0;z-index:2147483000;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:26px;padding:24px;
+        background:#fff;transition:opacity .4s ease,visibility .4s ease}
+      .nv-splash .nv-logo{width:min(72vw,320px);transition:transform .4s ease}
+      .nv-splash .nv-slogan{margin:0;max-width:340px;text-align:center;font:500 14px/1.7 system-ui,-apple-system,"Segoe UI",Tahoma,sans-serif;color:#5b6477;animation:nv-fade .6s ease 1.7s both}
+      .nv-splash.nv-wait *{animation-play-state:paused!important}
+      .nv-splash.nv-out{opacity:0;visibility:hidden}
+      .nv-splash.nv-out .nv-logo{transform:scale(1.05)}
+      @media (prefers-reduced-motion:reduce){
+        .nv-intro *,.nv-loading,.nv-loading *,.nv-splash .nv-slogan{animation-duration:.01ms!important;animation-delay:0s!important;animation-iteration-count:1!important}
+      }
+    </style>
   </head>
   <body>
+    <div id="nv-splash" class="nv-splash nv-wait" role="progressbar" aria-label="NIVO SMART">
+      <div id="nv-splash-logo" class="nv-logo nv-intro" dir="ltr">
+        <div class="nv-mk">
+          <picture><source type="image/webp" srcset="/brand/nv-body.webp" /><img class="nv-l nv-body" src="/brand/nv-body.png" alt="" /></picture>
+          <picture><source type="image/webp" srcset="/brand/nv-sq1.webp" /><img class="nv-l nv-sq1" src="/brand/nv-sq1.png" alt="" /></picture>
+          <picture><source type="image/webp" srcset="/brand/nv-sq2.webp" /><img class="nv-l nv-sq2" src="/brand/nv-sq2.png" alt="" /></picture>
+          <picture><source type="image/webp" srcset="/brand/nv-sq3.webp" /><img class="nv-l nv-sq3" src="/brand/nv-sq3.png" alt="" /></picture>
+          <picture><source type="image/webp" srcset="/brand/nv-sq4.webp" /><img class="nv-l nv-sq4" src="/brand/nv-sq4.png" alt="" /></picture>
+          <span class="nv-l nv-shine"></span>
+        </div>
+        <span class="nv-l nv-div"></span>
+        <picture><source type="image/webp" srcset="/brand/nv-nivo.webp" /><img class="nv-l nv-nivo" src="/brand/nv-nivo.png" alt="" /></picture>
+        <picture><source type="image/webp" srcset="/brand/nv-smart.webp" /><img class="nv-l nv-smart" src="/brand/nv-smart.png" alt="" /></picture>
+      </div>
+      <p id="nv-slogan" class="nv-slogan">شركتك، فواتيرك، ومحاسبتك، كلّها في مكان واحد.</p>
+    </div>
+    <script src="/splash.js"></script>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

@@ -1,7 +1,10 @@
 import fs from 'node:fs';
 import { db, reenter, currentContext } from './db.js';
 import { getSettings } from './settings.js';
-import { localeFor, countryOf, currencyOf } from './countries.js';
+import { localeFor, countryOf, currencyOf, zoneOf } from './countries.js';
+
+/** Time zone of the platform itself (its daily jobs). Every company has its own: companyZone(). */
+export const PLATFORM_ZONE = process.env.APP_TIMEZONE || 'Europe/Berlin';
 
 export class HttpError extends Error {
   constructor(status, message) {
@@ -72,8 +75,12 @@ export function monthRange(ym) {
   const last = new Date(Date.UTC(y, m, 0)).getUTCDate();
   return { start, end: `${ym}-${String(last).padStart(2, '0')}` };
 }
-export function todayBerlin() {
-  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Berlin' }).format(new Date());
+const dayFormats = new Map();
+/** Today ('YYYY-MM-DD') by the company's clock (outside a company: the platform's). */
+export function todayLocal(tz = companyZone()) {
+  let f = dayFormats.get(tz);
+  if (!f) dayFormats.set(tz, (f = new Intl.DateTimeFormat('en-CA', { timeZone: tz })));
+  return f.format(new Date());
 }
 export function addDays(date, days) {
   const d = new Date(date + 'T00:00:00Z');
@@ -105,13 +112,15 @@ export function intOrNull(v) {
 export function moneyContext() {
   const c = currentContext();
   if (c && c.money) return c.money;
-  let m = { country: 'DE', currency: 'EUR' };
+  let m = { country: 'DE', currency: 'EUR', tz: PLATFORM_ZONE };
   try {
-    if (c) { const s = getSettings(); m = { country: countryOf(s), currency: currencyOf(s) }; }
+    if (c) { const s = getSettings(); m = { country: countryOf(s), currency: currencyOf(s), tz: zoneOf(s) }; }
   } catch { /* no company database here */ }
   if (c) c.money = m;
   return m;
 }
+/** The company's time zone (reminders, "today"); outside a company the platform's. */
+export const companyZone = () => moneyContext().tz || PLATFORM_ZONE;
 // Narrow no-break spaces (French, Swiss numbers) are not in the PDF fonts: use the normal no-break space.
 const nb = (s) => s.replace(/\u202f/g, '\u00a0');
 

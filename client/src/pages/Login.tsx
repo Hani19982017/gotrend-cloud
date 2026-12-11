@@ -3,19 +3,20 @@ import { Link } from 'react-router-dom';
 import { Lock, Sparkles } from 'lucide-react';
 import { api } from '../lib/api';
 import { Button, Field, ErrorBox, LanguageSwitch } from '../components/ui';
-import { Logo } from '../components/Layout';
+import { BrandLogo, Slogan } from '../components/Brand';
 import { tr } from '../lib/i18n';
 import { isNative } from '../lib/native';
 import type { AuthState } from '../lib/types';
 
 export function AuthShell({ children }: { children: React.ReactNode }) {
   return (
-    <div className="flex min-h-dvh items-center justify-center bg-gradient-to-b from-brand-50 to-canvas px-4 py-10 pt-[max(2.5rem,env(safe-area-inset-top))]">
+    <div className="relative flex min-h-dvh flex-col items-center justify-center bg-gradient-to-b from-brand-50 to-canvas px-4 py-10 pt-[max(3.5rem,env(safe-area-inset-top))]">
+      <div className="absolute end-4 top-[max(1rem,env(safe-area-inset-top))]"><LanguageSwitch /></div>
+      <div className="mb-6 flex w-full max-w-sm flex-col items-center gap-3 text-center animate-fade-up">
+        <BrandLogo className="w-[min(64vw,230px)]" />
+        <Slogan className="max-w-[300px] text-[13.5px] leading-relaxed text-gray-500" />
+      </div>
       <div className="card w-full max-w-sm p-6 animate-fade-up">
-        <div className="mb-6 flex items-center justify-between gap-3">
-          <Logo />
-          <LanguageSwitch />
-        </div>
         {children}
       </div>
     </div>

@@ -244,7 +244,7 @@ test('month export ZIP contains organised folders, CSV and summary', async () =>
   assert.equal(res.status, 200);
   const zip = await JSZip.loadAsync(Buffer.from(await res.arrayBuffer()));
   const names = Object.keys(zip.files).filter((n) => !zip.files[n].dir).sort();
-  const root = 'GoTrend_Buchhaltung_2026-10/';
+  const root = 'NIVO_Buchhaltung_2026-10/';
   assert.ok(names.includes(`${root}00_Monatsuebersicht_2026-10.pdf`));
   assert.ok(names.includes(`${root}00_Buchungsliste_2026-10.csv`));
   assert.ok(names.some((n) => n.startsWith(`${root}01_Ausgangsrechnungen/RE-2026-0001`)));
@@ -286,7 +286,7 @@ test('backup ZIP contains database and files', async () => {
   const res = await api('GET', '/api/backup', undefined, { raw: true });
   const zip = await JSZip.loadAsync(Buffer.from(await res.arrayBuffer()));
   const names = Object.keys(zip.files);
-  assert.ok(names.some((n) => n.endsWith('/gotrend.db')));
+  assert.ok(names.some((n) => n.endsWith('/nivo.db')));
   assert.ok(names.some((n) => n.includes('/files/') && n.endsWith('.jpg')));
   assert.ok(names.some((n) => n.includes('/invoices/') && n.endsWith('.pdf')));
   assert.ok(fs.existsSync(path.join(DATA, 'tenants', '1', 'backups')), 'the company has its own backup folder');

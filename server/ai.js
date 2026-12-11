@@ -11,7 +11,7 @@ import { Router } from 'express';
 import { db, filesDir, currentTenantId, storedPath, TMP_DIR } from './db.js';
 import { recordAiUsage, aiUsageThisMonth, aiRequestsToday } from './platform.js';
 import { imageForAi } from './compress.js';
-import { HttpError, wrap, str, todayBerlin, moneyContext } from './util.js';
+import { HttpError, wrap, str, todayLocal, moneyContext } from './util.js';
 import { countryName, ratesOf } from './countries.js';
 import { getSettings } from './settings.js';
 
@@ -223,7 +223,7 @@ export async function analyzeFile(block, req) {
     model: MODEL,
     req,
     max_tokens: 1500,
-    system: `You read business documents for the owner of a small company in ${place} who speaks Arabic. Today is ${todayBerlin()}. `
+    system: `You read business documents for the owner of a small company in ${place} who speaks Arabic. Today is ${todayLocal()}. `
       + `Give amounts in ${currency} as written in the document. `
       + 'Fill the tool with what the document actually says. Never guess a date or an amount: use null when it is not in the document. '
       + 'Dates are YYYY-MM-DD. If the contract renews automatically and the stated term already ended, give the end of the current renewed term when the renewal length is stated.',
@@ -278,7 +278,7 @@ export async function askAboutFile(block, history, req) {
     model: MODEL,
     req,
     max_tokens: 1500,
-    system: `You help the owner of a small company in ${place} understand the attached document. Today is ${todayBerlin()}. `
+    system: `You help the owner of a small company in ${place} understand the attached document. Today is ${todayLocal()}. `
       + 'Answer in the language of the question (usually Arabic or German), short and concrete: amounts, dates, what to do. '
       + 'If asked, translate parts of the document. If something depends on tax or law and you are not sure, say so and suggest asking a tax adviser or a lawyer there.',
     messages,

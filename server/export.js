@@ -8,7 +8,7 @@ import { getSettings } from './settings.js';
 import { monthData } from './routes.js';
 import { getInvoicePdf, parseInvoice } from './invoices.js';
 import { registerFonts, pdfToBuffer, safeHex } from './pdf/common.js';
-import { wrap, assertYm, fmtEur, fmtNum, fmtDate, safeFileName, audit, todayBerlin, moneyContext } from './util.js';
+import { wrap, assertYm, fmtEur, fmtNum, fmtDate, safeFileName, audit, todayLocal, moneyContext } from './util.js';
 import { vatPart, registerOf, vatLinesOf } from './ledger.js';
 import { countryOf, currencyOf, countryInfo, countryName, smallRefOf, formatVatId } from './countries.js';
 
@@ -169,7 +169,7 @@ async function buildSummaryPdf(data, settings) {
   const ensure = (h) => { if (y + h > 790) { doc.addPage(); y = 50; } };
 
   text(settings.company.name, 50, y, { font: 'B', size: 11, color: accent });
-  text(`Erstellt am ${fmtDate(todayBerlin())}`, 50, y, { size: 8, color: mid, width: W, align: 'right' });
+  text(`Erstellt am ${fmtDate(todayLocal())}`, 50, y, { size: 8, color: mid, width: W, align: 'right' });
   y += 22;
   text(`Buchhaltungsunterlagen ${monthLabel(data.ym)}`, 50, y, { font: 'B', size: 18 });
   y += 28;
@@ -211,12 +211,12 @@ async function buildSummaryPdf(data, settings) {
   if (noteLines.length) {
     const inner = W - 28;
     ensure(60);
-    text('Hinweise & Notizen für die Steuerberatung', 50, y, { font: 'B', size: 11.5, color: '#1e1b4b' });
+    text('Hinweise & Notizen für die Steuerberatung', 50, y, { font: 'B', size: 11.5, color: '#02112d' });
     y += 19;
     for (const n of noteLines) {
       const h = doc.font('B').fontSize(8.2).heightOfString(n.head, { width: inner }) + doc.font('R').fontSize(8.8).heightOfString(n.body, { width: inner }) + 14;
       ensure(h + 4);
-      doc.save().roundedRect(50, y, W, h, 5).fill('#eef2ff').restore();
+      doc.save().roundedRect(50, y, W, h, 5).fill('#eef5ff').restore();
       doc.save().rect(50, y, 3.5, h).fill(accent).restore();
       text(n.head, 62, y + 6, { font: 'B', size: 8.2, color: '#3730a3', width: inner });
       text(n.body, 62, doc.y + 1, { size: 8.8, color: dark, width: inner });
@@ -340,7 +340,7 @@ exportRouter.get('/months/:ym/export', wrap(async (req, res) => {
   const settings = getSettings();
   const data = monthData(ym);
   const plan = planFiles(data);
-  const root = `GoTrend_Buchhaltung_${ym}`;
+  const root = `NIVO_Buchhaltung_${ym}`;
   const summary = await buildSummaryPdf(data, settings);
   const csv = buildCsv(data);
 
@@ -387,7 +387,7 @@ exportRouter.get('/months/:ym/documents', wrap(async (req, res) => {
   const ym = assertYm(req.params.ym);
   const data = monthData(ym);
   const plan = planFiles(data).filter((p) => p.type === 'file' || req.query.invoices !== '0');
-  const root = `GoTrend_Belege_${ym}`;
+  const root = `NIVO_Belege_${ym}`;
   const invoicePdfs = {};
   for (const item of plan.filter((p) => p.type === 'invoice')) {
     const inv = parseInvoice(db.prepare('SELECT * FROM invoices WHERE id = ?').get(item.id));
@@ -423,7 +423,7 @@ export async function snapshotDb(target) {
 /** Daily copy of the current company's database (stored files never change, so they are not copied). */
 export async function runDailyBackup(keep = Number(process.env.BACKUP_KEEP_DAYS || 14)) {
   const dir = backupsDir();
-  const name = `gotrend_${todayBerlin()}.db`;
+  const name = `gotrend_${todayLocal()}.db`;
   const target = path.join(dir, name);
   if (!fs.existsSync(target)) await snapshotDb(target);
   const files = fs.readdirSync(dir);
@@ -436,14 +436,14 @@ export async function runDailyBackup(keep = Number(process.env.BACKUP_KEEP_DAYS 
 exportRouter.get('/backup', wrap(async (req, res) => {
   const tmp = path.join(TMP_DIR, `export_${Date.now()}_${Math.random().toString(36).slice(2)}.db`);
   await snapshotDb(tmp);
-  const name = `GoTrend_Sicherung_${todayBerlin()}`;
+  const name = `NIVO_Sicherung_${todayLocal()}`;
   res.setHeader('Content-Type', 'application/zip');
   res.setHeader('Content-Disposition', `attachment; filename="${name}.zip"`);
   const zip = new ZipArchive({ zlib: { level: 6 } });
   zip.on('error', (e) => res.destroy(e));
   res.on('close', () => fs.rmSync(tmp, { force: true }));
   zip.pipe(res);
-  zip.file(tmp, { name: `${name}/gotrend.db` });
+  zip.file(tmp, { name: `${name}/nivo.db` });
   zip.directory(filesDir(), `${name}/files`, (e) => (/\.(upload|tmp|logo)$/.test(e.name) ? false : e));
   zip.directory(invoicesDir(), `${name}/invoices`);
   zip.append('Wiederherstellen: In der App unter Einstellungen → Datensicherung → „Aus Sicherung wiederherstellen“ diese ZIP-Datei auswählen.\n', { name: `${name}/LIESMICH.txt` });

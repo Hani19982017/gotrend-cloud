@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
 import { ArrowRight, Check, X, AlertTriangle, Info, Loader2 } from 'lucide-react';
 import { fmtEur } from '../lib/format';
+import { BrandMark } from './Brand';
 import { tr, lang, setLang, LANGS, type Lang } from '../lib/i18n';
 
 export function cx(...c: (string | false | null | undefined)[]) {
@@ -19,7 +20,7 @@ type BtnProps = React.ButtonHTMLAttributes<HTMLButtonElement> & {
 };
 export function Button({ variant = 'primary', size = 'md', loading, icon, block, className, children, disabled, ...rest }: BtnProps) {
   const styles = {
-    primary: 'bg-brand-600 text-white hover:bg-brand-700 shadow-[0_6px_16px_-6px_rgb(79_70_229/0.6)]',
+    primary: 'bg-brand-600 text-white hover:bg-brand-700 shadow-[0_6px_16px_-6px_rgb(0_99_241/0.6)]',
     secondary: 'bg-white text-gray-800 border border-gray-200 hover:bg-gray-50',
     ghost: 'text-gray-700 hover:bg-gray-100',
     danger: 'bg-red-600 text-white hover:bg-red-700',
@@ -159,7 +160,7 @@ export function Chips<T extends string>({ value, onChange, options }: { value: T
           aria-pressed={value === o.value}
           className={cx(
             'group inline-flex items-center gap-1.5 rounded-full border px-3.5 py-2 text-sm font-semibold transition active:scale-95',
-            value === o.value ? 'border-brand-600 bg-brand-600 text-white shadow-[0_4px_12px_-4px_rgb(79_70_229/0.6)]' : 'border-gray-200 bg-white text-gray-700 hover:border-gray-300',
+            value === o.value ? 'border-brand-600 bg-brand-600 text-white shadow-[0_4px_12px_-4px_rgb(0_99_241/0.6)]' : 'border-gray-200 bg-white text-gray-700 hover:border-gray-300',
           )}
         >
           {o.icon && <span className="icon-pop inline-flex">{o.icon}</span>}
@@ -176,8 +177,8 @@ export function Spinner({ className }: { className?: string }) {
 
 export function Loading({ label = tr('لحظة…') }: { label?: string }) {
   return (
-    <div className="flex flex-col items-center justify-center gap-3 py-20 text-gray-500">
-      <Spinner />
+    <div className="flex flex-col items-center justify-center gap-3 py-20 text-gray-500" role="status" aria-live="polite">
+      <BrandMark size={64} />
       <span className="text-sm">{label}</span>
     </div>
   );

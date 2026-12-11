@@ -43,6 +43,25 @@ export const COUNTRIES = {
 };
 
 export const COUNTRY_CODES = Object.keys(COUNTRIES);
+
+// Time zones: reminders and "today" follow the company's own clock. The first zone is the country's usual one;
+// only Spain (Canary Islands, an hour behind Madrid) and Portugal (Azores, an hour behind Lisbon) have a second one
+// (Madeira keeps Lisbon's time).
+export const ZONES = {
+  DE: ['Europe/Berlin'], AT: ['Europe/Vienna'], BE: ['Europe/Brussels'], BG: ['Europe/Sofia'], CY: ['Asia/Nicosia'],
+  CZ: ['Europe/Prague'], DK: ['Europe/Copenhagen'], EE: ['Europe/Tallinn'], ES: ['Europe/Madrid', 'Atlantic/Canary'],
+  FI: ['Europe/Helsinki'], FR: ['Europe/Paris'], GR: ['Europe/Athens'], HR: ['Europe/Zagreb'], HU: ['Europe/Budapest'],
+  IE: ['Europe/Dublin'], IT: ['Europe/Rome'], LT: ['Europe/Vilnius'], LU: ['Europe/Luxembourg'], LV: ['Europe/Riga'],
+  MT: ['Europe/Malta'], NL: ['Europe/Amsterdam'], PL: ['Europe/Warsaw'], PT: ['Europe/Lisbon', 'Atlantic/Azores'],
+  RO: ['Europe/Bucharest'], SE: ['Europe/Stockholm'], SI: ['Europe/Ljubljana'], SK: ['Europe/Bratislava'],
+  CH: ['Europe/Zurich'], LI: ['Europe/Vaduz'],
+};
+export const zonesOf = (code) => ZONES[code] || ZONES.DE;
+/** The company's time zone: the one it picked if it belongs to its country, otherwise the country's usual one. */
+export const zoneOf = (settings) => {
+  const zones = zonesOf(countryOf(settings));
+  return zones.includes(settings?.region?.timezone) ? settings.region.timezone : zones[0];
+};
 export const CURRENCIES = ['EUR', 'CHF', 'CZK', 'DKK', 'HUF', 'PLN', 'RON', 'SEK'];
 
 /** The 24 official EU languages: every one can be an invoice language. */

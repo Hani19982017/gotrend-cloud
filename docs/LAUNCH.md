@@ -1,6 +1,12 @@
-# إطلاق جو ترند بوخهالتونغ (النسخة السحابية للعملاء)
+# إطلاق NIVO SMART (النسخة السحابية للعملاء)
 
-النسخة دي نسخة جديدة من برنامج المحاسبة، معمولة كاشتراك لشركات كتير. البرنامج القديم بتاع جو ترند فاضل زي ما هو وما اتلمسش.
+النسخة دي نسخة جديدة من برنامج المحاسبة، معمولة كاشتراك لشركات كتير، باسم **NIVO SMART** وهويته (اللوجو والألوان والسلوجان). البرنامج القديم بتاع جو ترند فاضل زي ما هو وما اتلمسش.
+
+**السلوجان:**
+- AR: شركتك، فواتيرك، ومحاسبتك، كلّها في مكان واحد.
+- DE: Ihr Unternehmen. Ihre Belege. Ihre Buchhaltung – alles an einem Ort.
+- EN: Your Business. Your Documents. Your Bookkeeping – All in One Place.
+- NL: Je bedrijf. Je bonnen. Je administratie – alles op één plek.
 
 ---
 
@@ -26,6 +32,8 @@
   - على الموبايل (التطبيق) التليفون بيرن بإشعار حقيقي حتى من غير إنترنت.
   - في المتصفح إشعارات Web Push.
   - إيميل الصبح الساعة ٧ فيه اللي عليك اليوم والمتأخر.
+- **الهوية NIVO SMART:** شاشة البداية بتحرّك اللوجو (الـN بتلف، المربعات بتطلع منها، الاسم بيدخل) وبتضل لحد ما البرنامج يجهز؛ وكل تحميل جوّا البرنامج بيطلع فيه اللوجو بمربعاتو اللي بترمش. أيقونات الموقع والتطبيق (أندرويد وآيفون) وشاشة البداية تبع التلفون كلها باللوجو على أبيض.
+- **التوقيت حسب دولة الشركة:** التذكيرات ورنة التلفون وإيميل الصبح (الساعة ٧) و«اليوم» بيمشوا على ساعة دولة الشركة؛ إسبانيا والبرتغال فيهم كمان جزر الكناري والأزور (من الإعدادات ← الضريبة).
 - **الكاسة للمحلات:** «عندي كاسة» بالتسجيل أو بالإعدادات ← الكاسة. بيطلع «إقفال الكاسة» بزر +: مبيعات اليوم كاش وبطاقة، تقسيم حسب نسبة الضريبة، وصورة تقرير آخر النهار (Z-Bon) والذكاء الاصطناعي بيقرا الأرقام منها. وآخر الشهر «ملف من الكاسة» (PDF، CSV، Excel، ZIP، DATEV، DSFinV-K) بيروح للمحاسب متل ما هو. كلو بمجلد 07_Kasse بملف المحاسب، والمبيعات بتنحسب بالدخل والضريبة. وتذكير بيرن كل يوم ساعة السكّرة («سجّلت إقفال الكاسة اليوم؟»)، الساعة والأيام من الإعدادات، وما بيرن إذا الإقفال متسجّل. البرنامج ما بيصير كاسة وما بيحتاج TSE ولا شهادة.
 - **كل دول الاتحاد الأوروبي + سويسرا وليختنشتاين:** كل شركة بتختار دولتها (بالتسجيل أو من الإعدادات ← الضريبة والترقيم). منها بتطلع نسب الضريبة بالفواتير والإيصالات (حسب قائمة المفوضية الأوروبية، آخر تحديث تموز ٢٠٢٦)، والعملة (EUR، CHF، DKK، SEK، PLN، CZK، HUF، RON)، والملاحظة القانونية للمشروع الصغير. الفاتورة وإيميلها بأي لغة من الـ٢٤ لغة الرسمية بالاتحاد الأوروبي. تقارير المحاسب لسا بالألماني، وحدود الـ§19 بتنحسب بس لألمانيا.
 - **ربط إيميل الشركة بأي مزوّد:** Gmail (بكلمة سر للتطبيقات)، GMX، WEB.DE، T‑Online، IONOS، STRATO، Yahoo، iCloud، Hostinger، ALL-INKL، أو أي خادم IMAP/SMTP. العميل بيكتب الإيميل والإعدادات بتتعرف لوحدها، حتى لو الإيميل على دومين شركته. Outlook/Hotmail/Microsoft 365 ما بقوش بيقبلوا كلمة سر، ومحتاجين «تسجيل دخول Microsoft» (لسه ما اتعملش).
@@ -67,7 +75,7 @@
 | `SUPPORT_EMAIL` | إيميل الدعم |
 
 ### ب) Stripe (بالترتيب)
-1. **Product catalog → Add product:** "Go.Trend Buchhaltung"، سعر **99 € recurring monthly**.
+1. **Product catalog → Add product:** "NIVO SMART"، سعر **99 € recurring monthly**.
    - قرروا الأول: الـ ٩٩ **شاملة** الضريبة ولا **فوقها** ضريبة؟ الفرق ١٥.٨١ يورو في كل اشتراك (شوفوا جدول الحسبة).
 2. **Developers → Webhooks → Add endpoint:**
    - العنوان: `https://APP_URL/api/stripe/webhook`
@@ -132,7 +140,7 @@ base64 -w0 gotrend-release.keystore   # الناتج → ANDROID_KEYSTORE_BASE64
 
 ### نص لمراجعة أبل (App Review Notes)
 ```
-Go.Trend Buchhaltung is a bookkeeping service for small companies in Germany (B2B). Companies subscribe on our
+NIVO SMART is a bookkeeping service for small companies in Germany and the EU (B2B). Companies subscribe on our
 website; the free iOS app is a companion to that paid web service (guideline 3.1.3(f)). The app contains no
 purchases, prices or links to buy. Accounts are created on the website.
 Demo account: review@go-trend-marketing.de / <password>  (an active company with sample data)
@@ -142,8 +150,9 @@ offline screen. Account deletion: Settings → Account → Delete account.
 (اعملوا الحساب التجريبي ده بالبيانات قبل التقديم، ومدّوا تجربته من لوحة الإدارة.)
 
 ### نصوص المتجر
-**الاسم:** Go.Trend Buchhaltung
-**العنوان الفرعي (DE):** Rechnungen, Belege, Fristen
+**الاسم:** NIVO SMART
+**العنوان الفرعي (DE):** Alles an einem Ort
+**العنوان الفرعي (EN):** All in One Place
 **وصف قصير (DE):** Rechnungen schreiben, Belege fotografieren, Verträge von der KI lesen lassen – und keine Frist mehr verpassen.
 **الوصف (DE):**
 > Die Buchhaltungs-App für kleine Unternehmen in Deutschland – auf Deutsch und Arabisch.
@@ -223,7 +232,7 @@ offline screen. Account deletion: Settings → Account → Delete account.
   - ٥: خطط الإشعارات.
   - ٧: إيميل الصبح.
 - **الاختبارات:**
-  - `npm test`: ٦٠ اختبار، منهم ٢٠ للاشتراك والعزل بين الشركات والأمان والذكاء الاصطناعي والإيميل والدول والكاسة، بخدمات Stripe وAnthropic مزيفة، و٧ للغات والدول وترقية قواعد البيانات القديمة (كل الحروف موجودة بخطوط الـPDF).
+  - `npm test`: ٦١ اختبار، منهم ٢١ للاشتراك والعزل بين الشركات والأمان والذكاء الاصطناعي والإيميل والدول والكاسة والتوقيت، بخدمات Stripe وAnthropic مزيفة، و٧ للغات والدول وترقية قواعد البيانات القديمة (كل الحروف موجودة بخطوط الـPDF).
   - `./test/run-e2e.sh`: تجربة كاملة بالمتصفح على حجم موبايل وكمبيوتر (تسجيل، فواتير، عروض أسعار، لوغو، تصوير إيصالات، تصدير الشهر).
 - **تشغيل محلي:**
   ```bash

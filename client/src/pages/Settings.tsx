@@ -14,7 +14,7 @@ export const SECTIONS = [
   { key: 'design', label: tr('تصميم الفاتورة'), sub: tr('اللوغو، الألوان، القالب، النصوص'), icon: Palette, color: 'bg-pink-50 text-pink-600' },
   { key: 'tax', label: tr('الضريبة والترقيم'), sub: tr('الرقم الضريبي، ضريبة المبيعات، أرقام الفواتير'), icon: Percent, color: 'bg-emerald-50 text-emerald-600' },
   { key: 'register', label: tr('الكاسة'), sub: tr('إقفال اليوم، ملفات الكاسة للمحاسب'), icon: Calculator, color: 'bg-fuchsia-50 text-fuchsia-600' },
-  { key: 'email', label: tr('الإيميل'), sub: tr('ربط إيميل الشركة، نص إيميل الفاتورة'), icon: Mail, color: 'bg-indigo-50 text-indigo-600' },
+  { key: 'email', label: tr('الإيميل'), sub: tr('ربط إيميل الشركة، نص إيميل الفاتورة'), icon: Mail, color: 'bg-brand-50 text-brand-600' },
   { key: 'notifications', label: tr('التنبيهات'), sub: tr('رنة التلفون، إشعارات، إيميل الصبح'), icon: Bell, color: 'bg-rose-50 text-rose-600' },
   { key: 'subscriptions', label: tr('الاشتراكات الثابتة'), sub: tr('تذكير شهري بالإيصالات'), icon: Repeat, color: 'bg-violet-50 text-violet-600' },
   { key: 'account', label: tr('الحساب'), sub: tr('كلمة السر، حذف الحساب'), icon: UserCog, color: 'bg-sky-50 text-sky-600' },

@@ -8,7 +8,7 @@ import {
 } from './ledger.js';
 import { countryOf, smallRefOf } from './countries.js';
 import { registerFonts, pdfToBuffer, safeHex } from './pdf/common.js';
-import { HttpError, wrap, monthRange, todayBerlin, fmtEur, fmtDate, audit } from './util.js';
+import { HttpError, wrap, monthRange, todayLocal, fmtEur, fmtDate, audit } from './util.js';
 
 export const reportsRouter = Router();
 
@@ -17,7 +17,7 @@ const MONTHS_SHORT = ['Jan', 'Feb', 'Mär', 'Apr', 'Mai', 'Jun', 'Jul', 'Aug', '
 const FOLDER_DE = { purchase: 'Einkäufe', subscription: 'Abos & Fixkosten', other: 'Sonstige Ausgaben' };
 
 function parsePeriod(q) {
-  const year = /^\d{4}$/.test(String(q.year || '')) ? Number(q.year) : Number(todayBerlin().slice(0, 4));
+  const year = /^\d{4}$/.test(String(q.year || '')) ? Number(q.year) : Number(todayLocal().slice(0, 4));
   if (year < 2000 || year > 2100) throw new HttpError(400, 'سنة غير صحيحة');
   const m = q.month ? Number(q.month) : null;
   if (m !== null && !(m >= 1 && m <= 12)) throw new HttpError(400, 'شهر غير صحيح');
@@ -52,7 +52,7 @@ export function buildReport({ year, month }) {
   const invoices = invoicesBetween(start, end);
   const entries = entriesBetween(start, end);
   const fig = periodFigures(start, end, { invoices, entries, settings });
-  const today = todayBerlin();
+  const today = todayLocal();
 
   // Month series of the year (also shown in the month view for context)
   const series = [];

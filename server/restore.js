@@ -113,10 +113,11 @@ async function walkZip(file, onEntry) {
         try {
           const name = entry.fileName.replace(/\\/g, '/');
           const parts = name.split('/').filter(Boolean);
-          // Expected layout: <Root>/gotrend.db, <Root>/files/<name>, <Root>/invoices/<name> (root folder optional)
-          const rel = parts.length && /^GoTrend_Sicherung/i.test(parts[0]) ? parts.slice(1) : parts;
+          // Expected layout: <Root>/nivo.db (gotrend.db in copies from before the rename), <Root>/files/<name>,
+          // <Root>/invoices/<name>; the root folder is optional
+          const rel = parts.length && /^(NIVO|GoTrend)_Sicherung/i.test(parts[0]) ? parts.slice(1) : parts;
           let kind = null;
-          if (rel.length === 1 && rel[0] === 'gotrend.db') kind = 'db';
+          if (rel.length === 1 && (rel[0] === 'nivo.db' || rel[0] === 'gotrend.db')) kind = 'db';
           else if (rel.length === 2 && rel[0] === 'files') kind = 'file';
           else if (rel.length === 2 && rel[0] === 'invoices') kind = 'invoice';
           const target = !/\/$/.test(name) && kind ? await onEntry(entry, rel, kind) : null;
@@ -171,7 +172,7 @@ restoreRouter.post('/backup/restore/inspect', wrap(async (req, res) => {
     } catch (e) {
       throw e instanceof HttpError ? e : new HttpError(400, 'هاد الملف مو ملف ZIP صحيح');
     }
-    if (!fs.existsSync(dbFile)) throw new HttpError(400, 'ما لقيت قاعدة البيانات (gotrend.db) جوّا الملف');
+    if (!fs.existsSync(dbFile)) throw new HttpError(400, 'ما لقيت قاعدة البيانات جوّا الملف');
     u.dbSize = fs.statSync(dbFile).size;
     s = await runCheck({ task: 'inspect', dbFile });
   } catch (e) {

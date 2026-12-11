@@ -115,7 +115,7 @@ export default function LegalPage() {
   const q = useQuery<AuthState>({ queryKey: ['auth'], queryFn: () => api('/auth/state') });
   if (q.isLoading) return <Loading />;
   const op: Operator = q.data?.flags?.operator || { name: '', address: '', email: '', phone: '', representative: '', register: '', vatId: '' };
-  const app = q.data?.flags?.appName || 'Go.Trend Buchhaltung';
+  const app = q.data?.flags?.appName || 'NIVO SMART';
   const sections = page === 'privacy' ? privacy(op, app) : page === 'terms' ? terms(op, app, q.data?.flags?.price || '99 €') : imprint(op, app);
   return (
     <div className="mx-auto max-w-2xl px-5 py-8 pt-[max(2rem,env(safe-area-inset-top))]" dir="ltr" lang="de">

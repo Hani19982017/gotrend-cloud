@@ -7,11 +7,11 @@ self.addEventListener('fetch', () => {});
 self.addEventListener('push', (event) => {
   let data = {};
   try { data = event.data ? event.data.json() : {}; } catch { data = { title: event.data && event.data.text() }; }
-  const title = data.title || 'Go.Trend';
+  const title = data.title || 'NIVO SMART';
   event.waitUntil(self.registration.showNotification(title, {
     body: data.body || '',
     icon: '/icon-192.png',
-    badge: '/icon-192.png',
+    badge: '/badge-96.png', // Android shows only its shape, in white
     tag: data.tag || undefined,
     renotify: !!data.tag,
     requireInteraction: true,

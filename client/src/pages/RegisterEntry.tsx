@@ -13,6 +13,7 @@ import { Button, Card, Field, PageHeader, Segmented, useUi, IconButton, Money, c
 import { tr } from '../lib/i18n';
 import { useCamera } from '../lib/camera';
 import { syncNativeAlarms } from '../lib/native';
+import { BrandMark } from '../components/Brand';
 
 type Kind = 'day' | 'file';
 type Closing = { kind?: Kind; cash_cents?: number; card_cents?: number; other_cents?: number; vat?: { rate: number; gross_cents: number }[] };
@@ -292,7 +293,7 @@ export default function RegisterEntry({ entry }: { entry?: Entry }) {
             <span className="px-1 text-center text-xs font-bold">{tr('ملف من الكاسة')}</span>
           </button>
         </div>
-        {reading === 'busy' && <div className="mt-3 flex items-center gap-2 rounded-xl bg-brand-50 p-2.5 text-sm font-semibold text-brand-700"><Loader2 className="size-4 animate-spin" /> {tr('عم نقرا الأرقام من التقرير…')}</div>}
+        {reading === 'busy' && <div className="mt-3 flex items-center gap-2.5 rounded-xl bg-brand-50 p-2.5 text-sm font-semibold text-brand-700"><BrandMark size={30} /> {tr('عم نقرا الأرقام من التقرير…')}</div>}
         {reading === 'done' && <div className="mt-3 flex items-center gap-2 rounded-xl bg-emerald-50 p-2.5 text-sm font-semibold text-emerald-800"><Sparkles className="size-4" /> {tr('الأرقام انقرت من التقرير — راجعها')}</div>}
       </Card>
 

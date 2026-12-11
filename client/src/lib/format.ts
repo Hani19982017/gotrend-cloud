@@ -41,8 +41,46 @@ export const fmtDayMonth = (iso?: string | null) => {
   return lang === 'de' ? `${Number(d)}. ${MONTHS_AR[Number(m) - 1]}` : `${Number(d)} ${MONTHS_AR[Number(m) - 1]}`;
 };
 
+// The company's clock (from its country): "today" and the times of reminders follow it, not the phone's own zone.
+let zone = 'Europe/Berlin';
+export function setTimeZone(tz: string | null | undefined) {
+  if (!tz || tz === zone) return;
+  try {
+    new Intl.DateTimeFormat('en', { timeZone: tz });
+    zone = tz;
+  } catch { /* zone unknown to this browser: keep the last one */ }
+}
+export const timeZone = () => zone;
+/** The phone's or computer's own time zone ('' when the browser does not say). */
+export function deviceZone() {
+  try { return Intl.DateTimeFormat().resolvedOptions().timeZone || ''; } catch { return ''; }
+}
 export function todayIso() {
-  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Berlin' }).format(new Date());
+  return new Intl.DateTimeFormat('en-CA', { timeZone: zone }).format(new Date());
+}
+/** A moment saved in UTC ('2026-12-11 19:05:00' or ISO) as date and time by the company's clock. */
+export function fmtDateTime(utc: string) {
+  const d = new Date(/[zZ]|[+-]\d\d:?\d\d$/.test(utc) ? utc : utc.replace(' ', 'T') + 'Z');
+  if (Number.isNaN(d.getTime())) return utc;
+  return new Intl.DateTimeFormat('de-DE', { timeZone: zone, day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }).format(d);
+}
+/** The time now by a zone's clock ("20:15"). */
+export function timeNowIn(tz = zone) {
+  try {
+    return new Intl.DateTimeFormat('en-GB', { timeZone: tz, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date());
+  } catch {
+    return '';
+  }
+}
+/** Places for the countries with two clocks (islands); other countries just show their name. */
+export function zoneLabel(tz: string) {
+  const names: Record<string, string> = {
+    'Europe/Madrid': tr('البر الإسباني (مدريد)'),
+    'Atlantic/Canary': tr('جزر الكناري'),
+    'Europe/Lisbon': tr('البر البرتغالي وماديرا (لشبونة)'),
+    'Atlantic/Azores': tr('جزر الأزور'),
+  };
+  return names[tz] || tz.split('/').pop()!.replace(/_/g, ' ');
 }
 export function currentYm() {
   return todayIso().slice(0, 7);

@@ -9,6 +9,7 @@ import { X, Zap, ZapOff, Loader2, CameraOff } from 'lucide-react';
 import { detectDocument, detectOnBitmap, renderScan, type Quad } from '../lib/docscan';
 import { readFilter } from './ScanEditor';
 import { cx, lockScroll } from './ui';
+import { BrandMark } from './Brand';
 import { tr } from '../lib/i18n';
 
 const SMALL = 320; // the live picture is checked on a copy this size, about 8 times a second
@@ -197,7 +198,7 @@ export default function LiveScanner({ onFile, onFallback, onClose }: Props) {
         <video ref={videoRef} playsInline muted autoPlay className="absolute inset-0 size-full object-contain" />
         {points && phase === 'live' && (
           <svg className="pointer-events-none absolute inset-0 size-full" viewBox={`0 0 ${stage.w} ${stage.h}`} preserveAspectRatio="none">
-            <polygon points={points} fill={locked ? 'rgba(16,185,129,0.22)' : 'rgba(99,102,241,0.2)'} stroke={locked ? '#10b981' : '#818cf8'} strokeWidth={3} strokeLinejoin="round" />
+            <polygon points={points} fill={locked ? 'rgba(16,185,129,0.22)' : 'rgba(0,99,241,0.2)'} stroke={locked ? '#10b981' : '#5aa2ff'} strokeWidth={3} strokeLinejoin="round" />
           </svg>
         )}
         <div className={cx('pointer-events-none absolute inset-0 bg-white transition-opacity duration-300', flash ? 'opacity-80' : 'opacity-0')} />
@@ -215,7 +216,7 @@ export default function LiveScanner({ onFile, onFallback, onClose }: Props) {
           ) : <span className="size-11" />}
         </div>
         {phase === 'starting' || phase === 'saving' ? (
-          <div className="absolute inset-0 flex items-center justify-center"><Loader2 className="size-9 animate-spin text-white/80" /></div>
+          <div className="absolute inset-0 flex items-center justify-center"><span className="rounded-3xl bg-white p-3 shadow-xl"><BrandMark size={52} /></span></div>
         ) : null}
         {phase === 'blocked' && (
           <div className="absolute inset-0 flex items-center justify-center p-6">

@@ -82,7 +82,7 @@ export function DeleteAccountCard() {
       <div className="text-[15px] font-bold text-red-700">{tr('حذف الحساب')}</div>
       <p className="mt-1 text-sm text-gray-600">{tr('بينحذف حساب الشركة مع كل الإيصالات والفواتير والمستندات والمستخدمين، والاشتراك بيتلغى. ما في رجعة.')}</p>
       <div className="mt-3 flex flex-wrap gap-2">
-        <Button size="sm" variant="secondary" onClick={() => downloadFrom('/backup', 'GoTrend_Sicherung.zip')}>{tr('نزّل نسخة أول')}</Button>
+        <Button size="sm" variant="secondary" onClick={() => downloadFrom('/backup', 'NIVO_Sicherung.zip')}>{tr('نزّل نسخة أول')}</Button>
         <Button size="sm" variant="danger" icon={<Trash2 className="size-4" />} onClick={() => setOpen(true)}>{tr('حذف الحساب')}</Button>
       </div>
       <Sheet open={open} onClose={() => setOpen(false)} title={tr('حذف الحساب نهائياً؟')}

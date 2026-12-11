@@ -295,7 +295,7 @@ test('notes for the accountant appear in the monthly export (CSV + summary), loa
   let res = await api('GET', '/api/months/2026-10/export', undefined, { raw: true });
   assert.equal(res.status, 200);
   let zip = await zipOf(res);
-  let root = 'GoTrend_Buchhaltung_2026-10/';
+  let root = 'NIVO_Buchhaltung_2026-10/';
   const csv = await zip.file(`${root}00_Buchungsliste_2026-10.csv`).async('string');
   const header = csv.split(/\r?\n/)[0];
   for (const col of ['Netto', 'USt-Satz', 'USt', 'Notiz für die Steuerberatung']) assert.ok(header.includes(col), col);
@@ -304,7 +304,7 @@ test('notes for the accountant appear in the monthly export (CSV + summary), loa
 
   res = await api('GET', '/api/months/2026-09/export', undefined, { raw: true });
   zip = await zipOf(res);
-  root = 'GoTrend_Buchhaltung_2026-09/';
+  root = 'NIVO_Buchhaltung_2026-09/';
   assert.ok(fileNames(zip).some((n) => n.startsWith(`${root}06_Darlehen/2026-09-10_Bruder_2.000,00EUR`)), fileNames(zip).join('\n'));
   const csv9 = await zip.file(`${root}00_Buchungsliste_2026-09.csv`).async('string');
   assert.ok(csv9.includes('Rückzahlung in 3 Raten'));
@@ -314,10 +314,10 @@ test('notes for the accountant appear in the monthly export (CSV + summary), loa
 test('monthly documents: only the uploaded receipts and invoice PDFs, no lists', async () => {
   let res = await api('GET', '/api/months/2026-10/documents', undefined, { raw: true });
   assert.equal(res.status, 200);
-  assert.match(res.headers.get('content-disposition'), /GoTrend_Belege_2026-10\.zip/);
+  assert.match(res.headers.get('content-disposition'), /NIVO_Belege_2026-10\.zip/);
   let names = fileNames(await zipOf(res));
-  assert.ok(names.some((n) => n.startsWith('GoTrend_Belege_2026-10/01_Ausgangsrechnungen/RE-2026-0001')), names.join('\n'));
-  assert.ok(names.some((n) => n.startsWith('GoTrend_Belege_2026-10/02_Einkaeufe/2026-10-07_Apple')), names.join('\n'));
+  assert.ok(names.some((n) => n.startsWith('NIVO_Belege_2026-10/01_Ausgangsrechnungen/RE-2026-0001')), names.join('\n'));
+  assert.ok(names.some((n) => n.startsWith('NIVO_Belege_2026-10/02_Einkaeufe/2026-10-07_Apple')), names.join('\n'));
   assert.ok(!names.some((n) => /\.csv$|Monatsuebersicht/.test(n)));
 
   res = await api('GET', '/api/months/2026-10/documents?invoices=0', undefined, { raw: true });
@@ -327,7 +327,7 @@ test('monthly documents: only the uploaded receipts and invoice PDFs, no lists',
 
   res = await api('GET', '/api/months/2026-03/documents', undefined, { raw: true });
   names = fileNames(await zipOf(res));
-  assert.deepEqual(names, ['GoTrend_Belege_2026-03/LEER.txt']);
+  assert.deepEqual(names, ['NIVO_Belege_2026-03/LEER.txt']);
 });
 
 test('backup → changes → restore: the old state comes back, login and new password stay', async () => {

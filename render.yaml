@@ -24,7 +24,7 @@ services:
       - key: APP_URL
         sync: false # e.g. https://app.go-trend-marketing.de (no slash at the end)
       - key: APP_NAME
-        value: Go.Trend Buchhaltung
+        value: NIVO SMART
       - key: APP_SECRET
         generateValue: true # encrypts stored mailbox passwords — never change it later
       - key: ADMIN_EMAILS

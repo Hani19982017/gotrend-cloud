@@ -2,8 +2,9 @@ import React, { useEffect, useRef, useState } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { CalendarDays, FileText, Plus, Users, Settings as SettingsIcon, Camera, Paperclip, PenLine, Receipt, FileSignature, LogOut, BarChart3, Mail, Menu, HandCoins, Bell, ScanSearch, Shield, Sparkles, AlertTriangle, Calculator } from 'lucide-react';
 import { cx, Sheet, releaseIdleScrollLock } from './ui';
+import { BrandLogo } from './Brand';
 import { captureStore } from '../lib/captureStore';
-import { currentYm, defaultDateFor, setCurrency } from '../lib/format';
+import { currentYm, defaultDateFor, setCurrency, setTimeZone, todayIso } from '../lib/format';
 import { api } from '../lib/api';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { tr } from '../lib/i18n';
@@ -37,18 +38,7 @@ function Badge({ n, className }: { n: number | null; className?: string }) {
 }
 
 export function Logo({ className }: { className?: string }) {
-  return (
-    <div className={cx('flex items-center gap-2.5', className)}>
-      <div className="flex size-9 items-center justify-center rounded-xl bg-brand-600 text-white shadow-[0_6px_14px_-6px_rgb(79_70_229/0.7)]">
-        <span className="text-lg font-bold leading-none" style={{ fontFamily: 'system-ui' }}>G</span>
-        <span className="mb-2 ms-[1px] size-1.5 rounded-full bg-amber-300" />
-      </div>
-      <div className="leading-tight" dir="ltr">
-        <div className="text-[15px] font-bold text-gray-900">Go.Trend</div>
-        <div className="text-[11px] font-medium text-gray-500">Buchhaltung</div>
-      </div>
-    </div>
-  );
+  return <BrandLogo className={cx('w-[190px]', className)} />;
 }
 
 export function useCapture() {
@@ -85,11 +75,12 @@ export default function Layout() {
   const canRead = !!auth.data?.user && auth.data?.tenant?.access !== 'locked';
   const settings = useQuery<Settings>({ queryKey: ['settings'], queryFn: () => api('/settings'), enabled: canRead, staleTime: 60_000 });
   setCurrency(settings.data?.meta?.currency);
+  setTimeZone(settings.data?.meta?.timezone);
   const isAdmin = !!auth.data?.user?.isAdmin;
   const nav2 = NAV.filter((n) => n.to !== '/admin' || isAdmin);
   const navItems = isAdmin ? [...nav2, { to: '/admin', label: tr('الإدارة'), icon: Shield }] : nav2;
   const upcoming = useUpcoming(90);
-  const dueNow = (upcoming.data || []).filter((i) => i.overdue || i.at.slice(0, 10) === new Date().toISOString().slice(0, 10)).length;
+  const dueNow = (upcoming.data || []).filter((i) => i.overdue || i.at.slice(0, 10) === todayIso()).length;
 
   // Always land at the top of a new page, and never on a frozen one
   useEffect(() => {
@@ -129,7 +120,7 @@ export default function Layout() {
     { label: tr('عرض سعر'), sub: 'Angebot', icon: FileSignature, color: 'bg-violet-100 text-violet-700', onClick: () => go('/invoices/new?kind=quote') },
     { label: tr('قرض أو تمويل'), sub: tr('مو دخل ولا مصروف'), icon: HandCoins, color: 'bg-teal-100 text-teal-700', onClick: () => go(`/entry/new?folder=loan&date=${defaultDateFor(capture.viewedYm())}`) },
     { label: tr('تذكير أو موعد'), sub: tr('التلفون بيرن بوقتو'), icon: Bell, color: 'bg-rose-100 text-rose-700', onClick: () => go('/reminders?new=1') },
-    { label: tr('عقد أو رسالة'), sub: tr('الذكاء الاصطناعي بيقراه'), icon: ScanSearch, color: 'bg-indigo-100 text-indigo-700', onClick: () => go('/documents') },
+    { label: tr('عقد أو رسالة'), sub: tr('الذكاء الاصطناعي بيقراه'), icon: ScanSearch, color: 'bg-brand-100 text-brand-700', onClick: () => go('/documents') },
   ];
 
   return (
@@ -140,7 +131,7 @@ export default function Layout() {
       {/* Desktop sidebar */}
       <aside className="sticky top-0 hidden h-dvh w-64 shrink-0 flex-col border-e border-gray-200/70 bg-white/70 px-4 py-6 backdrop-blur lg:flex">
         <NavLink to="/month" className="mb-7 px-2"><Logo /></NavLink>
-        <button onClick={() => setSheet(true)} className="group mb-6 flex h-12 items-center justify-center gap-2 rounded-2xl bg-brand-600 font-bold text-white shadow-[0_8px_20px_-8px_rgb(79_70_229/0.7)] transition hover:bg-brand-700 active:scale-[0.97]">
+        <button onClick={() => setSheet(true)} className="group mb-6 flex h-12 items-center justify-center gap-2 rounded-2xl bg-brand-600 font-bold text-white shadow-[0_8px_20px_-8px_rgb(0_99_241/0.7)] transition hover:bg-brand-700 active:scale-[0.97]">
           <Plus className="icon-pop size-5" /> {tr('إضافة')}
         </button>
         <nav className="flex flex-col gap-1">
@@ -168,7 +159,7 @@ export default function Layout() {
           {NAV.filter((n) => n.to === '/month').map((n) => <NavItem key={n.to} {...n} />)}
           {NAV.filter((n) => n.to === '/reminders').map((n) => <NavItem key={n.to} {...n} badge={dueNow} />)}
           <div className="flex justify-center">
-            <button aria-label={tr('إضافة')} onClick={() => setSheet(true)} className="group -mt-7 flex size-15 items-center justify-center rounded-full bg-brand-600 text-white shadow-[0_10px_24px_-8px_rgb(79_70_229/0.8)] ring-4 ring-white transition active:scale-90">
+            <button aria-label={tr('إضافة')} onClick={() => setSheet(true)} className="group -mt-7 flex size-15 items-center justify-center rounded-full bg-brand-600 text-white shadow-[0_10px_24px_-8px_rgb(0_99_241/0.8)] ring-4 ring-white transition active:scale-90">
               <Plus className="icon-pop size-7" strokeWidth={2.5} />
             </button>
           </div>

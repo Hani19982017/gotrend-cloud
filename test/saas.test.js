@@ -588,6 +588,65 @@ test('a company in the Netherlands: Dutch VAT rates, its own language and curren
   assert.deepEqual([r.data.meta.country, r.data.meta.currency, r.data.tax.defaultRate], ['DE', 'EUR', 19]);
 });
 
+// 'YYYY-MM-DDTHH:MM' by a zone's clock → UTC ISO, worked out here (not with the server's code, which is tested)
+function localToUtcIso(local, tz) {
+  const [d, t] = local.split('T');
+  const [y, m, day] = d.split('-').map(Number);
+  const [hh, mm] = t.split(':').map(Number);
+  const wanted = Date.UTC(y, m - 1, day, hh, mm);
+  const f = new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+  const at = (ms) => { const p = Object.fromEntries(f.formatToParts(new Date(ms)).map((x) => [x.type, x.value])); return Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute); };
+  let utc = wanted;
+  for (let i = 0; i < 3; i++) utc = wanted - (at(utc) - utc);
+  return new Date(utc).toISOString();
+}
+
+test('time zones: reminders, register alarms and "today" follow the company\'s own clock', async () => {
+  // a Portuguese company, signed up on a phone in the Azores
+  let r = await api('PT', 'POST', '/api/auth/signup', { company: 'Ponta Delgada Lda', name: 'Rui', email: 'rui@pt.test', password: 'geheim123', acceptTerms: true, country: 'PT', timezone: 'Atlantic/Azores' });
+  assert.equal(r.status, 200);
+  r = await api('PT', 'GET', '/api/settings');
+  assert.equal(r.data.meta.timezone, 'Atlantic/Azores');
+  assert.deepEqual(r.data.meta.zones, ['Europe/Lisbon', 'Atlantic/Azores']);
+  assert.deepEqual(r.data.meta.countries.ES.zones, ['Europe/Madrid', 'Atlantic/Canary']);
+  assert.deepEqual(r.data.meta.countries.FI.zones, ['Europe/Helsinki']);
+
+  // an appointment at 09:00 there
+  const day = new Date(Date.now() + 3 * 86400_000).toISOString().slice(0, 10);
+  r = await api('PT', 'POST', '/api/reminders', { title: 'Contabilista', kind: 'appointment', due_at: `${day}T09:00`, remind_before_min: 0, repeat: 'none' });
+  assert.equal(r.status, 200);
+  const notifyAt = async () => (await api('PT', 'GET', '/api/reminders/upcoming?days=10')).data.find((i) => i.title === 'Contabilista').notifyAt;
+  assert.equal(await notifyAt(), localToUtcIso(`${day}T09:00`, 'Atlantic/Azores'));
+
+  // the mainland is an hour ahead: the same 09:00 comes an hour earlier
+  r = await api('PT', 'PUT', '/api/settings', { region: { timezone: 'Europe/Lisbon' } });
+  assert.equal(r.status, 200);
+  assert.equal(r.data.meta.timezone, 'Europe/Lisbon');
+  assert.equal(await notifyAt(), localToUtcIso(`${day}T09:00`, 'Europe/Lisbon'));
+  assert.equal(Date.parse(localToUtcIso(`${day}T09:00`, 'Atlantic/Azores')) - Date.parse(await notifyAt()), 3600_000);
+
+  // a clock of another country is refused; a new country brings its own clock (the phone's, when it is one of them)
+  r = await api('PT', 'PUT', '/api/settings', { region: { timezone: 'Europe/Berlin' } });
+  assert.equal(r.status, 400);
+  r = await api('PT', 'PUT', '/api/settings', { region: { country: 'ES', currency: 'EUR', timezone: 'Atlantic/Canary' } });
+  assert.equal(r.data.meta.timezone, 'Atlantic/Canary');
+  r = await api('PT', 'PUT', '/api/settings', { region: { country: 'DE', currency: 'EUR', timezone: 'Atlantic/Canary' } });
+  assert.equal(r.data.meta.timezone, 'Europe/Berlin');
+  r = await api('PT', 'PUT', '/api/settings', { region: { country: 'GR', currency: 'EUR' } });
+  assert.equal(r.data.meta.timezone, 'Europe/Athens');
+  assert.equal(await notifyAt(), localToUtcIso(`${day}T09:00`, 'Europe/Athens'));
+
+  // a Greek shop: "did you close the register?" at 20:00 Athens time
+  r = await api('PT', 'PUT', '/api/settings', { register: { enabled: true, reminderAt: '20:00', days: [0, 1, 2, 3, 4, 5, 6] } });
+  assert.equal(r.status, 200);
+  const reg = (await api('PT', 'GET', '/api/reminders/upcoming?days=14&alarms=1')).data.filter((i) => i.key.startsWith('reg:'));
+  assert.ok(reg.length >= 13);
+  for (const i of reg) assert.equal(i.notifyAt, localToUtcIso(i.at, 'Europe/Athens'));
+  // the first one is today by the Athens clock (or tomorrow when 20:00 there is long gone)
+  const athensToday = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Athens' }).format(new Date());
+  assert.ok(reg[0].at.slice(0, 10) >= athensToday && reg[0].at.slice(0, 10) <= new Date(Date.parse(athensToday) + 86400_000).toISOString().slice(0, 10));
+});
+
 test('cash register: daily closings with VAT split, register files, AI reads the Z report, all in the accountant package', async () => {
   let r = await api('SHOP', 'POST', '/api/auth/signup', { company: 'Laden GmbH', name: 'Ali', email: 'ali@laden.test', password: 'geheim123', acceptTerms: true, hasRegister: true });
   assert.equal(r.status, 200);
@@ -712,6 +771,23 @@ test('rules without the server: time zones, repeats, AI clean-up, access', async
   assert.equal(localToUtcIso('2026-01-15T10:00'), '2026-01-15T09:00:00.000Z', 'winter time +1');
   assert.equal(localToUtcIso('2026-07-15T10:00'), '2026-07-15T08:00:00.000Z', 'summer time +2');
   assert.equal(utcToLocal(Date.parse('2026-07-15T08:00:00Z')), '2026-07-15T10:00');
+  // other clocks: Lisbon (winter = UTC), Athens (UTC+2), Azores (UTC-1 in winter, UTC in summer), Helsinki
+  assert.equal(localToUtcIso('2026-01-15T10:00', 'Europe/Lisbon'), '2026-01-15T10:00:00.000Z');
+  assert.equal(localToUtcIso('2026-01-15T10:00', 'Europe/Athens'), '2026-01-15T08:00:00.000Z');
+  assert.equal(localToUtcIso('2026-01-15T10:00', 'Atlantic/Azores'), '2026-01-15T11:00:00.000Z');
+  assert.equal(localToUtcIso('2026-07-15T10:00', 'Atlantic/Azores'), '2026-07-15T10:00:00.000Z');
+  assert.equal(utcToLocal(Date.parse('2026-01-15T08:00:00Z'), 'Europe/Helsinki'), '2026-01-15T10:00');
+  const { todayLocal } = await import('../server/util.js');
+  assert.notEqual(todayLocal('Pacific/Kiritimati'), todayLocal('Pacific/Pago_Pago'), 'UTC+14 and UTC-11 are never on the same day');
+  const { ZONES, zoneOf, COUNTRY_CODES } = await import('../server/countries.js');
+  for (const code of COUNTRY_CODES) {
+    assert.ok(ZONES[code]?.length, `${code} has a clock`);
+    for (const z of ZONES[code]) assert.doesNotThrow(() => new Intl.DateTimeFormat('en', { timeZone: z }), z);
+  }
+  assert.equal(zoneOf({ region: { country: 'PT', timezone: 'Atlantic/Azores' } }), 'Atlantic/Azores');
+  assert.equal(zoneOf({ region: { country: 'PT', timezone: 'Europe/Berlin' } }), 'Europe/Lisbon', 'a zone of another country does not count');
+  assert.equal(zoneOf({ region: { country: 'FI' } }), 'Europe/Helsinki');
+  assert.equal(zoneOf({}), 'Europe/Berlin');
   assert.equal(addInterval('2026-01-31T09:00', 'monthly'), '2026-02-28T09:00');
   assert.equal(addInterval('2028-02-29T09:00', 'yearly'), '2029-02-28T09:00');
   assert.equal(addInterval('2026-12-28T09:00', 'weekly'), '2027-01-04T09:00');

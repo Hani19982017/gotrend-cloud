@@ -8,7 +8,7 @@ import { normaliseItems, computeTotals } from './calc.js';
 import { renderInvoicePdf } from './pdf/invoice.js';
 import { textFor } from './pdf/invoice-i18n.js';
 import { ratesOf, isInvoiceLang } from './countries.js';
-import { HttpError, wrap, str, assertDate, isDate, addDays, todayBerlin, audit, safeFileName } from './util.js';
+import { HttpError, wrap, str, assertDate, isDate, addDays, todayLocal, audit, safeFileName } from './util.js';
 
 export const invoicesRouter = Router();
 
@@ -73,7 +73,7 @@ function buildFromBody(body, existing, settings) {
   const kind = existing?.kind || (KINDS.includes(body.kind) ? body.kind : 'invoice');
   if (kind === 'storno' && !existing) throw new HttpError(400, 'نوع غير مسموح');
   const taxMode = settings.tax.mode;
-  const issue_date = body.issue_date ? assertDate(body.issue_date, 'issue_date') : existing?.issue_date || todayBerlin();
+  const issue_date = body.issue_date ? assertDate(body.issue_date, 'issue_date') : existing?.issue_date || todayLocal();
   const client_id = body.client_id ? Number(body.client_id) : null;
   const items = normaliseItems(body.items, taxMode, settings.tax.defaultRate, ratesOf(settings));
   const treatment = taxMode === 'standard' && TREATMENTS.includes(body.tax_treatment) ? body.tax_treatment : 'auto';
@@ -297,7 +297,7 @@ invoicesRouter.post('/:id/paid', wrap((req, res) => {
     db.prepare("UPDATE invoices SET status = 'issued', paid_date = NULL, updated_at = datetime('now') WHERE id = ?").run(row.id);
     audit(req, 'unpaid', 'invoice', row.id);
   } else {
-    const date = req.body.date && isDate(req.body.date) ? req.body.date : todayBerlin();
+    const date = req.body.date && isDate(req.body.date) ? req.body.date : todayLocal();
     db.prepare("UPDATE invoices SET status = 'paid', paid_date = ?, updated_at = datetime('now') WHERE id = ?").run(date, row.id);
     audit(req, 'paid', 'invoice', row.id, date);
   }
@@ -306,7 +306,7 @@ invoicesRouter.post('/:id/paid', wrap((req, res) => {
 
 function createStorno(req, row, reason) {
   const items = JSON.parse(row.items).map((it) => ({ ...it, price_cents: -it.price_cents, total_cents: -it.total_cents }));
-  const date = req.body.date && isDate(req.body.date) ? req.body.date : todayBerlin();
+  const date = req.body.date && isDate(req.body.date) ? req.body.date : todayLocal();
   const number = nextNumber('storno', Number(date.slice(0, 4)));
   const id = insertInvoice({
     kind: 'storno',
@@ -368,7 +368,7 @@ invoicesRouter.post('/:id/correct', wrap(async (req, res) => {
       kind: 'invoice',
       client_id: row.client_id,
       client: JSON.parse(row.client_snapshot),
-      issue_date: todayBerlin(),
+      issue_date: todayLocal(),
       service_from: row.service_from,
       service_to: row.service_to,
       due_date: null,
@@ -387,7 +387,7 @@ invoicesRouter.post('/:id/correct', wrap(async (req, res) => {
     });
     const settings = getSettings();
     const c = row.client_id ? db.prepare('SELECT payment_days FROM clients WHERE id = ?').get(row.client_id) : null;
-    db.prepare('UPDATE invoices SET due_date = ? WHERE id = ?').run(addDays(todayBerlin(), c?.payment_days ?? settings.invoice.paymentDays), newId);
+    db.prepare('UPDATE invoices SET due_date = ? WHERE id = ?').run(addDays(todayLocal(), c?.payment_days ?? settings.invoice.paymentDays), newId);
     audit(req, 'correct', 'invoice', row.id, { newId });
   });
   await freezePdf(stornoId);
@@ -407,7 +407,7 @@ invoicesRouter.post('/:id/quote-status', wrap((req, res) => {
 // Quote → invoice draft, or duplicate anything into a new draft
 function copyToDraft(req, row, kind) {
   const settings = getSettings();
-  const issue = todayBerlin();
+  const issue = todayLocal();
   const items = JSON.parse(row.items).map((it) => ({ ...it, price_cents: Math.abs(it.price_cents), total_cents: Math.abs(it.total_cents) }));
   const totals = computeTotals(items, settings.tax.mode, row.tax_treatment);
   const c = row.client_id ? db.prepare('SELECT payment_days FROM clients WHERE id = ?').get(row.client_id) : null;

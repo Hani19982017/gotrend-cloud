@@ -7,10 +7,11 @@ import type { AuthState, DocType, SmartDoc } from '../lib/types';
 import { Badge, Button, Card, Empty, ErrorBox, Loading, PageHeader, Segmented, cx, useUi } from '../components/ui';
 import ScanEditor from '../components/ScanEditor';
 import { prepareUpload } from '../lib/image';
-import { fmtDate, fmtEur } from '../lib/format';
+import { fmtDate, fmtEur, todayIso } from '../lib/format';
 import { tr } from '../lib/i18n';
 import { useCamera } from '../lib/camera';
 import { syncNativeAlarms } from '../lib/native';
+import { BrandMark } from '../components/Brand';
 
 export const DOC_META: Record<DocType, { label: string; icon: React.ElementType; color: string }> = {
   contract: { label: tr('عقد'), icon: FileSignature, color: 'bg-violet-50 text-violet-600' },
@@ -22,8 +23,8 @@ export const DOC_META: Record<DocType, { label: string; icon: React.ElementType;
 
 /** The one date that matters most for a document, with a label. */
 export function keyDate(d: SmartDoc): { label: string; date: string; tone: 'red' | 'amber' | 'gray' } | null {
-  const today = new Date().toISOString().slice(0, 10);
-  const soon = new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10);
+  const today = todayIso();
+  const soon = new Date(Date.parse(`${today}T00:00:00Z`) + 30 * 86400000).toISOString().slice(0, 10);
   const pick = d.status !== 'active' ? null
     : d.cancel_by ? { label: tr('آخر يوم للإلغاء'), date: d.cancel_by }
       : d.payment_due ? { label: tr('آخر يوم للدفع'), date: d.payment_due }
@@ -77,10 +78,9 @@ export function useDocumentUpload() {
       )}
       {busy && (
         <div className="fixed inset-0 z-[80] flex flex-col items-center justify-center gap-4 bg-white/90 px-8 text-center backdrop-blur">
-          <div className="flex size-16 items-center justify-center rounded-3xl bg-brand-50 text-brand-600"><Sparkles className="size-8 animate-pulse" /></div>
+          <BrandMark size={84} />
           <div className="text-lg font-bold">{tr('الذكاء الاصطناعي عم يقرا المستند…')}</div>
           <div className="max-w-xs text-sm text-gray-500">{tr('بيلاقي نوع المستند، المبلغ، وآخر يوم للدفع أو للإلغاء، وبيحط التذكيرات لحاله. بياخد حوالي ١٠ ثواني.')}</div>
-          <Loader2 className="size-6 animate-spin text-brand-600" />
         </div>
       )}
     </>
@@ -102,7 +102,7 @@ export default function DocumentsPage() {
       <input ref={camRef} type="file" accept="image/*" capture="environment" className="hidden" onChange={(e) => { up.pick(e.target.files, true); e.target.value = ''; }} />
       <input ref={fileRef} type="file" accept="image/*,application/pdf" className="hidden" onChange={(e) => { up.pick(e.target.files, false); e.target.value = ''; }} />
       <div className="mb-4 grid grid-cols-2 gap-3">
-        <button type="button" onClick={() => up.shoot(() => camRef.current?.click())} className="group flex items-center gap-3 rounded-2xl bg-brand-600 p-4 text-start text-white shadow-[0_8px_20px_-8px_rgb(79_70_229/0.7)] transition active:scale-[0.98]">
+        <button type="button" onClick={() => up.shoot(() => camRef.current?.click())} className="group flex items-center gap-3 rounded-2xl bg-brand-600 p-4 text-start text-white shadow-[0_8px_20px_-8px_rgb(0_99_241/0.7)] transition active:scale-[0.98]">
           <Camera className="icon-pop size-6 shrink-0" />
           <span><span className="block font-bold">{tr('صوّر')}</span><span className="block text-xs text-white/80">{tr('عقد أو رسالة')}</span></span>
         </button>

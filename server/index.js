@@ -135,6 +135,8 @@ if (fs.existsSync(DIST)) {
     index: false,
     setHeaders: (res, p) => {
       if (p.includes(`${path.sep}assets${path.sep}`)) res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+      // the logo's pictures (start screen, loading): a new logo gets new file names
+      else if (p.includes(`${path.sep}brand${path.sep}`)) res.setHeader('Cache-Control', 'public, max-age=2592000');
       else res.setHeader('Cache-Control', 'no-cache');
     },
   }));
@@ -158,7 +160,7 @@ app.use((err, _req, res, _next) => {
 await importLegacyIfConfigured();
 
 const server = app.listen(PORT, () => {
-  console.log(`Go.Trend Buchhaltung (cloud) läuft auf http://localhost:${PORT} (Daten: ${DATA_DIR})`);
+  console.log(`NIVO SMART läuft auf http://localhost:${PORT} (Daten: ${DATA_DIR})`);
 });
 
 if (process.env.NO_JOBS !== '1') startJobs();

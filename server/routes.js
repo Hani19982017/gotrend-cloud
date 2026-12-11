@@ -8,10 +8,10 @@ import { db, tx, filesDir, storedPath, ENTRY_FOLDERS } from './db.js';
 import { compressStoredImage } from './compress.js';
 import { getSettings, saveSettings, EMAIL_TEMPLATE_KEYS, INVOICE_TEXT_KEYS, DEFAULT_SETTINGS } from './settings.js';
 import { scheduleRefresh } from './reminders.js';
-import { COUNTRIES, CURRENCIES, INVOICE_LANGS, countryInfo, countryOf, currencyOf, ratesOf, mainLangOf, isInvoiceLang, cleanVatId } from './countries.js';
+import { COUNTRIES, CURRENCIES, INVOICE_LANGS, countryInfo, countryOf, currencyOf, ratesOf, mainLangOf, isInvoiceLang, cleanVatId, zonesOf, zoneOf } from './countries.js';
 import { TEXT_KEYS, MAIL_KEYS, suffix, textFor } from './pdf/invoice-i18n.js';
 import { invoicesBetween, entriesBetween, periodFigures, loanOverview } from './ledger.js';
-import { HttpError, wrap, str, toCents, assertDate, assertYm, monthRange, todayBerlin, audit, intOrNull, validIban, sendStoredFile } from './util.js';
+import { HttpError, wrap, str, toCents, assertDate, assertYm, monthRange, todayLocal, audit, intOrNull, validIban, sendStoredFile } from './util.js';
 
 export const router = Router();
 
@@ -181,7 +181,7 @@ function registerFields(body, existing, settings) {
 
 function entryFields(body, existing = {}) {
   const folder = FOLDERS.includes(body.folder) ? body.folder : existing.folder || 'purchase';
-  const date = body.date !== undefined ? assertDate(body.date) : existing.date || todayBerlin();
+  const date = body.date !== undefined ? assertDate(body.date) : existing.date || todayLocal();
   const subId = body.subscription_id !== undefined ? intOrNull(body.subscription_id) : existing.subscription_id ?? null;
   const pick = (k, fn, fallback = null) => (body[k] !== undefined ? fn(body[k]) : existing[k] ?? fallback);
   // the company's country decides the rates; a receipt keeps the rate it already had (country changed later)
@@ -423,7 +423,7 @@ router.delete('/clients/:id', wrap((req, res) => {
 function subFields(b, existing = {}) {
   const name = b.name !== undefined ? str(b.name, 120) : existing.name;
   if (!name) throw new HttpError(400, 'اكتب اسم الاشتراك');
-  const start = b.start_ym !== undefined ? assertYm(b.start_ym) : existing.start_ym || todayBerlin().slice(0, 7);
+  const start = b.start_ym !== undefined ? assertYm(b.start_ym) : existing.start_ym || todayLocal().slice(0, 7);
   const end = b.end_ym !== undefined ? (b.end_ym ? assertYm(b.end_ym) : null) : existing.end_ym ?? null;
   return {
     name,
@@ -517,7 +517,7 @@ export function monthData(ym) {
 router.get('/months/:ym', (req, res) => {
   const ym = assertYm(req.params.ym);
   const data = monthData(ym);
-  const today = todayBerlin();
+  const today = todayLocal();
   const open = db.prepare(`SELECT id, number, client_snapshot, issue_date, due_date, total_cents FROM invoices
     WHERE kind = 'invoice' AND status = 'issued' ORDER BY due_date`).all()
     .map((r) => ({ ...r, client: JSON.parse(r.client_snapshot || '{}'), client_snapshot: undefined, overdue: r.due_date && r.due_date < today }));
@@ -543,7 +543,7 @@ router.put('/months/:ym/note', wrap((req, res) => {
 router.get('/loans', (_req, res) => res.json(loanOverview()));
 
 router.get('/overview', (req, res) => {
-  const year = /^\d{4}$/.test(String(req.query.year)) ? String(req.query.year) : todayBerlin().slice(0, 4);
+  const year = /^\d{4}$/.test(String(req.query.year)) ? String(req.query.year) : todayLocal().slice(0, 4);
   const inc = db.prepare(`SELECT substr(issue_date,6,2) AS m, SUM(total_cents) AS s FROM invoices
     WHERE kind IN ('invoice','storno') AND status != 'draft' AND substr(issue_date,1,4) = ? GROUP BY m`).all(year);
   const ent = db.prepare(`SELECT substr(date,6,2) AS m, folder, SUM(amount_cents) AS s, COUNT(*) AS c FROM entries
@@ -576,8 +576,10 @@ function settingsForApp(s) {
   const meta = {
     country: code, currency: currencyOf(s), rates: info.rates, langs: INVOICE_LANGS, countryLangs: info.langs,
     vatExample: info.vatExample, idLabel: info.idLabel || '', smallRef: info.smallRef || '', notRegistered: !!info.notRegistered,
+    timezone: zoneOf(s), zones: zonesOf(code),
     countries: Object.fromEntries(Object.entries(COUNTRIES).map(([k, v]) => [k, {
       currency: v.currency, rates: v.rates, lang: mainLangOf(k), vatExample: v.vatExample, idLabel: v.idLabel || '', smallRef: v.smallRef || '', notRegistered: !!v.notRegistered,
+      zones: zonesOf(k),
     }])),
     currencies: CURRENCIES,
   };
@@ -585,7 +587,7 @@ function settingsForApp(s) {
 }
 
 router.get('/settings', (_req, res) => {
-  const year = Number(todayBerlin().slice(0, 4));
+  const year = Number(todayLocal().slice(0, 4));
   const counters = {};
   for (const kind of ['invoice', 'quote', 'storno']) {
     const row = db.prepare('SELECT next FROM counters WHERE kind = ? AND year = ?').get(kind, year);
@@ -626,6 +628,14 @@ router.put('/settings', wrap((req, res) => {
       if (!CURRENCIES.includes(b.region.currency)) throw new HttpError(400, 'العملة مو معروفة');
       patch.region.currency = b.region.currency;
     }
+    // The clock reminders ring by: one of the country's zones. With a new country a phone's zone from elsewhere
+    // (or none) gives the new country's usual one.
+    const before = countryOf(getSettings());
+    const zones = zonesOf(patch.region.country ?? before);
+    const moved = !!patch.region.country && patch.region.country !== before;
+    if (b.region.timezone !== undefined && zones.includes(String(b.region.timezone))) patch.region.timezone = String(b.region.timezone);
+    else if (moved) patch.region.timezone = zones[0];
+    else if (b.region.timezone !== undefined) throw new HttpError(400, 'المنطقة الزمنية مو من دولة الشركة');
   }
   // after a change of country the default VAT rate has to be one of the new country's rates
   const nextRates = countryInfo(patch.region?.country ?? countryOf(getSettings())).rates;
@@ -640,12 +650,12 @@ router.put('/settings', wrap((req, res) => {
     if (b.tax.standardSince !== undefined) patch.tax.standardSince = b.tax.standardSince ? assertDate(b.tax.standardSince, 'standardSince') : '';
     if (b.tax.startYear !== undefined) {
       const y = String(b.tax.startYear ?? '').trim();
-      if (y && !(/^\d{4}$/.test(y) && Number(y) >= 1990 && Number(y) <= Number(todayBerlin().slice(0, 4)) + 1)) throw new HttpError(400, 'سنة بداية الشغل مو صحيحة');
+      if (y && !(/^\d{4}$/.test(y) && Number(y) >= 1990 && Number(y) <= Number(todayLocal().slice(0, 4)) + 1)) throw new HttpError(400, 'سنة بداية الشغل مو صحيحة');
       patch.tax.startYear = y ? Number(y) : '';
     }
     const mode = patch.tax.mode ?? before.mode;
     const since = patch.tax.standardSince ?? before.standardSince;
-    if (mode === 'standard' && !since) patch.tax.standardSince = todayBerlin().slice(0, 8) + '01';
+    if (mode === 'standard' && !since) patch.tax.standardSince = todayLocal().slice(0, 8) + '01';
   }
   if (patch.region?.country && !nextRates.includes(Number(patch.tax?.defaultRate ?? getSettings().tax.defaultRate))) {
     patch.tax = { ...(patch.tax || {}), defaultRate: nextRates[0] };
@@ -703,7 +713,7 @@ router.put('/settings', wrap((req, res) => {
   if (Array.isArray(b.units)) patch.units = b.units.map((u) => str(u, 20)).filter(Boolean).slice(0, 20);
   const saved = saveSettings(patch);
   audit(req, 'update', 'settings', null, Object.keys(patch).join(','));
-  if (patch.register) scheduleRefresh(req.tenant.id); // the daily register reminder follows at once
+  if (patch.register || patch.region) scheduleRefresh(req.tenant.id); // the register reminder and the company's clock follow at once
   res.json(settingsForApp(saved));
 }));
 

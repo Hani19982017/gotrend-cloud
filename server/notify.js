@@ -5,7 +5,14 @@ import { generateVAPIDKeys, sendNotification, setVapidDetails } from 'web-push';
 import { pdb, kvGet, kvSet } from './platform.js';
 
 export const APP_URL = (process.env.APP_URL || 'http://localhost:3000').replace(/\/+$/, '');
-export const APP_NAME = process.env.APP_NAME || 'Go.Trend Buchhaltung';
+// The product's name. An APP_NAME still set to the old name (Go.Trend, before NIVO SMART) does not count.
+const envName = String(process.env.APP_NAME || '').trim();
+export const APP_NAME = envName && !/go\W?trend/i.test(envName) ? envName : 'NIVO SMART';
+/** The slogan of the brand guide, under every e-mail of the platform. */
+export const SLOGAN = {
+  ar: 'شركتك، فواتيرك، ومحاسبتك، كلّها في مكان واحد.',
+  de: 'Ihr Unternehmen. Ihre Belege. Ihre Buchhaltung – alles an einem Ort.',
+};
 
 // ───────────── Web push ─────────────
 
@@ -96,8 +103,9 @@ export async function sendPlatformMail({ to, subject, text }) {
     return false;
   }
   const from = process.env.MAIL_FROM || `${APP_NAME} <${process.env.SMTP_USER}>`;
+  const signed = `${text.replace(/\s+$/, '')}\n\n—\n${APP_NAME}\n${SLOGAN.ar}\n${SLOGAN.de}\n${APP_URL}\n`;
   try {
-    await mailer().sendMail({ from, to, subject, text });
+    await mailer().sendMail({ from, to, subject, text: signed });
     return true;
   } catch (e) {
     console.error('[mail]', e.message);

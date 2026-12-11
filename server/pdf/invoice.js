@@ -65,7 +65,7 @@ export async function renderInvoicePdf(inv, settings, logo, opts = {}) {
     info: {
       Title: `${t[kind]} ${inv.number || ''}`.trim(),
       Author: company.name,
-      Creator: 'Go.Trend Buchhaltung',
+      Creator: 'NIVO SMART',
     },
   });
   registerFonts(doc, design.font);

@@ -16,7 +16,7 @@ import { textFor } from './pdf/invoice-i18n.js';
 import { getInvoicePdf, invoicePdfName, parseInvoice } from './invoices.js';
 import { storeBufferFile, getEntry } from './routes.js';
 import { ENTRY_FOLDERS } from './db.js';
-import { HttpError, wrap, str, audit, fmtEur, fmtDate, todayBerlin, assertDate, toCents } from './util.js';
+import { HttpError, wrap, str, audit, fmtEur, fmtDate, todayLocal, assertDate, toCents, companyZone } from './util.js';
 
 export const mailRouter = Router();
 
@@ -96,7 +96,7 @@ mailRouter.post('/mail/test-send', mw(async (req, res) => {
   const company = getSettings().company;
   const r = await sendMail({
     to: [s.user], cc: [], subject: `Test – ${company.name}`,
-    text: 'Diese Test-E-Mail wurde aus der Go.Trend Buchhaltung gesendet. Der Versand funktioniert.\n\nهاد إيميل تجربة من برنامج المحاسبة. الإرسال شغال.',
+    text: 'Diese Test-E-Mail wurde aus NIVO SMART gesendet. Der Versand funktioniert.\n\nهاد إيميل تجربة من برنامج المحاسبة. الإرسال شغال.',
     attachments: [],
   });
   audit(req, 'mail_test_send', 'mail', null, { to: s.user, savedToSent: r.savedToSent });
@@ -152,7 +152,7 @@ mailRouter.get('/mail/draft', mw(async (req, res) => {
   const o = await originalFor(folder, uid, { withAttachments: mode === 'forward' });
   const me = publicMailSettings().user;
   const fmtAddr = (list) => list.map((a) => (a.name ? `${a.name} <${a.address}>` : a.address)).join(', ');
-  const date = o.date ? new Intl.DateTimeFormat('de-DE', { timeZone: 'Europe/Berlin', dateStyle: 'medium', timeStyle: 'short' }).format(new Date(o.date)) : '';
+  const date = o.date ? new Intl.DateTimeFormat('de-DE', { timeZone: companyZone(), dateStyle: 'medium', timeStyle: 'short' }).format(new Date(o.date)) : '';
   if (mode === 'forward') {
     return res.json({
       to: '', cc: '', subject: forwardSubject(o.subject),
@@ -202,7 +202,7 @@ mailRouter.post('/mail/send', upload.array('files', 10), mw(async (req, res) => 
 mailRouter.post('/mail/attachment-to-entry', mw(async (req, res) => {
   const b = req.body || {};
   const folder = ENTRY_FOLDERS.includes(b.entryFolder) ? b.entryFolder : 'purchase';
-  const date = b.date ? assertDate(b.date) : todayBerlin();
+  const date = b.date ? assertDate(b.date) : todayLocal();
   const a = await readAttachment(folderOf(b.folder), uidOf(b.uid), Number(b.index) || 0);
   const id = tx(() => Number(db.prepare(`INSERT INTO entries (folder, date, vendor, description, amount_cents, payment_method, notes, loan_kind)
     VALUES (?, ?, ?, ?, ?, 'bank', ?, ?)`).run(folder, date, str(b.vendor, 150), str(b.description, 500), Math.abs(toCents(b.amount || 0)), str(b.notes, 2000),

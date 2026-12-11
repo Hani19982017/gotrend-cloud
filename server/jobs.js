@@ -5,11 +5,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { pdb, kvGet, kvSet, nowIso } from './platform.js';
 import { runInTenant, tenantExistsOnDisk, tenantPaths } from './db.js';
-import { tick, refreshTenantSchedule, upcoming, utcToLocal, TIME_ZONE } from './reminders.js';
+import { tick, refreshTenantSchedule, upcoming, utcToLocal, localToUtcIso, TIME_ZONE } from './reminders.js';
 import { runDailyBackup } from './export.js';
 import { runArchiving } from './archive.js';
 import { sendPlatformMail, platformMailReady, tenantEmails, APP_URL, APP_NAME } from './notify.js';
-import { todayBerlin } from './util.js';
+import { todayLocal, addDays } from './util.js';
 
 const pause = () => new Promise((r) => setImmediate(r));
 
@@ -58,15 +58,32 @@ export async function measureStorage() {
   }
 }
 
-/** The morning e-mail: what is due today and what is overdue. Only when there is something to say. */
-export async function sendDigests() {
+/**
+ * The morning e-mail at 7 o'clock by the company's own clock: what is due today and what is overdue. Only when there
+ * is something to say. Checked every round; `digest:<company>` keeps when the next one is due (UTC), so a company is
+ * opened for it once a day only.
+ */
+export async function sendDigests(now = Date.now()) {
   if (!platformMailReady()) return 0;
   let n = 0;
-  const today = todayBerlin();
+  const nowIso = new Date(now).toISOString();
   for (const t of recentTenants(45)) {
-    if (!t.digest_email || !tenantExistsOnDisk(t.id)) continue;
+    if (!t.digest_email) continue;
+    const next = kvGet(`digest:${t.id}`);
+    if (next && next > nowIso) continue;
+    if (!tenantExistsOnDisk(t.id)) continue;
     try {
-      const items = runInTenant(t.id, () => upcoming({ days: 1 })).filter((i) => i.at.slice(0, 10) <= today);
+      const plan = runInTenant(t.id, () => {
+        const today = utcToLocal(now).slice(0, 10);
+        const seven = localToUtcIso(`${today}T07:00`);
+        const tomorrow = localToUtcIso(`${addDays(today, 1)}T07:00`);
+        if (seven > nowIso) return { next: seven }; // not 7 o'clock there yet
+        if (!next) return { next: tomorrow }; // a company seen for the first time after 7: from tomorrow morning on
+        // due (also late, after the server slept): send, the next one tomorrow at 7
+        return { next: tomorrow, today, items: upcoming({ days: 1 }).filter((i) => i.at.slice(0, 10) <= today) };
+      });
+      kvSet(`digest:${t.id}`, plan.next);
+      const { today, items = [] } = plan;
       if (items.length) {
         const lines = items.slice(0, 30).map((i) => `• ${i.at.slice(0, 10) < today ? '⚠️ ' : ''}${i.title}${i.body ? ` — ${i.body}` : ''}`);
         const to = tenantEmails(t.id)[0];
@@ -87,12 +104,12 @@ export async function sendDigests() {
   return n;
 }
 
-const berlinHour = () => Number(utcToLocal(Date.now()).slice(11, 13));
+const platformHour = () => Number(utcToLocal(Date.now(), TIME_ZONE).slice(11, 13));
 
-/** Runs `fn` once per day, at or after `hour` (German time). */
+/** Runs `fn` once per day, at or after `hour` (the platform's time; companies' own clocks do not matter here). */
 async function daily(name, hour, fn) {
-  const today = todayBerlin();
-  if (berlinHour() < hour || kvGet(`job:${name}`) === today) return;
+  const today = todayLocal(TIME_ZONE);
+  if (platformHour() < hour || kvGet(`job:${name}`) === today) return;
   kvSet(`job:${name}`, today);
   const started = Date.now();
   try {
@@ -112,7 +129,8 @@ async function hourly() {
     await daily('storage', 3, measureStorage);
     await daily('archive', 4, runArchiving);
     await daily('schedules', 5, refreshAllSchedules);
-    await daily('digest', 7, sendDigests);
+    const mails = await sendDigests(); // every round: each company gets it at 7 by its own clock
+    if (mails) console.log(`[jobs] digest sent to ${mails} companies`);
   } finally {
     busy = false;
   }

@@ -6,13 +6,14 @@
 
 @theme {
   --font-sans: 'IBM Plex Sans Arabic', system-ui, -apple-system, 'Segoe UI', sans-serif;
-  --color-brand-50: #eef2ff;
-  --color-brand-100: #e0e7ff;
-  --color-brand-200: #c7d2fe;
-  --color-brand-500: #6366f1;
-  --color-brand-600: #4f46e5;
-  --color-brand-700: #4338ca;
-  --color-brand-900: #1e1b4b;
+  /* NIVO SMART: the logo's blue (#0063f1) and navy (#02112d) */
+  --color-brand-50: #eef5ff;
+  --color-brand-100: #dbe9ff;
+  --color-brand-200: #b8d4ff;
+  --color-brand-500: #1f78ff;
+  --color-brand-600: #0063f1;
+  --color-brand-700: #0050c8;
+  --color-brand-900: #02112d;
   --color-canvas: #f5f6fa;
   --shadow-card: 0 1px 2px rgb(16 24 40 / 0.04), 0 4px 14px -4px rgb(16 24 40 / 0.08);
   --shadow-lift: 0 2px 4px rgb(16 24 40 / 0.05), 0 12px 28px -8px rgb(16 24 40 / 0.16);
@@ -79,7 +80,7 @@ input, select, textarea { font-size: 16px; }
   outline: none;
   transition: border-color 0.15s, box-shadow 0.15s;
 }
-.field:focus { border-color: var(--color-brand-500); box-shadow: 0 0 0 4px rgb(99 102 241 / 0.12); }
+.field:focus { border-color: var(--color-brand-500); box-shadow: 0 0 0 4px rgb(31 120 255 / 0.14); }
 .field::placeholder { color: #9ca3af; }
 .field:disabled { background: #f9fafb; color: #6b7280; }
 textarea.field { resize: vertical; min-height: 5rem; line-height: 1.6; }

@@ -4,6 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import { api } from './lib/api';
 import Layout from './components/Layout';
 import { Loading } from './components/ui';
+import { splashDone } from './components/Brand';
 import Login from './pages/Login';
 import MonthPage from './pages/Month';
 import FolderPage from './pages/Folder';
@@ -73,6 +74,9 @@ export default function App() {
 
   // Inside the iPhone / Android app: keep the phone's alarms in step with the reminders
   useEffect(() => { if (user) startNative((url) => nav(url)); }, [user, nav]);
+
+  // The start screen (index.html) goes once we know who is here (after its opening has played)
+  useEffect(() => { if (!auth.isLoading) splashDone(); }, [auth.isLoading]);
 
   if (auth.isLoading) return <Loading />;
   if (auth.isError) return <div className="p-6 text-center text-red-600">{tr('ما قدرت اتصل بالخادم. جرّب تحدّث الصفحة.')}</div>;

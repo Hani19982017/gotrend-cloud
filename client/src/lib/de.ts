@@ -902,7 +902,7 @@ export const DE: Record<string, string | [string, string]> = {
   'هاد الملف مو نسخة احتياطية من هالبرنامج': 'Diese Datei ist keine Sicherung dieses Programms',
   'ارفع الملف أول': 'Bitte zuerst die Datei hochladen',
   'هاد الملف مو ملف ZIP صحيح': 'Diese Datei ist keine gültige ZIP-Datei',
-  'ما لقيت قاعدة البيانات (gotrend.db) جوّا الملف': 'Keine Datenbank (gotrend.db) in der Datei gefunden',
+  'ما لقيت قاعدة البيانات جوّا الملف': 'Keine Datenbank in der Datei gefunden',
   'افحص الملف أول': 'Bitte die Datei zuerst prüfen',
   'لازم تأكد الاسترجاع': 'Bitte die Wiederherstellung bestätigen',
   'في استرجاع شغال هلق': 'Es läuft bereits eine Wiederherstellung',
@@ -1320,6 +1320,13 @@ export const DE: Record<string, string | [string, string]> = {
   'أيام الشغل': 'Öffnungstage',
   'وقت التذكير مو صحيح': 'Ungültige Erinnerungszeit',
   'اختار يوم واحد عالأقل، أو طفّي التذكير': 'Mindestens einen Tag wählen oder die Erinnerung ausschalten',
+  'البر الإسباني (مدريد)': 'Festland (Madrid)',
+  'جزر الكناري': 'Kanarische Inseln',
+  'البر البرتغالي وماديرا (لشبونة)': 'Festland und Madeira (Lissabon)',
+  'جزر الأزور': 'Azoren',
+  'التوقيت': 'Zeitzone',
+  'التذكيرات بترن على توقيت {0}، الساعة هلق هناك {1}': 'Erinnerungen kommen nach der Uhrzeit von {0} – dort ist es jetzt {1} Uhr',
+  'المنطقة الزمنية مو من دولة الشركة': 'Diese Zeitzone gehört nicht zum Land der Firma',
 };
 
 /** Server messages that contain dynamic parts. `$1` = first capture group. */

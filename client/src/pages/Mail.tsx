@@ -242,7 +242,7 @@ function HtmlBody({ html }: { html: string }) {
   const [h, setH] = useState(320);
   const doc = useMemo(() => `<!doctype html><html><head><meta charset="utf-8"><base target="_blank"><style>
     html,body{margin:0;padding:0;background:#fff;color:#111827;font:15px/1.55 system-ui,-apple-system,'Segoe UI',sans-serif;word-wrap:break-word;overflow-wrap:anywhere}
-    img{max-width:100%;height:auto} table{max-width:100%} a{color:#4f46e5} blockquote{margin:0 0 0 6px;padding-left:10px;border-left:3px solid #e5e7eb;color:#4b5563}
+    img{max-width:100%;height:auto} table{max-width:100%} a{color:#0063f1} blockquote{margin:0 0 0 6px;padding-left:10px;border-left:3px solid #e5e7eb;color:#4b5563}
   </style></head><body dir="auto">${html}</body></html>`, [html]);
   const measure = () => {
     const b = ref.current?.contentDocument?.documentElement;

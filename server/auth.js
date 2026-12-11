@@ -174,7 +174,7 @@ authRouter.post('/signup', authLimiter, wrap(async (req, res) => {
   const ids = createTenant({
     company, name, email, lang,
     passwordHash,
-    seed: () => seedSettings({ company, owner: name, email, taxMode, country, hasRegister: req.body.hasRegister === true || req.body.hasRegister === 'true' }),
+    seed: () => seedSettings({ company, owner: name, email, taxMode, country, hasRegister: req.body.hasRegister === true || req.body.hasRegister === 'true', timezone: str(req.body.timezone, 64) }),
   });
   createSession(req, res, ids.userId);
   sendPlatformMail({

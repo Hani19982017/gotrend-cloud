@@ -201,7 +201,7 @@ CREATE TABLE IF NOT EXISTS documents (
   deleted_at TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_documents_type ON documents(doc_type);
--- Reminders: appointments, payments, contract deadlines. due_at is local Berlin time 'YYYY-MM-DDTHH:MM'.
+-- Reminders: appointments, payments, contract deadlines. due_at is the company's local time 'YYYY-MM-DDTHH:MM'.
 CREATE TABLE IF NOT EXISTS reminders (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   title TEXT NOT NULL,

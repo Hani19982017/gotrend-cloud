@@ -124,7 +124,7 @@ export function Paywall({ state }: { state: AuthState }) {
           </>
         )}
         <Button className="mt-3" block variant="secondary" loading={busy} icon={<Download className="size-4.5" />}
-          onClick={() => run(() => downloadFrom('/backup', 'GoTrend_Sicherung.zip'))}>{tr('تنزيل نسخة من بياناتي')}</Button>
+          onClick={() => run(() => downloadFrom('/backup', 'NIVO_Sicherung.zip'))}>{tr('تنزيل نسخة من بياناتي')}</Button>
         <button type="button" onClick={() => { setTick((x) => x + 1); logout(); }} className="mx-auto mt-5 flex items-center gap-2 text-sm font-semibold text-gray-500"><LogOut className="size-4" /> {tr('تسجيل خروج')}</button>
       </Card>
     </div>

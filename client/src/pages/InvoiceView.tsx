@@ -4,7 +4,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Download, Share2, CheckCircle2, Undo2, PencilLine, Ban, Copy, FileCheck2, ThumbsUp, ThumbsDown, Mail, ArrowLeftRight, Send, FileText, Settings as SettingsIcon, CheckCheck } from 'lucide-react';
 import { api, apiBlob, downloadFrom, shareBlob } from '../lib/api';
 import type { Invoice } from '../lib/types';
-import { clientName, fmtDate, statusInfo, todayIso, KIND_LABEL } from '../lib/format';
+import { clientName, fmtDate, fmtDateTime, statusInfo, todayIso, KIND_LABEL } from '../lib/format';
 import { Rich, Button, Card, Loading, ErrorBox, PageHeader, Badge, Money, useUi, Sheet, Field } from '../components/ui';
 import PdfPreview from '../components/PdfPreview';
 import { tr } from '../lib/i18n';
@@ -231,7 +231,7 @@ function InvoiceMail({ id, pdfName, onClose, onFallback }: { id: number; pdfName
             <div className="rounded-xl bg-gray-50 p-3 text-xs text-gray-600">
               <div className="mb-1 font-bold text-gray-700">{tr('انبعتت قبل:')}</div>
               {q.data.history.map((h, i) => (
-                <div key={i} className="flex items-center gap-1.5"><CheckCheck className="size-3.5 text-emerald-600" /><span className="num">{berlinDateTime(h.sent_at)}</span> → <span dir="ltr">{h.to_addr}</span></div>
+                <div key={i} className="flex items-center gap-1.5"><CheckCheck className="size-3.5 text-emerald-600" /><span className="num">{fmtDateTime(h.sent_at)}</span> → <span dir="ltr">{h.to_addr}</span></div>
               ))}
             </div>
           )}
@@ -241,7 +241,3 @@ function InvoiceMail({ id, pdfName, onClose, onFallback }: { id: number; pdfName
   );
 }
 
-function berlinDateTime(utc: string) {
-  const d = new Date(utc.replace(' ', 'T') + 'Z');
-  return new Intl.DateTimeFormat('de-DE', { timeZone: 'Europe/Berlin', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }).format(d);
-}

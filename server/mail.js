@@ -1,4 +1,4 @@
-// Go Trend mailbox inside the app: read via IMAP (everything stays on the mail server — webmail and app show the same),
+// The company's mailbox inside the app: read via IMAP (everything stays on the mail server — webmail and app show the same),
 // send via SMTP and store a copy in "Sent". "Delete" moves to the mailbox trash, never deletes for good.
 import crypto from 'node:crypto';
 import dns from 'node:dns/promises';
@@ -139,7 +139,7 @@ async function withImap(fn, settings) {
     host: target.address, servername: target.servername, port: s.imapPort, secure: s.imapPort === 993, auth: { user: s.user, pass: s.password },
     tls: { servername: target.servername },
     logger: false, disableAutoIdle: true, socketTimeout: 60_000, greetingTimeout: 15_000, connectionTimeout: 15_000,
-    clientInfo: { name: 'Go.Trend Buchhaltung', version: '2' },
+    clientInfo: { name: 'NIVO SMART', version: '2' },
   });
   c.on('error', () => { /* the running call reports the error itself */ });
   try { await c.connect(); } catch (e) { throw classify(e); }
@@ -395,7 +395,7 @@ export async function sendMail(input) {
   const domain = s.user.split('@')[1] || 'go-trend.local';
   const messageId = `<${crypto.randomUUID()}@${domain}>`;
   const options = {
-    from: { name: s.fromName || company.name || 'Go Trend', address: s.user },
+    from: { name: s.fromName || company.name || 'NIVO SMART', address: s.user },
     to: input.to, cc: input.cc?.length ? input.cc : undefined, bcc: input.bcc?.length ? input.bcc : undefined,
     subject: input.subject, text: withSignature(input.text, input.signature === false ? '' : s.signature),
     attachments: (input.attachments || []).map((a) => ({ filename: a.filename, content: a.content, contentType: a.contentType })),

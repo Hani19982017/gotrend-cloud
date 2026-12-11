@@ -240,7 +240,8 @@ export interface Settings {
     name: string; owner: string; street: string; zip: string; city: string; country: string; phone: string; email: string;
     website: string; vatId: string; taxNumber: string; bankName: string; accountHolder: string; iban: string; bic: string;
   };
-  region: { country: string; currency: string };
+  /** timezone: the clock reminders ring by ('' = the country's usual one) */
+  region: { country: string; currency: string; timezone?: string };
   /** shop with a cash register; reminder at reminderAt ('HH:MM') on the given weekdays (0 = Sunday) */
   register: { enabled: boolean; reminder: boolean; reminderAt: string; days: number[] };
   tax: { mode: 'kleinunternehmer' | 'standard'; defaultRate: number; standardSince: string; startYear: number | ''; smallBusinessRef: string };
@@ -249,7 +250,9 @@ export interface Settings {
   meta: {
     country: string; currency: string; rates: number[]; langs: InvoiceLang[]; countryLangs: string[];
     vatExample: string; idLabel: string; smallRef: string; notRegistered: boolean;
-    countries: Record<string, { currency: string; rates: number[]; lang: InvoiceLang; vatExample: string; idLabel: string; smallRef: string; notRegistered: boolean }>;
+    /** the company's clock and the clocks its country has */
+    timezone: string; zones: string[];
+    countries: Record<string, { currency: string; rates: number[]; lang: InvoiceLang; vatExample: string; idLabel: string; smallRef: string; notRegistered: boolean; zones: string[] }>;
     currencies: string[];
   };
   invoice: {

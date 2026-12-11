@@ -5,41 +5,47 @@
 import { Router } from 'express';
 import { db, runInTenant, tenantExistsOnDisk } from './db.js';
 import { pdb, nowIso } from './platform.js';
-import { HttpError, wrap, str, intOrNull, audit, todayBerlin, addDays, isDate } from './util.js';
+import { HttpError, wrap, str, intOrNull, audit, todayLocal, addDays, isDate, companyZone, PLATFORM_ZONE } from './util.js';
 import { pushToTenant } from './notify.js';
 import { getSettings } from './settings.js';
 
-export const TIME_ZONE = process.env.APP_TIMEZONE || 'Europe/Berlin';
+/** The platform's own clock (daily jobs); every company's reminders follow its own zone (companyZone()). */
+export const TIME_ZONE = PLATFORM_ZONE;
 const KINDS = ['appointment', 'payment', 'contract', 'tax', 'other'];
 const REPEATS = ['none', 'weekly', 'monthly', 'yearly'];
 const LOCAL_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/;
 const HORIZON_DAYS = 60;
 
-// ───────────── Time helpers (everything the user sees is in German local time) ─────────────
+// ───────────── Time helpers (everything the user sees is in the company's local time) ─────────────
 
-function zoneParts(ms) {
-  const f = new Intl.DateTimeFormat('en-CA', {
-    timeZone: TIME_ZONE, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
-  });
+const zoneFormats = new Map();
+function zoneParts(ms, tz) {
+  let f = zoneFormats.get(tz);
+  if (!f) {
+    f = new Intl.DateTimeFormat('en-CA', {
+      timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+    });
+    zoneFormats.set(tz, f);
+  }
   const p = Object.fromEntries(f.formatToParts(new Date(ms)).map((x) => [x.type, x.value]));
   return Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute);
 }
 
-/** 'YYYY-MM-DDTHH:MM' German local time → UTC ISO string (handles summer/winter time). */
-export function localToUtcIso(local) {
+/** 'YYYY-MM-DDTHH:MM' local time of the company (or of `tz`) → UTC ISO string (handles summer/winter time). */
+export function localToUtcIso(local, tz = companyZone()) {
   if (!LOCAL_RE.test(local)) throw new Error(`bad local time ${local}`);
   const [d, t] = local.split('T');
   const [y, m, day] = d.split('-').map(Number);
   const [hh, mm] = t.split(':').map(Number);
   const wanted = Date.UTC(y, m - 1, day, hh, mm);
   let utc = wanted;
-  for (let i = 0; i < 3; i++) utc = wanted - (zoneParts(utc) - utc);
+  for (let i = 0; i < 3; i++) utc = wanted - (zoneParts(utc, tz) - utc);
   return new Date(utc).toISOString();
 }
 
-/** UTC ms → 'YYYY-MM-DDTHH:MM' German local time. */
-export function utcToLocal(ms) {
-  return new Date(zoneParts(ms)).toISOString().slice(0, 16);
+/** UTC ms → 'YYYY-MM-DDTHH:MM' local time of the company (or of `tz`). */
+export function utcToLocal(ms, tz = companyZone()) {
+  return new Date(zoneParts(ms, tz)).toISOString().slice(0, 16);
 }
 
 export function isLocalDateTime(s) {
@@ -71,7 +77,7 @@ const euro = (cents) => new Intl.NumberFormat('de-DE', { style: 'currency', curr
  */
 export function upcoming({ days = HORIZON_DAYS, includeOverdue = true, lang = 'ar', alarms = false } = {}) {
   const L = (ar, de) => (lang === 'de' ? de : ar);
-  const today = todayBerlin();
+  const today = todayLocal();
   const until = addDays(today, days);
   const nowLocal = utcToLocal(Date.now());
   const items = [];

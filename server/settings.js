@@ -1,5 +1,5 @@
 import { db, currentContext } from './db.js';
-import { COUNTRIES, INVOICE_LANGS, countryInfo, countryName, mainLangOf } from './countries.js';
+import { COUNTRIES, INVOICE_LANGS, countryInfo, countryName, mainLangOf, zonesOf } from './countries.js';
 import { MAIL_KEYS, TEXT_KEYS, suffix } from './pdf/invoice-i18n.js';
 
 export const DEFAULT_SETTINGS = {
@@ -33,6 +33,8 @@ export const DEFAULT_SETTINGS = {
   region: {
     country: 'DE',
     currency: 'EUR',
+    // the clock reminders ring by; '' = the country's usual zone (Spain and Portugal also have their islands)
+    timezone: '',
   },
   tax: {
     // 'kleinunternehmer' = small business without VAT (Germany: § 19 UStG), 'standard' = normal VAT. Chosen at sign-up.
@@ -47,7 +49,7 @@ export const DEFAULT_SETTINGS = {
   },
   invoice: {
     template: 'modern', // modern | classic | minimal
-    accentColor: '#4f46e5',
+    accentColor: '#0063f1',
     font: 'inter', // inter | manrope | serif
     logoPosition: 'left', // left | right | center
     logoSize: 150, // width in pt (max)
@@ -122,7 +124,7 @@ export function saveSettings(partial) {
 }
 
 /** First settings of a new company (from the sign-up form). */
-export function seedSettings({ company, owner, email, taxMode, country, hasRegister }) {
+export function seedSettings({ company, owner, email, taxMode, country, hasRegister, timezone }) {
   const code = COUNTRIES[country] ? country : 'DE';
   const info = countryInfo(code);
   const lang = mainLangOf(code);
@@ -131,7 +133,8 @@ export function seedSettings({ company, owner, email, taxMode, country, hasRegis
       name: company || '', owner: owner || '', email: email || '', accountHolder: company || '',
       country: countryName(code, info.langs[0] || 'de'),
     },
-    region: { country: code, currency: info.currency },
+    // the phone's own zone when it belongs to the country (Canary Islands, Azores), else the country's usual one
+    region: { country: code, currency: info.currency, timezone: zonesOf(code).includes(timezone) ? timezone : zonesOf(code)[0] },
     tax: { mode: taxMode === 'kleinunternehmer' ? 'kleinunternehmer' : 'standard', defaultRate: info.rates[0] },
     invoice: { defaultLanguage: lang },
     register: { enabled: !!hasRegister },

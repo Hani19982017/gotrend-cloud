@@ -24,7 +24,7 @@ export default function MonthPage() {
   const { run, busy } = useAsync();
   const docs = useAsync();
   const docsBusy = docs.busy;
-  const downloadDocs = () => docs.run(() => downloadFrom(`/months/${ym}/documents`, `GoTrend_Belege_${ym}.zip`), tr('تم تحميل مستندات الشهر'));
+  const downloadDocs = () => docs.run(() => downloadFrom(`/months/${ym}/documents`, `NIVO_Belege_${ym}.zip`), tr('تم تحميل مستندات الشهر'));
 
   useEffect(() => { captureStore.setYm(ym); }, [ym]);
 
@@ -271,7 +271,7 @@ function firstMissing(d: MonthData) {
 function ProgressRing({ pct, done }: { pct: number; done: boolean }) {
   const r = 26;
   const c = 2 * Math.PI * r;
-  const color = done || pct === 100 ? '#10b981' : '#4f46e5';
+  const color = done || pct === 100 ? '#10b981' : '#0063f1';
   return (
     <div className="relative size-16 shrink-0">
       <svg viewBox="0 0 64 64" className="size-16 -rotate-90">
@@ -297,13 +297,13 @@ function ExportSheet({ open, onClose, data }: { open: boolean; onClose: () => vo
     + Object.values(data.entries).reduce((s, l) => s + l.filter((e) => e.notes?.trim()).length, 0);
 
   const download = () => run(async () => {
-    await downloadFrom(`/months/${data.ym}/export`, `GoTrend_Buchhaltung_${data.ym}.zip`);
+    await downloadFrom(`/months/${data.ym}/export`, `NIVO_Buchhaltung_${data.ym}.zip`);
     qc.invalidateQueries({ queryKey: ['month', data.ym] });
   }, tr('تم تحميل ملف الشهر'));
 
   const share = () => run(async () => {
     const blob = await apiBlob(`/months/${data.ym}/export`);
-    const r = await shareBlob(blob, `GoTrend_Buchhaltung_${data.ym}.zip`, `Buchhaltung ${data.ym}`);
+    const r = await shareBlob(blob, `NIVO_Buchhaltung_${data.ym}.zip`, `Buchhaltung ${data.ym}`);
     if (r === 'downloaded') toast(tr('جهازك ما بيدعم المشاركة المباشرة، فنزّلت الملف'), 'info');
     qc.invalidateQueries({ queryKey: ['month', data.ym] });
   });
@@ -329,7 +329,7 @@ function ExportSheet({ open, onClose, data }: { open: boolean; onClose: () => vo
         {(data.entries.register || []).length > 0 && <li>📁 07_Kasse <span className="text-gray-400">({data.entries.register.length})</span></li>}
       </ul>
       {notesCount > 0 && (
-        <div className="mt-3 flex items-start gap-2 rounded-2xl bg-indigo-50 p-3 text-sm text-indigo-900"><StickyNote className="mt-0.5 size-4 shrink-0" /> {tr('{0} ملاحظة للمحاسب رح تطلع واضحة بأول الملخص', [notesCount])}</div>
+        <div className="mt-3 flex items-start gap-2 rounded-2xl bg-brand-50 p-3 text-sm text-brand-900"><StickyNote className="mt-0.5 size-4 shrink-0" /> {tr('{0} ملاحظة للمحاسب رح تطلع واضحة بأول الملخص', [notesCount])}</div>
       )}
       <div className="mt-3 text-sm text-gray-500"><span className="num">{fileCount}</span> {tr('ملف · الدخل')} <Money cents={data.totals.income_cents} className="font-semibold text-gray-700" /> {tr('· المصاريف')} <Money cents={data.totals.expenses_cents} className="font-semibold text-gray-700" /></div>
       {warnings.length > 0 && (
@@ -361,7 +361,7 @@ function YearStrip({ ym }: { ym: string }) {
         return (
           <button key={m} onClick={() => nav(`/month/${m}`)} aria-label={ymLabel(m)} aria-current={active ? 'date' : undefined}
             className={cx('relative flex h-9 min-w-[1.6rem] flex-1 items-center justify-center rounded-xl text-[13px] font-bold transition active:scale-90 sm:h-10 sm:text-sm',
-              active ? 'bg-brand-600 text-white shadow-[0_6px_14px_-6px_rgb(79_70_229/0.7)]' : info?.done_at ? 'bg-emerald-50 text-emerald-700' : 'bg-white text-gray-600 shadow-[var(--shadow-card)]',
+              active ? 'bg-brand-600 text-white shadow-[0_6px_14px_-6px_rgb(0_99_241/0.7)]' : info?.done_at ? 'bg-emerald-50 text-emerald-700' : 'bg-white text-gray-600 shadow-[var(--shadow-card)]',
               m === now && !active && 'ring-2 ring-brand-200', m > now && !active && 'opacity-50')}>
             <span className="num">{i + 1}</span>
             {info?.done_at ? (

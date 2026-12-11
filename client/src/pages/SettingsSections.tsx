@@ -5,7 +5,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Upload, Trash2, Plus, DatabaseBackup, RotateCcw, Check, ShieldCheck, Pencil, UserPlus, Repeat, ImageIcon, Mail, Send, PlugZap, Unplug, AlertTriangle, FileArchive, Loader2, Undo2, ExternalLink, Info } from 'lucide-react';
 import { api, apiBlob, downloadFrom } from '../lib/api';
 import type { Entry, MailDetect, MailSettingsInfo, Settings, Subscription, User } from '../lib/types';
-import { METHODS, centsToInput, currentYm, fmtDate, folderLabel, methodLabel, parseAmount, todayIso, ymLabel, fmtRate, currencySymbol } from '../lib/format';
+import { METHODS, centsToInput, currentYm, fmtDate, folderLabel, methodLabel, parseAmount, todayIso, ymLabel, fmtRate, currencySymbol, fmtDateTime, deviceZone, timeNowIn, zoneLabel } from '../lib/format';
 import { logoToPng } from '../lib/image';
 import { Button, Card, Field, Loading, ErrorBox, PageHeader, Segmented, Sheet, useUi, Money, Badge, Empty, Chips, cx, IconButton } from '../components/ui';
 import PdfPreview from '../components/PdfPreview';
@@ -90,7 +90,7 @@ function Company() {
 }
 
 // ───────────── Invoice design ─────────────
-const COLORS = ['#4f46e5', '#0f766e', '#0369a1', '#7c3aed', '#be123c', '#c2410c', '#111827', '#15803d'];
+const COLORS = ['#0063f1', '#4f46e5', '#0f766e', '#0369a1', '#7c3aed', '#be123c', '#c2410c', '#111827', '#15803d'];
 /** "nl" → "Nl" (settings keep each language's texts as introNl, invoiceBodyNl, …) */
 const cap = (l: string) => l.charAt(0).toUpperCase() + l.slice(1);
 
@@ -317,7 +317,7 @@ function Tax() {
   const { toast } = useUi();
   const [mode, setMode] = useState<Settings['tax']['mode']>('kleinunternehmer');
   const [rate, setRate] = useState(19);
-  const [region, setRegion] = useState({ country: 'DE', currency: 'EUR' });
+  const [region, setRegion] = useState({ country: 'DE', currency: 'EUR', timezone: '' });
   const [smallRef, setSmallRef] = useState('');
   const [since, setSince] = useState('');
   const [startYear, setStartYear] = useState('');
@@ -329,7 +329,7 @@ function Tax() {
     if (q.data && !num) {
       setMode(q.data.tax.mode);
       setRate(q.data.tax.defaultRate);
-      setRegion({ country: q.data.meta.country, currency: q.data.meta.currency });
+      setRegion({ country: q.data.meta.country, currency: q.data.meta.currency, timezone: q.data.meta.timezone });
       setSmallRef(q.data.tax.smallBusinessRef || '');
       setSince(q.data.tax.standardSince || '');
       setStartYear(q.data.tax.startYear ? String(q.data.tax.startYear) : '');
@@ -346,7 +346,9 @@ function Tax() {
   const pickCountry = (code: string) => {
     const c = q.data!.meta.countries[code];
     if (!c) return;
-    setRegion({ country: code, currency: c.currency });
+    // the phone's own clock when it is one of the new country's (Canary Islands, Azores), else the country's usual one
+    const zones = c.zones || [];
+    setRegion({ country: code, currency: c.currency, timezone: zones.includes(deviceZone()) ? deviceZone() : zones[0] || '' });
     if (!c.rates.includes(rate)) setRate(c.rates[0]);
   };
   const preview = (p: string, n: string) => `${p}-${year}-${String(Number(n) || 1).padStart(num.digits, '0')}`;
@@ -359,6 +361,7 @@ function Tax() {
         if (String(q.data!.counters[kind]) !== next[kind]) await api('/settings/counter', { method: 'PUT', body: { kind, year, next: Number(next[kind]) } });
       }
       qc.invalidateQueries({ queryKey: ['settings'] });
+      syncNativeAlarms(); // the phone's alarms follow a new clock
       toast(tr('انحفظت الإعدادات'));
     } catch (e: any) {
       toast(e.message, 'error');
@@ -384,7 +387,17 @@ function Tax() {
             {q.data.meta.currencies.map((c) => <option key={c} value={c}>{c} · {currencySymbol(c)}</option>)}
           </select>
         </Field>
+        {cm.zones?.length > 1 && (
+          <Field label={tr('التوقيت')}>
+            <select className="field" value={region.timezone} onChange={(e) => setRegion({ ...region, timezone: e.target.value })}>
+              {cm.zones.map((z) => <option key={z} value={z}>{zoneLabel(z)}</option>)}
+            </select>
+          </Field>
+        )}
         <p className="text-xs text-gray-500 sm:col-span-2">{tr('نسب الضريبة بهالدولة: {0}', [cm.rates.map(fmtRate).join(' · ')])}</p>
+        <p className="text-xs text-gray-500 sm:col-span-2">
+          {tr('التذكيرات بترن على توقيت {0}، الساعة هلق هناك {1}', [cm.zones?.length > 1 ? zoneLabel(region.timezone || cm.zones[0]) : countryName(region.country), timeNowIn(region.timezone || cm.zones?.[0])])}
+        </p>
       </Card>
       <Card className="grid grid-cols-1 gap-3.5 p-4 sm:grid-cols-2">
         <div className="sm:col-span-2">
@@ -922,7 +935,7 @@ function Backup() {
   const dl = async () => {
     setBusy(true);
     try {
-      await downloadFrom('/backup', 'GoTrend_Sicherung.zip');
+      await downloadFrom('/backup', 'NIVO_Sicherung.zip');
       toast(tr('تم تحميل النسخة الاحتياطية'));
     } catch (e: any) {
       toast(e.message, 'error');
@@ -1099,10 +1112,6 @@ const ACTIONS: Record<string, string> = {
   backup_restore: tr('استرجاع نسخة|audit'), report_pdf: tr('تقرير PDF|audit'), month_note: tr('ملاحظة الشهر|audit'), documents_download: tr('تحميل مستندات الشهر|audit'),
 };
 const ENTITIES: Record<string, string> = { invoice: tr('فاتورة|audit'), quote: tr('عرض|audit'), storno: tr('إلغاء|audit'), entry: tr('إيصال|audit'), client: tr('عميل|audit'), subscription: tr('اشتراك|audit'), settings: tr('إعدادات|audit'), month: tr('شهر|audit'), user: tr('مستخدم|audit'), system: tr('نظام|audit'), mail: tr('إيميل|audit'), report: tr('تقرير|audit') };
-function berlinTime(utc: string) {
-  const d = new Date(utc.replace(' ', 'T') + 'Z');
-  return new Intl.DateTimeFormat('de-DE', { timeZone: 'Europe/Berlin', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }).format(d);
-}
 function Audit() {
   const q = useQuery<any[]>({ queryKey: ['audit'], queryFn: () => api('/audit?limit=300') });
   if (q.isLoading) return <Loading />;
@@ -1115,7 +1124,7 @@ function Audit() {
             <span className="font-semibold">{ACTIONS[a.action] || a.action}</span> <span className="text-gray-500">{ENTITIES[a.entity] || a.entity}{a.entity_id ? ` #${a.entity_id}` : ''}</span>
             {a.user_name && <span className="text-gray-400"> · {a.user_name}</span>}
           </div>
-          <span className="num shrink-0 text-xs text-gray-400">{berlinTime(a.at)}</span>
+          <span className="num shrink-0 text-xs text-gray-400">{fmtDateTime(a.at)}</span>
         </div>
       ))}
     </Card>

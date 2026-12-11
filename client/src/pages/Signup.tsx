@@ -5,6 +5,7 @@ import { api } from '../lib/api';
 import { Button, Field, ErrorBox, Segmented } from '../components/ui';
 import { AuthShell, LegalLinks } from './Login';
 import { countryName, guessCountry, sortedCountries } from '../lib/countries';
+import { deviceZone } from '../lib/format';
 import { tr, lang } from '../lib/i18n';
 
 const PERKS = [
@@ -27,7 +28,7 @@ export default function Signup({ onDone }: { onDone: () => void }) {
     if (!f.acceptTerms) return setErr(new Error(tr('لازم توافق على الشروط وسياسة الخصوصية')));
     setBusy(true);
     try {
-      await api('/auth/signup', { body: { ...f, hasRegister: f.hasRegister === 'yes', lang } });
+      await api('/auth/signup', { body: { ...f, hasRegister: f.hasRegister === 'yes', lang, timezone: deviceZone() } });
       onDone();
     } catch (e2) {
       setErr(e2);

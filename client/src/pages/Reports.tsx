@@ -222,16 +222,16 @@ function YearChart({ r, onMonth }: { r: Report; onMonth: (m: number) => void }) 
           const sel = r.month === m.month;
           return (
             <g key={m.month} onClick={() => onMonth(m.month)} className="cursor-pointer">
-              <rect x={x + 2} y={0} width={col - 4} height={H - 6} rx="8" fill={sel ? '#eef2ff' : 'transparent'} />
+              <rect x={x + 2} y={0} width={col - 4} height={H - 6} rx="8" fill={sel ? '#eef5ff' : 'transparent'} />
               {!m.future && <>
                 <rect x={x + col / 2 - bw - 1.5} y={Math.min(zero, y(m.income_net_cents))} width={bw} height={Math.max(1, Math.abs(zero - y(m.income_net_cents)))} rx="3" fill="#10b981" />
                 <rect x={x + col / 2 + 1.5} y={Math.min(zero, y(m.expenses_net_cents))} width={bw} height={Math.max(1, Math.abs(zero - y(m.expenses_net_cents)))} rx="3" fill="#f43f5e" />
               </>}
-              <text x={x + col / 2} y={H - 8} textAnchor="middle" fontSize="13" fill={sel ? '#4338ca' : '#6b7280'} fontWeight={sel ? 700 : 500} className="num">{m.month}</text>
+              <text x={x + col / 2} y={H - 8} textAnchor="middle" fontSize="13" fill={sel ? '#0050c8' : '#6b7280'} fontWeight={sel ? 700 : 500} className="num">{m.month}</text>
             </g>
           );
         })}
-        {profitPts && <polyline points={profitPts} fill="none" stroke="#4f46e5" strokeWidth="2.5" strokeLinejoin="round" strokeLinecap="round" />}
+        {profitPts && <polyline points={profitPts} fill="none" stroke="#0063f1" strokeWidth="2.5" strokeLinejoin="round" strokeLinecap="round" />}
         {r.series.map((m, i) => (m.future ? null : <circle key={m.month} cx={i * col + col / 2} cy={y(m.profit_cents)} r="3.5" fill={m.profit_cents < 0 ? '#e11d48' : '#4f46e5'} />))}
       </svg>
       <div className="mt-2 flex flex-wrap items-center justify-center gap-4 text-xs text-gray-600">

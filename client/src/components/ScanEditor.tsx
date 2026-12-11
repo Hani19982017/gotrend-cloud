@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { Check, RotateCw, ScanLine, Maximize, X, Loader2, Palette, FileText, ImageIcon } from 'lucide-react';
 import { detectOnBitmap, insetQuad, loadBitmap, orderQuad, renderScan, type Pt, type Quad, type ScanFilter } from '../lib/docscan';
 import { cx, lockScroll } from './ui';
+import { BrandMark } from './Brand';
 import { tr } from '../lib/i18n';
 
 const FILTER_KEY = 'gt-scan-filter';
@@ -123,7 +124,7 @@ export default function ScanEditor({ file, onDone, onSkip, onCancel, position }:
     ctx.fillStyle = '#111827';
     ctx.fillRect(0, 0, size, size);
     ctx.drawImage(src, sx - half, sy - half, half * 2, half * 2, 0, 0, size, size);
-    ctx.strokeStyle = '#a5b4fc';
+    ctx.strokeStyle = '#8ec0ff';
     ctx.lineWidth = 1.5;
     ctx.beginPath();
     ctx.moveTo(size / 2, 0); ctx.lineTo(size / 2, size);
@@ -220,22 +221,22 @@ export default function ScanEditor({ file, onDone, onSkip, onCancel, position }:
                 </mask>
               </defs>
               <rect x="0" y="0" width={W} height={H} fill="rgb(3 7 18 / 0.55)" mask="url(#gt-scan-mask)" />
-              <polygon points={quad.map((p) => `${p.x},${p.y}`).join(' ')} fill="rgb(99 102 241 / 0.12)" stroke="#818cf8" strokeWidth={stroke} strokeLinejoin="round" />
+              <polygon points={quad.map((p) => `${p.x},${p.y}`).join(' ')} fill="rgb(0 99 241 / 0.12)" stroke="#5aa2ff" strokeWidth={stroke} strokeLinejoin="round" />
               {quad.map((p, i) => (
                 <g key={i} onPointerDown={onDown(i)} style={{ cursor: 'grab', touchAction: 'none' }}>
                   <circle cx={p.x} cy={p.y} r={hitR} fill="transparent" />
-                  <circle cx={p.x} cy={p.y} r={handleR} fill={drag === i ? '#4f46e5' : 'white'} stroke="#4f46e5" strokeWidth={stroke * 1.4} />
+                  <circle cx={p.x} cy={p.y} r={handleR} fill={drag === i ? '#0063f1' : 'white'} stroke="#0063f1" strokeWidth={stroke * 1.4} />
                 </g>
               ))}
             </svg>
           </div>
         )}
         {(!preview || !quad) && !failed && (
-          <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 text-white/70"><Loader2 className="size-7 animate-spin" />{tr('لحظة…')}</div>
+          <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 text-white/70"><span className="rounded-3xl bg-white p-3 shadow-xl"><BrandMark size={52} /></span>{tr('لحظة…')}</div>
         )}
         <canvas ref={loupeRef} width={128} height={128}
           className={cx('pointer-events-none absolute top-3 size-32 rounded-full border-2 border-white shadow-2xl transition-opacity', loupeLeft ? 'right-3' : 'left-3', drag === null ? 'opacity-0' : 'opacity-100')} />
-        {busy && <div className="absolute inset-0 flex items-center justify-center bg-gray-950/50"><Loader2 className="size-9 animate-spin" /></div>}
+        {busy && <div className="absolute inset-0 flex items-center justify-center bg-gray-950/50"><span className="rounded-3xl bg-white p-3 shadow-xl"><BrandMark size={52} /></span></div>}
       </div>
 
       <div className="space-y-3 px-4 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))]">
