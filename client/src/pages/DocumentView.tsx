@@ -106,7 +106,7 @@ function Chat({ doc, aiOn }: { doc: SmartDoc; aiOn: boolean }) {
   const { toast } = useUi();
   const end = useRef<HTMLDivElement>(null);
   // Braces: scrollIntoView returns a promise in new browsers, and an effect must not return one
-  useEffect(() => { end.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); }, [msgs.length, busy]);
+  useEffect(() => { if (msgs.length || busy) end.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); }, [msgs.length, busy]);
   const ask = async (q: string) => {
     if (!q.trim() || busy) return;
     const next: Msg[] = [...msgs, { role: 'user', content: q.trim() }];

@@ -743,14 +743,11 @@ function SubForm({ open, sub, onClose }: { open: boolean; sub: Subscription | nu
 }
 
 // ───────────── Account ─────────────
+// One person per company for now (owner only). Team members with their own rights come later as a bigger plan;
+// the server keeps the code for it (MAX_USERS_PER_COMPANY, default 1).
 function Account() {
-  const { toast, confirm } = useUi();
-  const qc = useQueryClient();
-  const users = useQuery<User[]>({ queryKey: ['users'], queryFn: () => api('/auth/users') });
-  const me = useQuery<{ user: User }>({ queryKey: ['auth'], queryFn: () => api('/auth/state') });
+  const { toast } = useUi();
   const [pw, setPw] = useState({ current: '', password: '', password2: '' });
-  const [nu, setNu] = useState({ name: '', email: '', password: '' });
-  const [addOpen, setAddOpen] = useState(false);
   const [busy, setBusy] = useState(false);
 
   const changePw = async () => {
@@ -766,25 +763,6 @@ function Account() {
       setBusy(false);
     }
   };
-  const addUser = async () => {
-    setBusy(true);
-    try {
-      await api('/auth/users', { body: nu });
-      setNu({ name: '', email: '', password: '' });
-      setAddOpen(false);
-      qc.invalidateQueries({ queryKey: ['users'] });
-      toast(tr('انضاف المستخدم'));
-    } catch (e: any) {
-      toast(e.message, 'error');
-    } finally {
-      setBusy(false);
-    }
-  };
-  const delUser = async (u: User) => {
-    if (!(await confirm({ title: tr('حذف {0}؟', [u.name]), confirm: tr('حذف'), danger: true }))) return;
-    await api(`/auth/users/${u.id}`, { method: 'DELETE' }).catch((e) => toast(e.message, 'error'));
-    qc.invalidateQueries({ queryKey: ['users'] });
-  };
 
   return (
     <div className="space-y-4">
@@ -795,30 +773,7 @@ function Account() {
         <Field label={tr('أعدها')}><input className="field" type="password" dir="ltr" autoComplete="new-password" value={pw.password2} onChange={(e) => setPw({ ...pw, password2: e.target.value })} /></Field>
         <Button loading={busy} onClick={changePw} disabled={!pw.current || !pw.password}>{tr('تغيير')}</Button>
       </Card>
-      <Card className="p-4">
-        <div className="mb-2 flex items-center justify-between">
-          <div className="text-[15px] font-bold">{tr('المستخدمين')}</div>
-          {me.data?.user?.role === 'owner' && <Button size="sm" variant="soft" icon={<UserPlus className="size-4" />} onClick={() => setAddOpen(true)}>{tr('إضافة')}</Button>}
-        </div>
-        <div className="divide-y divide-gray-100">
-          {(users.data || []).map((u) => (
-            <div key={u.id} className="flex items-center gap-3 py-3">
-              <div className="flex size-10 items-center justify-center rounded-full bg-brand-50 font-bold text-brand-700">{u.name.slice(0, 1)}</div>
-              <div className="min-w-0 flex-1"><div className="font-semibold">{u.name}</div><div className="truncate text-xs text-gray-500" dir="ltr">{u.email}</div></div>
-              {u.role === 'owner' && <span className="rounded-full bg-gray-100 px-2 py-0.5 text-xs font-semibold text-gray-600">{tr('صاحب الحساب')}</span>}
-              {me.data?.user?.role === 'owner' && me.data?.user?.id !== u.id && <IconButton label={tr('حذف')} onClick={() => delUser(u)} className="text-red-500"><Trash2 className="size-4.5" /></IconButton>}
-            </div>
-          ))}
-        </div>
-      </Card>
       <DeleteAccountCard />
-      <Sheet open={addOpen} onClose={() => setAddOpen(false)} title={tr('مستخدم جديد')} footer={<Button block loading={busy} onClick={addUser}>{tr('إضافة')}</Button>}>
-        <div className="space-y-3.5 pt-1">
-          <Field label={tr('الاسم')}><input className="field" value={nu.name} onChange={(e) => setNu({ ...nu, name: e.target.value })} /></Field>
-          <Field label={tr('الإيميل')}><input className="field" type="email" dir="ltr" value={nu.email} onChange={(e) => setNu({ ...nu, email: e.target.value })} /></Field>
-          <Field label={tr('كلمة السر')} hint={tr('٨ أحرف على الأقل')}><input className="field" type="password" dir="ltr" autoComplete="new-password" value={nu.password} onChange={(e) => setNu({ ...nu, password: e.target.value })} /></Field>
-        </div>
-      </Sheet>
     </div>
   );
 }

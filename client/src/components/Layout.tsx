@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { CalendarDays, FileText, Plus, Users, Settings as SettingsIcon, Camera, Paperclip, PenLine, Receipt, FileSignature, LogOut, BarChart3, Mail, Menu, HandCoins, Bell, ScanSearch, Shield, Sparkles, AlertTriangle } from 'lucide-react';
-import { cx, Sheet } from './ui';
+import { cx, Sheet, releaseIdleScrollLock } from './ui';
 import { captureStore } from '../lib/captureStore';
 import { currentYm, defaultDateFor } from '../lib/format';
 import { api } from '../lib/api';
@@ -84,8 +84,9 @@ export default function Layout() {
   const upcoming = useUpcoming(90);
   const dueNow = (upcoming.data || []).filter((i) => i.overdue || i.at.slice(0, 10) === new Date().toISOString().slice(0, 10)).length;
 
-  // Always land at the top of a new page
+  // Always land at the top of a new page, and never on a frozen one
   useEffect(() => {
+    releaseIdleScrollLock();
     window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
   }, [loc.pathname]);
 
@@ -116,7 +117,7 @@ export default function Layout() {
   ];
 
   return (
-    <div className="min-h-dvh lg:flex">
+    <div className="min-h-dvh overflow-x-clip lg:flex">
       <input id="gt-cam" ref={camRef} type="file" accept="image/*" capture="environment" className="hidden" onChange={onPick(true)} />
       <input id="gt-file" ref={fileRef} type="file" accept="image/*,application/pdf" multiple className="hidden" onChange={onPick(false)} />
 

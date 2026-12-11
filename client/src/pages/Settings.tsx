@@ -16,7 +16,7 @@ export const SECTIONS = [
   { key: 'email', label: tr('الإيميل'), sub: tr('ربط إيميل الشركة، نص إيميل الفاتورة'), icon: Mail, color: 'bg-indigo-50 text-indigo-600' },
   { key: 'notifications', label: tr('التنبيهات'), sub: tr('رنة التلفون، إشعارات، إيميل الصبح'), icon: Bell, color: 'bg-rose-50 text-rose-600' },
   { key: 'subscriptions', label: tr('الاشتراكات الثابتة'), sub: tr('تذكير شهري بالإيصالات'), icon: Repeat, color: 'bg-violet-50 text-violet-600' },
-  { key: 'account', label: tr('الحساب والمستخدمين'), sub: tr('كلمة السر، إضافة شخص تاني'), icon: UserCog, color: 'bg-sky-50 text-sky-600' },
+  { key: 'account', label: tr('الحساب'), sub: tr('كلمة السر، حذف الحساب'), icon: UserCog, color: 'bg-sky-50 text-sky-600' },
   { key: 'backup', label: tr('النسخ الاحتياطي'), sub: tr('تحميل نسخة كاملة واسترجاعها'), icon: DatabaseBackup, color: 'bg-amber-50 text-amber-600' },
   { key: 'trash', label: tr('سلة المحذوفات'), sub: tr('رجّع إيصال انحذف بالغلط'), icon: Trash2, color: 'bg-red-50 text-red-600' },
   { key: 'audit', label: tr('سجل التغييرات'), sub: tr('مين عمل شو وإيمتى'), icon: History, color: 'bg-gray-100 text-gray-600' },

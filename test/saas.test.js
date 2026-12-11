@@ -113,7 +113,7 @@ before(async () => {
       ...process.env, PORT: String(PORT), DATA_DIR: DATA, NO_JOBS: '1', APP_URL: BASE, ADMIN_EMAILS: 'boss@gotrend.test,ops@gotrend.test',
       STRIPE_SECRET_KEY: 'sk_test_fake', STRIPE_PRICE_ID: 'price_99', STRIPE_WEBHOOK_SECRET: WHSEC,
       STRIPE_API_HOST: '127.0.0.1', STRIPE_API_PORT: String(STRIPE_PORT), STRIPE_API_PROTOCOL: 'http',
-      ANTHROPIC_API_KEY: 'test-key', ANTHROPIC_BASE_URL: `http://127.0.0.1:${AI_PORT}`, AUTH_RATE_LIMIT: '100',
+      ANTHROPIC_API_KEY: 'test-key', ANTHROPIC_BASE_URL: `http://127.0.0.1:${AI_PORT}`, AUTH_RATE_LIMIT: '100', MAX_USERS_PER_COMPANY: '10',
     },
     stdio: 'pipe',
   });

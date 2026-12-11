@@ -295,7 +295,8 @@ authRouter.post('/users', requireAuth, requireOwner, wrap(async (req, res) => {
   validatePassword(req.body.password);
   if (pdb.prepare('SELECT 1 FROM users WHERE email = ?').get(email)) throw new HttpError(400, 'هالإيميل مستعمل');
   const count = pdb.prepare('SELECT COUNT(*) AS c FROM users WHERE tenant_id = ?').get(req.user.tenantId).c;
-  if (count >= Number(process.env.MAX_USERS_PER_COMPANY || 10)) throw new HttpError(400, 'وصلت للحد الأقصى من المستخدمين');
+  // for now one person per company (the owner); a team plan can raise this later
+  if (count >= Number(process.env.MAX_USERS_PER_COMPANY || 1)) throw new HttpError(400, 'وصلت للحد الأقصى من المستخدمين');
   const hash = await hashPassword(req.body.password);
   if (pdb.prepare('SELECT 1 FROM users WHERE email = ?').get(email)) throw new HttpError(400, 'هالإيميل مستعمل');
   const info = pdb.prepare('INSERT INTO users (tenant_id, name, email, password_hash, role) VALUES (?,?,?,?,?)')

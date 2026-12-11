@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from
 import { createPortal } from 'react-dom';
 import { Check, RotateCw, ScanLine, Maximize, X, Loader2, Palette, FileText, ImageIcon } from 'lucide-react';
 import { detectOnBitmap, insetQuad, loadBitmap, orderQuad, renderScan, type Pt, type Quad, type ScanFilter } from '../lib/docscan';
-import { cx } from './ui';
+import { cx, lockScroll } from './ui';
 import { tr } from '../lib/i18n';
 
 const FILTER_KEY = 'gt-scan-filter';
@@ -90,12 +90,11 @@ export default function ScanEditor({ file, onDone, onSkip, onCancel, position }:
     return () => ro.disconnect();
   }, []);
 
+  useEffect(() => lockScroll(), []);
   useEffect(() => {
-    const prev = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onCancel(); };
     document.addEventListener('keydown', onKey);
-    return () => { document.body.style.overflow = prev; document.removeEventListener('keydown', onKey); };
+    return () => document.removeEventListener('keydown', onKey);
   }, [onCancel]);
 
   const W = bmp?.width || 1;

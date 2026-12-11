@@ -1220,6 +1220,8 @@ export const DE: Record<string, string | [string, string]> = {
   'إعدادات الخادم ({0} جاهزة)': 'Servereinstellungen ({0} vorausgefüllt)',
   'إعدادات الخادم': 'Servereinstellungen',
   'الإيميل أو كلمة السر غلط. Gmail و Yahoo و iCloud بدهم «كلمة سر للتطبيقات» مش كلمة السر العادية': 'E-Mail oder Passwort falsch. Gmail, Yahoo und iCloud brauchen ein App-Passwort statt des normalen Passworts',
+  'الحساب': 'Konto',
+  'كلمة السر، حذف الحساب': 'Passwort, Konto löschen',
 };
 
 /** Server messages that contain dynamic parts. `$1` = first capture group. */

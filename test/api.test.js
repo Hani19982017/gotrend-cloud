@@ -68,6 +68,8 @@ test('auth: sign-up creates a company with a trial, then login works, CSRF enfor
   assert.equal(r.status, 401);
   r = await api('POST', '/api/auth/login', { email: 'A@B.de', password: 'geheim123' });
   assert.equal(r.status, 200);
+  r = await api('POST', '/api/auth/users', { name: 'Zweite Person', email: 'z@b.de', password: 'geheim123' });
+  assert.equal(r.status, 400, 'for now one person per company');
   const noCsrf = await fetch(`${BASE}/api/clients`, { method: 'POST', headers: { cookie, 'content-type': 'application/json' }, body: '{}' });
   assert.equal(noCsrf.status, 403);
 });

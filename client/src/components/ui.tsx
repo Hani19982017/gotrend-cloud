@@ -205,17 +205,35 @@ export function ErrorBox({ error }: { error: unknown }) {
 }
 
 // ───────────── Sheet / Modal ─────────────
+// ───────────── Page scroll lock ─────────────
+// Sheets and full-screen editors stop the page behind them from scrolling. Several can be open at once (the + menu
+// and the scanner, a sheet over a sheet): a counter makes sure the page scrolls again when the LAST one closes —
+// restoring "the value from before" in each one could leave the page frozen (no scrolling, bar in the wrong place).
+let scrollLocks = 0;
+export function lockScroll() {
+  scrollLocks += 1;
+  document.body.style.overflow = 'hidden';
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    scrollLocks = Math.max(0, scrollLocks - 1);
+    if (scrollLocks === 0) document.body.style.overflow = '';
+  };
+}
+/** Safety net on every page change: nothing open → the page must scroll. */
+export function releaseIdleScrollLock() {
+  if (scrollLocks === 0 && document.body.style.overflow) document.body.style.overflow = '';
+}
+
 export function Sheet({ open, onClose, title, children, footer, wide }: { open: boolean; onClose: () => void; title?: React.ReactNode; children: React.ReactNode; footer?: React.ReactNode; wide?: boolean }) {
+  // the lock follows `open` only, so a parent that re-renders (new onClose each time) does not toggle it
+  useEffect(() => (open ? lockScroll() : undefined), [open]);
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
     document.addEventListener('keydown', onKey);
-    const prev = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    return () => {
-      document.removeEventListener('keydown', onKey);
-      document.body.style.overflow = prev;
-    };
+    return () => document.removeEventListener('keydown', onKey);
   }, [open, onClose]);
   if (!open) return null;
   return createPortal(

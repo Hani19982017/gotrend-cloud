@@ -135,7 +135,7 @@ website; the free iOS app is a companion to that paid web service (guideline 3.1
 purchases, prices or links to buy. Accounts are created on the website.
 Demo account: review@go-trend-marketing.de / <password>  (an active company with sample data)
 Native features: local notifications for deadlines (contracts, invoices, appointments), camera document scanner,
-offline screen. Account deletion: Settings → Account & users → Delete account.
+offline screen. Account deletion: Settings → Account → Delete account.
 ```
 (اعملوا الحساب التجريبي ده بالبيانات قبل التقديم، ومدّوا تجربته من لوحة الإدارة.)
 
