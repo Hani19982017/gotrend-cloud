@@ -1,7 +1,7 @@
 <?xml version='1.0' encoding='utf-8'?>
 <resources>
-    <string name="app_name">Go.Trend Buchhaltung</string>
-    <string name="title_activity_main">Go.Trend Buchhaltung</string>
+    <string name="app_name">NIVO SMART</string>
+    <string name="title_activity_main">NIVO SMART</string>
     <string name="package_name">de.gotrend.buchhaltung</string>
     <string name="custom_url_scheme">de.gotrend.buchhaltung</string>
 </resources>
