@@ -24,6 +24,10 @@ export const DEFAULT_SETTINGS = {
   // A shop with a cash register gets the daily closing (Z report) and the register files for the accountant.
   register: {
     enabled: false,
+    // "did you close the register today?" at closing time, Monday to Saturday (0 = Sunday)
+    reminder: true,
+    reminderAt: '20:00',
+    days: [1, 2, 3, 4, 5, 6],
   },
   // Country the company works in (VAT rates, money, invoice wording) and the currency its books are kept in.
   region: {

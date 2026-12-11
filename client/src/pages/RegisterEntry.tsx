@@ -12,6 +12,7 @@ import { prepareUpload } from '../lib/image';
 import { Button, Card, Field, PageHeader, Segmented, useUi, IconButton, Money, cx } from '../components/ui';
 import { tr } from '../lib/i18n';
 import { useCamera } from '../lib/camera';
+import { syncNativeAlarms } from '../lib/native';
 
 type Kind = 'day' | 'file';
 type Closing = { kind?: Kind; cash_cents?: number; card_cents?: number; other_cents?: number; vat?: { rate: number; gross_cents: number }[] };
@@ -183,6 +184,7 @@ export default function RegisterEntry({ entry }: { entry?: Entry }) {
       }
       qc.invalidateQueries({ queryKey: ['month'] });
       qc.invalidateQueries({ queryKey: ['reports'] });
+      syncNativeAlarms(); // today's "close the register" alarm is not needed any more
       nav(`/month/${date.slice(0, 7)}`, { replace: true });
     } catch (e: any) {
       toast(e.message, 'error');

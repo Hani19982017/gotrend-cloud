@@ -7,6 +7,7 @@ import { db, runInTenant, tenantExistsOnDisk } from './db.js';
 import { pdb, nowIso } from './platform.js';
 import { HttpError, wrap, str, intOrNull, audit, todayBerlin, addDays, isDate } from './util.js';
 import { pushToTenant } from './notify.js';
+import { getSettings } from './settings.js';
 
 export const TIME_ZONE = process.env.APP_TIMEZONE || 'Europe/Berlin';
 const KINDS = ['appointment', 'payment', 'contract', 'tax', 'other'];
@@ -68,7 +69,7 @@ const euro = (cents) => new Intl.NumberFormat('de-DE', { style: 'currency', curr
  * Every deadline of the company from `fromDate` until `days` ahead (and what is overdue), as one list.
  * Each item: { key, kind, title, body, at (local), notifyAt (UTC ISO), url, overdue, ref }.
  */
-export function upcoming({ days = HORIZON_DAYS, includeOverdue = true, lang = 'ar' } = {}) {
+export function upcoming({ days = HORIZON_DAYS, includeOverdue = true, lang = 'ar', alarms = false } = {}) {
   const L = (ar, de) => (lang === 'de' ? de : ar);
   const today = todayBerlin();
   const until = addDays(today, days);
@@ -195,6 +196,35 @@ export function upcoming({ days = HORIZON_DAYS, includeOverdue = true, lang = 'a
     });
   }
 
+  // 5. A shop with a cash register: "did you close the register today?" at closing time, on the shop's days, and not
+  //    on days that already have a closing. Only for the notification plan and the phone alarms (not lists or e-mails).
+  if (alarms) {
+    const reg = getSettings().register || {};
+    if (reg.enabled && reg.reminder !== false) {
+      const time = /^([01]\d|2[0-3]):[0-5]\d$/.test(reg.reminderAt || '') ? reg.reminderAt : '20:00';
+      const weekdays = Array.isArray(reg.days) && reg.days.length ? reg.days : [1, 2, 3, 4, 5, 6];
+      const closed = new Set(db.prepare("SELECT date FROM entries WHERE deleted_at IS NULL AND folder = 'register' AND amount_cents > 0 AND date >= ?")
+        .all(today).map((r) => r.date));
+      const tooLate = utcToLocal(Date.now() - 2 * 3600_000);
+      // two weeks ahead: the phone keeps ringing even if the app stays closed for a while
+      for (let i = 0; i < 14; i++) {
+        const date = addDays(today, i);
+        if (!weekdays.includes(new Date(`${date}T12:00:00Z`).getUTCDay()) || closed.has(date)) continue;
+        const at = `${date}T${time}`;
+        if (at < tooLate) continue;
+        push({
+          key: `reg:${date}:${time}`,
+          kind: 'register',
+          title: L('سجّلت إقفال الكاسة اليوم؟', 'Kassenabschluss heute schon erfasst?'),
+          body: L('صوّر تقرير آخر النهار أو اكتب مبيعات اليوم', 'Z-Bon fotografieren oder den Tagesumsatz eintragen'),
+          at,
+          url: `/entry/new?folder=register&date=${date}`,
+          ref: { type: 'register', date },
+        });
+      }
+    }
+  }
+
   items.sort((a, b) => a.at.localeCompare(b.at));
   return items;
 }
@@ -210,7 +240,7 @@ export function refreshTenantSchedule(tenantId) {
   if (pdb.prepare('SELECT status FROM tenants WHERE id = ?').get(tenantId)?.status !== 'active') return 0;
   if (!tenantExistsOnDisk(tenantId)) return 0;
   const owner = pdb.prepare("SELECT lang FROM users WHERE tenant_id = ? ORDER BY role = 'owner' DESC, id LIMIT 1").get(tenantId);
-  const items = runInTenant(tenantId, () => upcoming({ lang: owner?.lang === 'de' ? 'de' : 'ar' }));
+  const items = runInTenant(tenantId, () => upcoming({ lang: owner?.lang === 'de' ? 'de' : 'ar', alarms: true }));
   const oldest = new Date(Date.now() - 24 * 3600_000).toISOString();
   const rows = items.filter((i) => i.notifyAt >= oldest);
   pdb.transaction(() => {
@@ -302,7 +332,8 @@ remindersRouter.get('/reminders/upcoming', (req, res) => {
   // Notifications follow the language the person uses the app in
   const changed = pdb.prepare('UPDATE users SET lang = ? WHERE id = ? AND lang != ?').run(lang, req.user.id, lang).changes;
   if (changed) scheduleRefresh(req.tenant.id);
-  res.json(upcoming({ days, lang }));
+  // the phone app asks with alarms=1: it also gets the daily register reminder to ring offline
+  res.json(upcoming({ days, lang, alarms: req.query.alarms === '1' }));
 });
 
 remindersRouter.post('/reminders', wrap((req, res) => {

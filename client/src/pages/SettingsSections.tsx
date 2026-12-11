@@ -11,7 +11,8 @@ import { Button, Card, Field, Loading, ErrorBox, PageHeader, Segmented, Sheet, u
 import PdfPreview from '../components/PdfPreview';
 import EntryRow from '../components/EntryRow';
 import { SECTIONS } from './Settings';
-import { tr } from '../lib/i18n';
+import { lang, tr } from '../lib/i18n';
+import { syncNativeAlarms } from '../lib/native';
 import { countryName, langName, sortedCountries, sortedLangs } from '../lib/countries';
 
 export default function SettingsSection() {
@@ -472,19 +473,40 @@ function RegisterSettings() {
   const qc = useQueryClient();
   const { toast } = useUi();
   const [busy, setBusy] = useState(false);
+  const timeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const savedTime = useRef<string | undefined>(undefined);
   if (q.isLoading || !q.data) return <Loading />;
-  const on = !!q.data.register?.enabled;
-  const set = async (v: boolean) => {
+  const reg = q.data.register || { enabled: false, reminder: true, reminderAt: '20:00', days: [1, 2, 3, 4, 5, 6] };
+  const on = !!reg.enabled;
+  const save = async (patch: Partial<Settings['register']>, message?: string) => {
     setBusy(true);
     try {
-      await api('/settings', { method: 'PUT', body: { register: { enabled: v } } });
+      await api('/settings', { method: 'PUT', body: { register: patch } });
       qc.invalidateQueries({ queryKey: ['settings'] });
-      toast(v ? tr('تمام، الكاسة صارت بالبرنامج') : tr('انشالت الكاسة من القوائم'));
+      syncNativeAlarms();
+      if (message) toast(message);
     } catch (e: any) {
       toast(e.message, 'error');
     } finally {
       setBusy(false);
     }
+  };
+  const set = (v: boolean) => save({ enabled: v }, v ? tr('تمام، الكاسة صارت بالبرنامج') : tr('انشالت الكاسة من القوائم'));
+  // weekdays in the app's language, starting Monday
+  const dayName = (d: number) => new Intl.DateTimeFormat(lang === 'de' ? 'de' : 'ar', { weekday: 'short' }).format(new Date(Date.UTC(2024, 0, 7 + d, 12)));
+  const days = reg.days?.length ? reg.days : [1, 2, 3, 4, 5, 6];
+  const toggleDay = (d: number) => {
+    if (days.length === 1 && days[0] === d) return toast(tr('اختار يوم واحد عالأقل، أو طفّي التذكير'), 'error');
+    save({ days: days.includes(d) ? days.filter((x) => x !== d) : [...days, d].sort() });
+  };
+  // the time saves by itself a moment after it was picked (phones do not always leave the field)
+  const saveTime = (v: string, now = false) => {
+    clearTimeout(timeTimer.current);
+    if (!/^\d{2}:\d{2}$/.test(v) || v === (savedTime.current ?? reg.reminderAt)) return;
+    timeTimer.current = setTimeout(() => {
+      savedTime.current = v;
+      save({ reminderAt: v }, tr('انحفظ وقت التذكير'));
+    }, now ? 0 : 900);
   };
   return (
     <div className="space-y-4">
@@ -492,6 +514,29 @@ function RegisterSettings() {
         <Toggle label={tr('عندي كاسة بالمحل')} checked={on} onChange={(v) => !busy && set(v)} />
         <p className="text-sm leading-relaxed text-gray-600">{tr('للمحلات اللي فيها كاسة (سوبرماركت، مطعم، محل): بتسجّل مبيعات كل يوم وبترفع ملفات الكاسة، وكلو بيطلع مرتب بملف المحاسب.')}</p>
       </Card>
+      {on && (
+        <Card className="space-y-3 p-4">
+          <Toggle label={tr('ذكّرني كل يوم بإقفال الكاسة')} checked={reg.reminder !== false} onChange={(v) => !busy && save({ reminder: v })} />
+          {reg.reminder !== false && (
+            <>
+              <Field label={tr('الساعة')} hint={tr('التلفون بيرن بهالوقت، وإذا سجّلت الإقفال قبلها ما بيرن')}>
+                <input type="time" className="field w-36" dir="ltr" defaultValue={reg.reminderAt || '20:00'}
+                  onChange={(e) => saveTime(e.target.value)} onBlur={(e) => saveTime(e.target.value, true)} />
+              </Field>
+              <Field label={tr('أيام الشغل')} group>
+                <div className="flex flex-wrap gap-1.5">
+                  {[1, 2, 3, 4, 5, 6, 0].map((d) => (
+                    <button key={d} type="button" onClick={() => !busy && toggleDay(d)} aria-pressed={days.includes(d)}
+                      className={cx('h-10 min-w-12 rounded-xl px-2.5 text-sm font-semibold transition', days.includes(d) ? 'bg-brand-600 text-white' : 'bg-gray-100 text-gray-600')}>
+                      {dayName(d)}
+                    </button>
+                  ))}
+                </div>
+              </Field>
+            </>
+          )}
+        </Card>
+      )}
       <Card className="space-y-3 p-4 text-sm leading-relaxed text-gray-700">
         <div className="text-[15px] font-bold text-gray-900">{tr('شو بيصير لما تشغّلها؟')}</div>
         <p>• {tr('بزر + في «إقفال الكاسة»: كل يوم بآخر الدوام بتصوّر تقرير الكاسة (Z-Bon) والبرنامج بيقرا الأرقام، أو بتكتب الكاش والبطاقة بإيدك.')}</p>

@@ -1314,6 +1314,12 @@ export const DE: Record<string, string | [string, string]> = {
   'صوّر تقرير آخر النهار أو ارفعه PDF': 'Fotografieren Sie den Tagesabschluss oder laden Sie ihn als PDF hoch',
   'الذكاء الاصطناعي بيقرا صور أو PDF بس': 'Die KI liest nur Bilder oder PDF',
   'ما قدر الذكاء الاصطناعي يقرا التقرير': 'Die KI konnte den Bericht nicht lesen',
+  'ذكّرني كل يوم بإقفال الكاسة': 'Täglich an den Kassenabschluss erinnern',
+  'التلفون بيرن بهالوقت، وإذا سجّلت الإقفال قبلها ما بيرن': 'Das Handy klingelt um diese Uhrzeit – nicht, wenn der Abschluss schon erfasst ist',
+  'انحفظ وقت التذكير': 'Erinnerungszeit gespeichert',
+  'أيام الشغل': 'Öffnungstage',
+  'وقت التذكير مو صحيح': 'Ungültige Erinnerungszeit',
+  'اختار يوم واحد عالأقل، أو طفّي التذكير': 'Mindestens einen Tag wählen oder die Erinnerung ausschalten',
 };
 
 /** Server messages that contain dynamic parts. `$1` = first capture group. */

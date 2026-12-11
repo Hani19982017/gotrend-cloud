@@ -7,6 +7,7 @@ import { fileTypeFromFile } from 'file-type';
 import { db, tx, filesDir, storedPath, ENTRY_FOLDERS } from './db.js';
 import { compressStoredImage } from './compress.js';
 import { getSettings, saveSettings, EMAIL_TEMPLATE_KEYS, INVOICE_TEXT_KEYS, DEFAULT_SETTINGS } from './settings.js';
+import { scheduleRefresh } from './reminders.js';
 import { COUNTRIES, CURRENCIES, INVOICE_LANGS, countryInfo, countryOf, currencyOf, ratesOf, mainLangOf, isInvoiceLang, cleanVatId } from './countries.js';
 import { TEXT_KEYS, MAIL_KEYS, suffix, textFor } from './pdf/invoice-i18n.js';
 import { invoicesBetween, entriesBetween, periodFigures, loanOverview } from './ledger.js';
@@ -212,6 +213,15 @@ function entryFields(body, existing = {}) {
     register_json: reg ? JSON.stringify(reg.json) : null,
   };
 }
+
+// A day's closing removes that day's register reminder; loans have repayment reminders.
+router.use('/entries', (req, res, next) => {
+  if (req.method !== 'GET' && req.tenant) {
+    const id = req.tenant.id;
+    res.on('finish', () => { if (res.statusCode < 400) scheduleRefresh(id); });
+  }
+  next();
+});
 
 router.get('/entries', (req, res) => {
   const where = ['deleted_at IS NULL'];
@@ -649,7 +659,21 @@ router.put('/settings', wrap((req, res) => {
       patch.email[k] = v.trim() ? v : DEFAULT_SETTINGS.email[k] ?? '';
     }
   }
-  if (b.register && typeof b.register === 'object' && b.register.enabled !== undefined) patch.register = { enabled: !!b.register.enabled };
+  if (b.register && typeof b.register === 'object') {
+    const r = b.register;
+    patch.register = {};
+    if (r.enabled !== undefined) patch.register.enabled = !!r.enabled;
+    if (r.reminder !== undefined) patch.register.reminder = !!r.reminder;
+    if (r.reminderAt !== undefined) {
+      if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(String(r.reminderAt))) throw new HttpError(400, 'وقت التذكير مو صحيح');
+      patch.register.reminderAt = String(r.reminderAt);
+    }
+    if (Array.isArray(r.days)) {
+      const days = [...new Set(r.days.map(Number).filter((d) => Number.isInteger(d) && d >= 0 && d <= 6))].sort();
+      if (!days.length) throw new HttpError(400, 'اختار يوم واحد عالأقل، أو طفّي التذكير');
+      patch.register.days = days;
+    }
+  }
   if (b.invoice) {
     const i = b.invoice;
     patch.invoice = {};
@@ -679,6 +703,7 @@ router.put('/settings', wrap((req, res) => {
   if (Array.isArray(b.units)) patch.units = b.units.map((u) => str(u, 20)).filter(Boolean).slice(0, 20);
   const saved = saveSettings(patch);
   audit(req, 'update', 'settings', null, Object.keys(patch).join(','));
+  if (patch.register) scheduleRefresh(req.tenant.id); // the daily register reminder follows at once
   res.json(settingsForApp(saved));
 }));
 

@@ -241,7 +241,8 @@ export interface Settings {
     website: string; vatId: string; taxNumber: string; bankName: string; accountHolder: string; iban: string; bic: string;
   };
   region: { country: string; currency: string };
-  register: { enabled: boolean };
+  /** shop with a cash register; reminder at reminderAt ('HH:MM') on the given weekdays (0 = Sunday) */
+  register: { enabled: boolean; reminder: boolean; reminderAt: string; days: number[] };
   tax: { mode: 'kleinunternehmer' | 'standard'; defaultRate: number; standardSince: string; startYear: number | ''; smallBusinessRef: string };
   email: Record<string, string>;
   /** What the app needs to know about the company's country (from the server). */

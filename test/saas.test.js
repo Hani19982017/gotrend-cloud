@@ -671,6 +671,31 @@ test('cash register: daily closings with VAT split, register files, AI reads the
   assert.equal(zcall.tools[0].name, 'save_closing');
   assert.match(zcall.system, /Germany; amounts are in EUR/);
 
+  // the daily reminder: on by default, every chosen day at the chosen time, gone for a day that has its closing
+  r = await api('SHOP', 'GET', '/api/settings');
+  assert.deepEqual([r.data.register.reminder, r.data.register.reminderAt, r.data.register.days], [true, '20:00', [1, 2, 3, 4, 5, 6]]);
+  r = await api('SHOP', 'PUT', '/api/settings', { register: { reminderAt: '25:00' } });
+  assert.equal(r.status, 400);
+  r = await api('SHOP', 'PUT', '/api/settings', { register: { days: [] } });
+  assert.equal(r.status, 400);
+  r = await api('SHOP', 'PUT', '/api/settings', { register: { reminderAt: '23:59', days: [0, 1, 2, 3, 4, 5, 6, 9] } });
+  assert.deepEqual(r.data.register.days, [0, 1, 2, 3, 4, 5, 6]);
+  const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Berlin' }).format(new Date());
+  r = await api('SHOP', 'GET', '/api/reminders/upcoming?days=10&alarms=1');
+  const regKeys = r.data.filter((i) => i.key.startsWith('reg:')).map((i) => i.key);
+  assert.ok(regKeys.includes(`reg:${today}:23:59`), 'today is planned');
+  assert.equal(r.data.find((i) => i.key === `reg:${today}:23:59`).url, `/entry/new?folder=register&date=${today}`);
+  r = await api('SHOP', 'GET', '/api/reminders/upcoming?days=10');
+  assert.equal(r.data.filter((i) => i.key.startsWith('reg:')).length, 0, 'not in the lists of the app');
+  r = await api('SHOP', 'POST', '/api/entries', { folder: 'register', date: today, register: { kind: 'day', cash: '50' } });
+  assert.equal(r.status, 200);
+  const todays = r.data.entry.id;
+  r = await api('SHOP', 'GET', '/api/reminders/upcoming?days=10&alarms=1');
+  const after = r.data.filter((i) => i.key.startsWith('reg:')).map((i) => i.key);
+  assert.ok(!after.includes(`reg:${today}:23:59`), 'closed today: no reminder');
+  assert.equal(after.length, regKeys.length - 1);
+  await api('SHOP', 'DELETE', `/api/entries/${todays}`);
+
   // editing a closing keeps its files; switching the register off hides it in the app only
   r = await api('SHOP', 'PUT', `/api/entries/${closing.id}`, { folder: 'register', date: day, register: { kind: 'day', cash: '1600', card: '500' } });
   assert.equal(r.data.amount_cents, 210000);

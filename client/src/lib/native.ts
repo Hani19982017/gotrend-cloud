@@ -45,7 +45,8 @@ export function syncNativeAlarms(): Promise<void> {
   syncing = (async () => {
     try {
       if (!(await nativeAlarmsAllowed())) return;
-      const items = await api<UpcomingItem[]>(`/reminders/upcoming?days=60&lang=${lang}`);
+      // alarms=1: with the daily "close the register" reminder of shops
+      const items = await api<UpcomingItem[]>(`/reminders/upcoming?days=60&lang=${lang}&alarms=1`);
       if (stopped) return;
       const pending = await LocalNotifications.getPending();
       if (pending.notifications.length) await LocalNotifications.cancel({ notifications: pending.notifications.map((n) => ({ id: n.id })) });
