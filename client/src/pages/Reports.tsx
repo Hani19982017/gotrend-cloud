@@ -131,7 +131,7 @@ function ReportBody({ r, title, onMonth }: { r: Report; title: string; onMonth: 
 
         {/* VAT / small business */}
         <Section title={tr('ضريبة القيمة المضافة')}>
-          {vatActive ? <VatCard r={r} /> : <KuCard r={r} />}
+          {vatActive ? <VatCard r={r} /> : r.kleinunternehmer ? <KuCard r={r} /> : null}
         </Section>
 
         <Section title={tr('أكتر العملاء دخلاً')}><RankCard icon={<Users className="size-4" />} list={r.clients} empty={tr('ما في دخل بهالفترة')} /></Section>
@@ -281,7 +281,7 @@ function VatCard({ r }: { r: Report }) {
 }
 
 function KuCard({ r }: { r: Report }) {
-  const k = r.kleinunternehmer;
+  const k = r.kleinunternehmer!; // only shown for German companies (the check is Germany's § 19 UStG)
   const L25 = fmtEur(k.limit_25k_cents);
   const L100 = fmtEur(k.limit_100k_cents);
   const isNow = k.year === Number(r.today.slice(0, 4));

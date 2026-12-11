@@ -10,6 +10,7 @@ import { getInvoicePdf, parseInvoice } from './invoices.js';
 import { registerFonts, pdfToBuffer, safeHex } from './pdf/common.js';
 import { wrap, assertYm, fmtEur, fmtNum, fmtDate, safeFileName, audit, todayBerlin } from './util.js';
 import { vatPart } from './ledger.js';
+import { countryOf, currencyOf, countryInfo, countryName, smallRefOf, formatVatId } from './countries.js';
 
 export const exportRouter = Router();
 
@@ -141,8 +142,9 @@ async function buildSummaryPdf(data, settings) {
   text(`Buchhaltungsunterlagen ${monthLabel(data.ym)}`, 50, y, { font: 'B', size: 18 });
   y += 28;
   const c = settings.company;
-  text([c.owner && `Inhaberin/Inhaber: ${c.owner}`, `${c.street}, ${c.zip} ${c.city}`, c.vatId && `USt-IdNr.: ${c.vatId}`, c.taxNumber && `Steuernr.: ${c.taxNumber}`,
-    settings.tax.mode === 'kleinunternehmer' ? 'Besteuerung: Kleinunternehmer gem. § 19 UStG' : 'Besteuerung: Regelbesteuerung'].filter(Boolean).join('\n'), 50, y, { size: 8.5, color: mid, width: W });
+  text([c.owner && `Inhaberin/Inhaber: ${c.owner}`, `${c.street}, ${c.zip} ${c.city}`, c.vatId && `USt-IdNr.: ${formatVatId(c.vatId)}`, c.taxNumber && `${countryInfo(countryOf(settings)).idLabel || 'Steuernr.'}: ${c.taxNumber}`,
+    settings.tax.mode === 'kleinunternehmer' ? `Besteuerung: Kleinunternehmer${smallRefOf(settings) ? ` (${smallRefOf(settings)})` : ''}` : 'Besteuerung: Regelbesteuerung',
+    `Land: ${countryName(countryOf(settings), 'de')} · Währung: ${currencyOf(settings)}`].filter(Boolean).join('\n'), 50, y, { size: 8.5, color: mid, width: W });
   y = doc.y + 16;
 
   // Totals boxes

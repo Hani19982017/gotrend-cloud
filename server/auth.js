@@ -10,6 +10,7 @@ import {
 } from './platform.js';
 import { tenantPaths, closeTenantDb } from './db.js';
 import { seedSettings, keepLegacySettings } from './settings.js';
+import { COUNTRIES } from './countries.js';
 import { legacyDataPresent } from './platform.js';
 import { HttpError, wrap, str } from './util.js';
 import { sendPlatformMail, APP_URL, APP_NAME, vapidKeys } from './notify.js';
@@ -167,12 +168,13 @@ authRouter.post('/signup', authLimiter, wrap(async (req, res) => {
   if (pdb.prepare('SELECT 1 FROM users WHERE email = ?').get(email)) throw new HttpError(400, 'هالإيميل مستعمل. سجّل دخول أو غيّر كلمة السر');
   const lang = req.body.lang === 'de' ? 'de' : 'ar';
   const taxMode = req.body.taxMode === 'kleinunternehmer' ? 'kleinunternehmer' : 'standard';
+  const country = COUNTRIES[req.body.country] ? req.body.country : 'DE';
   const passwordHash = await hashPassword(req.body.password);
   if (pdb.prepare('SELECT 1 FROM users WHERE email = ?').get(email)) throw new HttpError(400, 'هالإيميل مستعمل. سجّل دخول أو غيّر كلمة السر');
   const ids = createTenant({
     company, name, email, lang,
     passwordHash,
-    seed: () => seedSettings({ company, owner: name, email, taxMode }),
+    seed: () => seedSettings({ company, owner: name, email, taxMode, country }),
   });
   createSession(req, res, ids.userId);
   sendPlatformMail({

@@ -4,6 +4,7 @@ import { Sparkles, CheckCircle2 } from 'lucide-react';
 import { api } from '../lib/api';
 import { Button, Field, ErrorBox, Segmented } from '../components/ui';
 import { AuthShell, LegalLinks } from './Login';
+import { countryName, guessCountry, sortedCountries } from '../lib/countries';
 import { tr, lang } from '../lib/i18n';
 
 const PERKS = [
@@ -14,7 +15,7 @@ const PERKS = [
 ];
 
 export default function Signup({ onDone }: { onDone: () => void }) {
-  const [f, setF] = useState({ company: '', name: '', email: '', password: '', password2: '', taxMode: 'standard', acceptTerms: false });
+  const [f, setF] = useState({ company: '', name: '', email: '', password: '', password2: '', taxMode: 'standard', country: guessCountry(), acceptTerms: false });
   const [err, setErr] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
   const set = (k: 'company' | 'name' | 'email' | 'password' | 'password2') => (e: React.ChangeEvent<HTMLInputElement>) => setF({ ...f, [k]: e.target.value });
@@ -61,10 +62,15 @@ export default function Signup({ onDone }: { onDone: () => void }) {
           <Field label={tr('أعد كلمة السر')}>
             <input className="field" type="password" dir="ltr" value={f.password2} onChange={set('password2')} autoComplete="new-password" required />
           </Field>
+          <Field label={tr('الدولة اللي الشركة مسجّلة فيها')} hint={tr('منها نسب الضريبة والعملة — فيك تغيّرها بعدين')}>
+            <select className="field" value={f.country} onChange={(e) => setF({ ...f, country: e.target.value })}>
+              {sortedCountries().map((c) => <option key={c} value={c}>{countryName(c)}</option>)}
+            </select>
+          </Field>
           <Field label={tr('الضريبة')} hint={tr('فيك تغيّرها بعدين من الإعدادات')}>
             <Segmented value={f.taxMode} onChange={(v) => setF({ ...f, taxMode: v })} options={[
-              { value: 'standard', label: tr('ضريبة عادية ١٩٪') },
-              { value: 'kleinunternehmer', label: tr('شركة صغيرة §19') },
+              { value: 'standard', label: f.country === 'DE' ? tr('ضريبة عادية ١٩٪') : tr('ضريبة عادية') },
+              { value: 'kleinunternehmer', label: f.country === 'DE' ? tr('شركة صغيرة §19') : tr('مشروع صغير بدون ضريبة') },
             ]} />
           </Field>
           <label className="flex items-start gap-2.5 text-sm text-gray-600">

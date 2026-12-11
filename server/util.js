@@ -1,5 +1,7 @@
 import fs from 'node:fs';
-import { db, reenter } from './db.js';
+import { db, reenter, currentContext } from './db.js';
+import { getSettings } from './settings.js';
+import { localeFor, countryOf, currencyOf } from './countries.js';
 
 export class HttpError extends Error {
   constructor(status, message) {
@@ -99,17 +101,46 @@ export function intOrNull(v) {
   return Number.isFinite(n) ? n : null;
 }
 
-export function fmtEur(cents, lang = 'de') {
+/** Country and currency of the company of this request (read once per request). */
+export function moneyContext() {
+  const c = currentContext();
+  if (c && c.money) return c.money;
+  let m = { country: 'DE', currency: 'EUR' };
+  try {
+    if (c) { const s = getSettings(); m = { country: countryOf(s), currency: currencyOf(s) }; }
+  } catch { /* no company database here */ }
+  if (c) c.money = m;
+  return m;
+}
+// Narrow no-break spaces (French, Swiss numbers) are not in the PDF fonts: use the normal no-break space.
+const nb = (s) => s.replace(/\u202f/g, '\u00a0');
+
+/** Amount in the company's currency, written the way the language does it ("1.234,50 €", "€1,234.50", "1 234,50 kr."). */
+export function fmtEur(cents, lang = 'de', money = moneyContext()) {
   const v = (cents || 0) / 100;
-  return new Intl.NumberFormat(lang === 'en' ? 'en-IE' : 'de-DE', { style: 'currency', currency: 'EUR' }).format(v);
+  // always cents, also for forints and crowns: the sums on the paper must add up
+  return nb(new Intl.NumberFormat(localeFor(lang, money.country), { style: 'currency', currency: money.currency || 'EUR', minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(v));
+}
+/** A VAT rate in the language's style: "19 %", "21%", "8,1 %". */
+export function fmtRate(rate, lang = 'de', money = moneyContext()) {
+  return nb(new Intl.NumberFormat(localeFor(lang, money.country), { style: 'percent', maximumFractionDigits: 2 }).format((Number(rate) || 0) / 100));
+}
+/** A quantity in the language's style ("1,5", "1.5"). */
+export function fmtQty(n, lang = 'de', money = moneyContext()) {
+  return nb(new Intl.NumberFormat(localeFor(lang, money.country), { maximumFractionDigits: 3 }).format(n));
 }
 export function fmtNum(cents) {
   return new Intl.NumberFormat('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format((cents || 0) / 100);
 }
-export function fmtDate(iso, lang = 'de') {
+export function fmtDate(iso, lang = 'de', money = moneyContext()) {
   if (!iso) return '';
   const [y, m, d] = iso.split('-');
-  return lang === 'en' ? `${d}/${m}/${y}` : `${d}.${m}.${y}`;
+  if (lang === 'de') return `${d}.${m}.${y}`;
+  if (lang === 'en' && money.country === 'DE') return `${d}/${m}/${y}`;
+  const dt = new Date(Date.UTC(Number(y), Number(m) - 1, Number(d)));
+  if (Number.isNaN(dt.getTime())) return iso;
+  const out = nb(new Intl.DateTimeFormat(localeFor(lang, money.country), { day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'UTC' }).format(dt));
+  return lang === 'bg' ? out.replace(/\s*г\.$/, '') : out; // "11.12.2026 г." → "11.12.2026"
 }
 
 export function audit(req, action, entity, entityId, details = '') {

@@ -1,13 +1,18 @@
 import React, { useEffect, useState } from 'react';
-import { useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../lib/api';
-import type { Client } from '../lib/types';
+import type { Client, InvoiceLang, Settings } from '../lib/types';
 import { Button, Field, Sheet, Segmented, useUi } from './ui';
 import { tr } from '../lib/i18n';
+import { langName, sortedLangs } from '../lib/countries';
 
-const empty = { company: '', contact: '', street: '', zip: '', city: '', country: 'Deutschland', email: '', phone: '', vat_id: '', payment_days: '', language: 'de' as 'de' | 'en', notes: '' };
+const EMPTY = { company: '', contact: '', street: '', zip: '', city: '', country: 'Deutschland', email: '', phone: '', vat_id: '', payment_days: '', language: 'de' as InvoiceLang, notes: '' };
 
 export default function ClientForm({ open, onClose, client, onSaved }: { open: boolean; onClose: () => void; client?: Client | null; onSaved?: (id: number) => void }) {
+  // a new customer starts in the company's own country and invoice language
+  const settingsQ = useQuery<Settings>({ queryKey: ['settings'], queryFn: () => api('/settings'), staleTime: 60_000 });
+  const sd = settingsQ.data;
+  const empty = { ...EMPTY, country: sd?.company.country || EMPTY.country, language: sd?.invoice.defaultLanguage || 'de' };
   const [f, setF] = useState(empty);
   const [busy, setBusy] = useState(false);
   const { toast } = useUi();
@@ -21,7 +26,7 @@ export default function ClientForm({ open, onClose, client, onSaved }: { open: b
     } : empty);
   }, [open, client]);
 
-  const set = (k: keyof typeof empty) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => setF({ ...f, [k]: e.target.value });
+  const set = (k: keyof typeof EMPTY) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => setF({ ...f, [k]: e.target.value });
 
   const save = async () => {
     if (!f.company.trim() && !f.contact.trim()) return toast(tr('اكتب اسم الشركة أو اسم الشخص'), 'error');
@@ -57,10 +62,12 @@ export default function ClientForm({ open, onClose, client, onSaved }: { open: b
         </div>
         <Field label={tr('البلد')}><input className="field" dir="auto" value={f.country} onChange={set('country')} /></Field>
         <Field label={tr('الهاتف')}><input className="field" dir="ltr" type="tel" value={f.phone} onChange={set('phone')} /></Field>
-        <Field label={tr('الرقم الضريبي للعميل')} hint={tr('مهم إذا العميل شركة بدولة أوروبية تانية')}><input className="field" dir="ltr" value={f.vat_id} onChange={set('vat_id')} placeholder="DE123456789" /></Field>
+        <Field label={tr('الرقم الضريبي للعميل')} hint={tr('مهم إذا العميل شركة بدولة أوروبية تانية')}><input className="field" dir="ltr" value={f.vat_id} onChange={set('vat_id')} placeholder={sd?.meta?.vatExample || 'DE123456789'} /></Field>
         <Field label={tr('مهلة الدفع (أيام)')} hint={tr('فاضي = الافتراضي من الإعدادات')}><input className="field num" inputMode="numeric" value={f.payment_days} onChange={set('payment_days')} placeholder="14" /></Field>
         <Field label={tr('لغة الفواتير')} className="sm:col-span-2" group>
-          <Segmented value={f.language} onChange={(v) => setF({ ...f, language: v })} options={[{ value: 'de', label: tr('ألماني') }, { value: 'en', label: tr('إنكليزي') }]} />
+          <select className="field" value={f.language} onChange={(e) => setF({ ...f, language: e.target.value })}>
+            {sortedLangs(sd?.meta?.langs).map((l) => <option key={l} value={l}>{langName(l)}</option>)}
+          </select>
         </Field>
         <Field label={tr('ملاحظات')} className="sm:col-span-2"><textarea className="field" rows={2} value={f.notes} onChange={set('notes')} /></Field>
       </div>

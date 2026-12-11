@@ -6,6 +6,7 @@ import { getSettings } from './settings.js';
 import {
   invoicesBetween, entriesBetween, periodFigures, loanOverview, revenueOfYear, KLEINUNTERNEHMER_LIMITS, EXPENSE_FOLDERS, standardSince, firstActivityYear, smallBusinessCheck,
 } from './ledger.js';
+import { countryOf, smallRefOf } from './countries.js';
 import { registerFonts, pdfToBuffer, safeHex } from './pdf/common.js';
 import { HttpError, wrap, monthRange, todayBerlin, fmtEur, fmtDate, audit } from './util.js';
 
@@ -104,7 +105,7 @@ export function buildReport({ year, month }) {
   const loans = loanOverview(end);
   return {
     year, month, start, end, today,
-    taxMode: settings.tax.mode, standardSince: standardSince(settings),
+    taxMode: settings.tax.mode, standardSince: standardSince(settings), country: countryOf(settings), smallRef: smallRefOf(settings),
     totals: fig.totals,
     vat: fig.vat,
     series,
@@ -113,7 +114,8 @@ export function buildReport({ year, month }) {
     vendors,
     categories,
     receivables,
-    kleinunternehmer: ku,
+    // the limits checked here are Germany's (§ 19 UStG); other countries have their own, so no check there
+    kleinunternehmer: countryOf(settings) === 'DE' ? ku : null,
     loans: { list: loans.filter((l) => l.remaining_cents > 0), open_cents: loans.reduce((s, l) => s + l.remaining_cents, 0) },
     counts: { invoices: invoices.filter((i) => i.kind === 'invoice').length, stornos: invoices.filter((i) => i.kind === 'storno').length, entries: entries.length },
   };
@@ -145,7 +147,7 @@ async function reportPdf(r, settings) {
   y += 22;
   text(title, 50, y, { font: 'B', size: 20 });
   y += 30;
-  text(`Zeitraum ${fmtDate(r.start)} – ${fmtDate(r.end)} · ${r.taxMode === 'standard' ? 'Regelbesteuerung' : 'Kleinunternehmer gem. § 19 UStG'}`, 50, y, { size: 8.5, color: mid });
+  text(`Zeitraum ${fmtDate(r.start)} – ${fmtDate(r.end)} · ${r.taxMode === 'standard' ? 'Regelbesteuerung' : r.smallRef ? `Kleinunternehmer (${r.smallRef})` : 'Kleinunternehmer (ohne Umsatzsteuer)'}`, 50, y, { size: 8.5, color: mid });
   y += 22;
 
   const t = r.totals;
@@ -186,7 +188,7 @@ async function reportPdf(r, settings) {
   heading('Umsatzsteuer');
   if (r.taxMode !== 'standard' && !t.vat_out_cents && !t.vat_in_cents) {
     ensure(30);
-    text('Kleinunternehmer gem. § 19 UStG: Es wird keine Umsatzsteuer berechnet und keine Vorsteuer abgezogen.', 54, y, { size: 9, color: mid, width: W - 8 });
+    text(`Kleinunternehmer${r.smallRef ? ` (${r.smallRef})` : ''}: Es wird keine Umsatzsteuer berechnet und keine Vorsteuer abgezogen.`, 54, y, { size: 9, color: mid, width: W - 8 });
     y = doc.y + 6;
     if (t.vat_in_not_deductible_cents) line('In Ausgaben enthaltene USt (nicht abziehbar)', fmtEur(t.vat_in_not_deductible_cents));
   } else {
@@ -245,7 +247,7 @@ async function reportPdf(r, settings) {
   ranking('Kunden (netto)', r.clients);
   ranking('Lieferanten & Ausgaben', r.vendors);
 
-  if (r.taxMode !== 'standard') {
+  if (r.taxMode !== 'standard' && r.kleinunternehmer) {
     heading('Kleinunternehmergrenzen (§ 19 UStG)');
     const k = r.kleinunternehmer;
     const bisher = k.year === Number(r.today.slice(0, 4)) ? ' bisher' : '';

@@ -3,11 +3,11 @@ import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { CalendarDays, FileText, Plus, Users, Settings as SettingsIcon, Camera, Paperclip, PenLine, Receipt, FileSignature, LogOut, BarChart3, Mail, Menu, HandCoins, Bell, ScanSearch, Shield, Sparkles, AlertTriangle } from 'lucide-react';
 import { cx, Sheet, releaseIdleScrollLock } from './ui';
 import { captureStore } from '../lib/captureStore';
-import { currentYm, defaultDateFor } from '../lib/format';
+import { currentYm, defaultDateFor, setCurrency } from '../lib/format';
 import { api } from '../lib/api';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { tr } from '../lib/i18n';
-import type { AuthState } from '../lib/types';
+import type { AuthState, Settings } from '../lib/types';
 import { canPurchase } from '../lib/native';
 import { logout as signOut } from '../lib/session';
 import { useCamera } from '../lib/camera';
@@ -81,6 +81,10 @@ export default function Layout() {
   const capture = useCapture();
   const camera = useCamera();
   const auth = useQuery<AuthState>({ queryKey: ['auth'], queryFn: () => api('/auth/state'), staleTime: 60_000 });
+  // the company's currency for every amount on screen (set before the pages below draw their numbers)
+  const canRead = !!auth.data?.user && auth.data?.tenant?.access !== 'locked';
+  const settings = useQuery<Settings>({ queryKey: ['settings'], queryFn: () => api('/settings'), enabled: canRead, staleTime: 60_000 });
+  setCurrency(settings.data?.meta?.currency);
   const isAdmin = !!auth.data?.user?.isAdmin;
   const nav2 = NAV.filter((n) => n.to !== '/admin' || isAdmin);
   const navItems = isAdmin ? [...nav2, { to: '/admin', label: tr('الإدارة'), icon: Shield }] : nav2;

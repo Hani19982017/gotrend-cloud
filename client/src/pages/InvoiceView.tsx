@@ -63,7 +63,7 @@ export default function InvoiceView() {
     await shareBlob(blob, fileName, `${docLabel} ${inv.number}`);
   });
   const mailtoFallback = () => {
-    const isEn = inv.language === 'en';
+    const isEn = inv.language !== 'de'; // German words for German invoices, English for every other language
     const subject = isEn ? `${inv.kind === 'quote' ? 'Quotation' : 'Invoice'} ${inv.number}` : `${inv.kind === 'quote' ? 'Angebot' : 'Rechnung'} ${inv.number}`;
     download();
     window.location.href = `mailto:${inv.client?.email || ''}?subject=${encodeURIComponent(subject)}`;

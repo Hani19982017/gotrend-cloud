@@ -6,6 +6,8 @@ import { scheduleRefresh } from './reminders.js';
 import { getSettings } from './settings.js';
 import { normaliseItems, computeTotals } from './calc.js';
 import { renderInvoicePdf } from './pdf/invoice.js';
+import { textFor } from './pdf/invoice-i18n.js';
+import { ratesOf, isInvoiceLang } from './countries.js';
 import { HttpError, wrap, str, assertDate, isDate, addDays, todayBerlin, audit, safeFileName } from './util.js';
 
 export const invoicesRouter = Router();
@@ -73,7 +75,7 @@ function buildFromBody(body, existing, settings) {
   const taxMode = settings.tax.mode;
   const issue_date = body.issue_date ? assertDate(body.issue_date, 'issue_date') : existing?.issue_date || todayBerlin();
   const client_id = body.client_id ? Number(body.client_id) : null;
-  const items = normaliseItems(body.items, taxMode, settings.tax.defaultRate);
+  const items = normaliseItems(body.items, taxMode, settings.tax.defaultRate, ratesOf(settings));
   const treatment = taxMode === 'standard' && TREATMENTS.includes(body.tax_treatment) ? body.tax_treatment : 'auto';
   const totals = computeTotals(items, taxMode, treatment);
   let due_date = body.due_date && isDate(body.due_date) ? body.due_date : null;
@@ -90,7 +92,7 @@ function buildFromBody(body, existing, settings) {
     service_from: body.service_from && isDate(body.service_from) ? body.service_from : null,
     service_to: body.service_to && isDate(body.service_to) ? body.service_to : null,
     due_date,
-    language: body.language === 'en' ? 'en' : 'de',
+    language: isInvoiceLang(body.language) ? body.language : existing?.language || settings.invoice.defaultLanguage || 'de',
     tax_treatment: treatment,
     tax_mode: taxMode,
     title: str(body.title, 200),
@@ -274,7 +276,7 @@ invoicesRouter.post('/:id/issue', wrap(async (req, res) => {
   tx(() => {
     const number = nextNumber(row.kind, Number(row.issue_date.slice(0, 4)));
     // Recalculate with the current tax mode and freeze client data at issue time
-    const fresh = normaliseItems(items, settings.tax.mode, settings.tax.defaultRate);
+    const fresh = normaliseItems(items, settings.tax.mode, settings.tax.defaultRate, ratesOf(settings));
     const treatment = settings.tax.mode === 'standard' ? row.tax_treatment : 'auto';
     const totals = computeTotals(fresh, settings.tax.mode, treatment);
     db.prepare(`UPDATE invoices SET number = ?, status = 'issued', client_snapshot = ?, tax_mode = ?, tax_treatment = ?, items = ?,
@@ -405,7 +407,6 @@ invoicesRouter.post('/:id/quote-status', wrap((req, res) => {
 // Quote → invoice draft, or duplicate anything into a new draft
 function copyToDraft(req, row, kind) {
   const settings = getSettings();
-  const isLang = row.language === 'en' ? 'En' : 'De';
   const issue = todayBerlin();
   const items = JSON.parse(row.items).map((it) => ({ ...it, price_cents: Math.abs(it.price_cents), total_cents: Math.abs(it.total_cents) }));
   const totals = computeTotals(items, settings.tax.mode, row.tax_treatment);
@@ -425,8 +426,8 @@ function copyToDraft(req, row, kind) {
     tax_mode: settings.tax.mode,
     title: row.title,
     items,
-    intro_text: fromQuote ? settings.invoice[`intro${isLang}`] : row.intro_text,
-    outro_text: fromQuote ? settings.invoice[`outro${isLang}`] : row.outro_text,
+    intro_text: fromQuote ? textFor(settings.invoice, 'intro', row.language) : row.intro_text,
+    outro_text: fromQuote ? textFor(settings.invoice, 'outro', row.language) : row.outro_text,
     internal_note: fromQuote ? `Aus Angebot ${row.number || ''}`.trim() : '',
     ...totals,
     related_id: fromQuote ? row.id : null,

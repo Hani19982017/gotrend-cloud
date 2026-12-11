@@ -1,6 +1,8 @@
 // E-mail rules without network or database (used by mail.js and mail-routes.js, tested in test/features.test.js).
 // The mailbox itself lives on the mail server (IMAP): webmail and this app always show the same state.
 
+import { greetingFor } from './pdf/invoice-i18n.js';
+
 /** Used only until a company enters its own address (then the provider is detected, see providerFor). */
 export const MAIL_DEFAULTS = { imapHost: 'imap.hostinger.com', imapPort: 993, smtpHost: 'smtp.hostinger.com', smtpPort: 465 };
 
@@ -159,9 +161,7 @@ export function fillTemplate(template, vars) {
 }
 
 export function greeting(lang, contact) {
-  const c = String(contact || '').trim();
-  if (lang === 'en') return c ? `Dear ${c},` : 'Dear Sir or Madam,';
-  return c ? `Guten Tag ${c},` : 'Sehr geehrte Damen und Herren,';
+  return greetingFor(lang, contact); // in the invoice's language (all 24 EU languages)
 }
 
 /** Appends the plain-text signature above a quoted original (reply/forward), otherwise at the end. */

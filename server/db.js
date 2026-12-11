@@ -415,6 +415,11 @@ export function currentTenantId() {
   return als.getStore()?.id ?? null;
 }
 
+/** The request's own context object (null outside a company); small per-request caches live on it. */
+export function currentContext() {
+  return als.getStore() || null;
+}
+
 function ctx() {
   const c = als.getStore();
   if (!c) throw new Error('no tenant context');

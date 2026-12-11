@@ -7,7 +7,8 @@ import { Router } from 'express';
 import { db, filesDir, currentTenantId, storedPath } from './db.js';
 import { recordAiUsage, aiUsageThisMonth, aiRequestsToday } from './platform.js';
 import { imageForAi } from './compress.js';
-import { HttpError, wrap, str, todayBerlin } from './util.js';
+import { HttpError, wrap, str, todayBerlin, moneyContext } from './util.js';
+import { countryName } from './countries.js';
 
 export const aiEnabled = () => Boolean(process.env.ANTHROPIC_API_KEY);
 export const MODEL = process.env.AI_MODEL || 'claude-haiku-5-5';
@@ -140,7 +141,7 @@ const nullableDate = { type: ['string', 'null'], description: 'YYYY-MM-DD or nul
 
 const ANALYZE_TOOL = {
   name: 'save_document',
-  description: 'Save what the document says, for the reminder list of a small company in Germany.',
+  description: 'Save what the document says, for the reminder list of a small company.',
   input_schema: {
     type: 'object',
     properties: {
@@ -155,7 +156,7 @@ const ANALYZE_TOOL = {
       cancel_by: { ...nullableDate, description: 'Last day the cancellation must arrive, if stated or clearly derivable from end_date and the notice period' },
       auto_renews: { type: ['boolean', 'null'], description: 'Does it renew automatically if not cancelled?' },
       renewal_months: { type: ['integer', 'null'] },
-      amount: { type: ['number', 'null'], description: 'Amount in EUR: the regular fee for a contract, the amount to pay for a bill' },
+      amount: { type: ['number', 'null'], description: "Amount in the company's currency: the regular fee for a contract, the amount to pay for a bill" },
       billing_interval: { type: ['string', 'null'], enum: ['monthly', 'quarterly', 'yearly', 'once', null] },
       payment_due: { ...nullableDate, description: 'For bills and letters asking for money: the date to pay by' },
       summary_ar: { type: 'string', description: '2–4 short, plain sentences in Arabic: what this is, the amounts and dates that matter, and what the owner has to do and by when' },
@@ -204,13 +205,21 @@ export function cleanAnalysis(x = {}) {
   };
 }
 
+/** "a small company in the Netherlands (amounts in EUR)": the company's own country, for the prompts. */
+function whereAbout() {
+  const m = moneyContext();
+  return { place: countryName(m.country, 'en'), currency: m.currency };
+}
+
 export async function analyzeFile(block, req) {
+  const { place, currency } = whereAbout();
   const json = await callClaude({
     feature: 'analyze',
     model: MODEL,
     req,
     max_tokens: 1500,
-    system: `You read business documents for the owner of a small company in Germany who speaks Arabic. Today is ${todayBerlin()}. `
+    system: `You read business documents for the owner of a small company in ${place} who speaks Arabic. Today is ${todayBerlin()}. `
+      + `Give amounts in ${currency} as written in the document. `
       + 'Fill the tool with what the document actually says. Never guess a date or an amount: use null when it is not in the document. '
       + 'Dates are YYYY-MM-DD. If the contract renews automatically and the stated term already ended, give the end of the current renewed term when the renewal length is stated.',
     tools: [ANALYZE_TOOL],
@@ -258,14 +267,15 @@ export async function askAboutFile(block, history, req) {
       : m.content;
     messages.push({ role: m.role, content });
   });
+  const { place } = whereAbout();
   const json = await callClaude({
     feature: 'chat',
     model: MODEL,
     req,
     max_tokens: 1500,
-    system: `You help the owner of a small company in Germany understand the attached document. Today is ${todayBerlin()}. `
+    system: `You help the owner of a small company in ${place} understand the attached document. Today is ${todayBerlin()}. `
       + 'Answer in the language of the question (usually Arabic or German), short and concrete: amounts, dates, what to do. '
-      + 'If asked, translate parts of the document. If something depends on tax or law and you are not sure, say so and suggest asking a Steuerberater or Anwalt.',
+      + 'If asked, translate parts of the document. If something depends on tax or law and you are not sure, say so and suggest asking a tax adviser or a lawyer there.',
     messages,
   });
   const text = (json.content || []).filter((c) => c.type === 'text').map((c) => c.text).join('\n').trim();

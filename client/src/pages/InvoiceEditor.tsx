@@ -3,12 +3,13 @@ import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Plus, Trash2, ChevronUp, ChevronDown, Eye, Save, Send, UserPlus, Search, Building2, Check, CalendarRange } from 'lucide-react';
 import { api, apiBlob } from '../lib/api';
-import type { Client, Invoice, InvoiceKind, Settings } from '../lib/types';
-import { parseAmount, todayIso, fmtEur, clientName, ymRange, shiftYm, KIND_LABEL } from '../lib/format';
+import type { Client, Invoice, InvoiceKind, Settings, InvoiceLang } from '../lib/types';
+import { parseAmount, todayIso, fmtEur, clientName, ymRange, shiftYm, KIND_LABEL, fmtRate, currencySymbol } from '../lib/format';
 import { Rich, Button, Card, Field, Loading, ErrorBox, PageHeader, Segmented, Sheet, useUi, IconButton, cx, Money } from '../components/ui';
 import PdfPreview from '../components/PdfPreview';
 import ClientForm from '../components/ClientForm';
 import { tr } from '../lib/i18n';
+import { countryName, langName, sortedLangs } from '../lib/countries';
 
 type Item = { id: string; description: string; qty: string; unit: string; price: string; tax_rate: number };
 type Form = {
@@ -18,7 +19,7 @@ type Form = {
   service_from: string;
   service_to: string;
   due_date: string;
-  language: 'de' | 'en';
+  language: InvoiceLang;
   title: string;
   items: Item[];
   intro_text: string;
@@ -35,8 +36,8 @@ const addDays = (iso: string, n: number) => {
 };
 const numStr = (n: number) => String(n).replace('.', ',');
 
-function defaultTexts(s: Settings, kind: InvoiceKind, lang: 'de' | 'en') {
-  const L = lang === 'en' ? 'En' : 'De';
+function defaultTexts(s: Settings, kind: InvoiceKind, lang: InvoiceLang) {
+  const L = lang.charAt(0).toUpperCase() + lang.slice(1); // introDe, introNl, …
   const i = s.invoice as any;
   return kind === 'quote' ? { intro: i[`quoteIntro${L}`], outro: i[`quoteOutro${L}`] } : { intro: i[`intro${L}`], outro: i[`outro${L}`] };
 }
@@ -50,6 +51,7 @@ export default function InvoiceEditor() {
   const isNew = !id;
 
   const settingsQ = useQuery<Settings>({ queryKey: ['settings'], queryFn: () => api('/settings') });
+  const rates = settingsQ.data?.meta?.rates || [19, 7, 0];
   const clientsQ = useQuery<Client[]>({ queryKey: ['clients'], queryFn: () => api('/clients') });
   const invQ = useQuery<Invoice>({ queryKey: ['invoice', id], queryFn: () => api(`/invoices/${id}`), enabled: !isNew });
 
@@ -340,12 +342,14 @@ export default function InvoiceEditor() {
         </div>
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <Field label={tr('لغة الفاتورة')} group>
-            <Segmented size="sm" value={f.language} onChange={(v) => changeLangOrKind({ language: v })} options={[{ value: 'de', label: tr('ألماني') }, { value: 'en', label: tr('إنكليزي') }]} />
+            <select className="field" value={f.language} onChange={(e) => changeLangOrKind({ language: e.target.value })}>
+              {sortedLangs(settingsQ.data?.meta?.langs).map((l) => <option key={l} value={l}>{langName(l)}</option>)}
+            </select>
           </Field>
           {standard && (
             <Field label={tr('الضريبة')}>
               <select className="field" value={f.tax_treatment} onChange={(e) => update({ tax_treatment: e.target.value as Form['tax_treatment'] })}>
-                <option value="auto">{tr('عادية (ضريبة مبيعات ألمانية)')}</option>
+                <option value="auto">{tr('عادية (ضريبة {0})', [countryName(settingsQ.data?.meta?.country || 'DE')])}</option>
                 <option value="reverse_charge">{tr('عميل بالاتحاد الأوروبي — Reverse Charge')}</option>
                 <option value="export">{tr('عميل برا الاتحاد الأوروبي')}</option>
               </select>
@@ -382,11 +386,11 @@ export default function InvoiceEditor() {
                       <option value="">—</option>
                     </select>
                   </Field>
-                  <Field label={tr('السعر €')}><input className="field num text-left" dir="ltr" inputMode="decimal" placeholder="0,00" value={it.price} onChange={(e) => setItem(idx, { price: e.target.value })} /></Field>
+                  <Field label={`${tr('السعر')} ${currencySymbol()}`}><input className="field num text-left" dir="ltr" inputMode="decimal" placeholder="0,00" value={it.price} onChange={(e) => setItem(idx, { price: e.target.value })} /></Field>
                   {standard && f.tax_treatment === 'auto' && (
                     <Field label={tr('الضريبة')}>
                       <select className="field" value={it.tax_rate} onChange={(e) => setItem(idx, { tax_rate: Number(e.target.value) })}>
-                        <option value={19}>19%</option><option value={7}>7%</option><option value={0}>0%</option>
+                        {[...rates, ...(rates.includes(it.tax_rate) ? [] : [it.tax_rate])].map((r) => <option key={r} value={r}>{fmtRate(r)}</option>)}
                       </select>
                     </Field>
                   )}

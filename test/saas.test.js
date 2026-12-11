@@ -518,6 +518,68 @@ test('any mailbox: the provider and its servers are found from the address', asy
   assert.ok(!at('fcm.googleapis.com.evil.test').provider || at('fcm.googleapis.com.evil.test').guessed);
 });
 
+test('a company in the Netherlands: Dutch VAT rates, its own language and currency, other countries too', async () => {
+  let r = await api('NL', 'POST', '/api/auth/signup', { company: 'Amsterdam BV', name: 'Sam', email: 'sam@nl.test', password: 'geheim123', acceptTerms: true, country: 'NL' });
+  assert.equal(r.status, 200);
+  r = await api('NL', 'GET', '/api/settings');
+  assert.equal(r.data.region.country, 'NL');
+  assert.deepEqual(r.data.meta.rates, [21, 9, 0]);
+  assert.equal(r.data.meta.currency, 'EUR');
+  assert.equal(r.data.tax.defaultRate, 21);
+  assert.equal(r.data.invoice.defaultLanguage, 'nl');
+  assert.equal(r.data.company.country, 'Nederland');
+  assert.match(r.data.invoice.introNl, /Hartelijk dank/); // standard Dutch text without saving anything
+  assert.match(r.data.email.invoiceBodyPl, /\{greeting\}/);
+
+  // receipts: 21 % and 9 % exist here, 19 % (German) does not
+  r = await api('NL', 'POST', '/api/entries', { folder: 'purchase', amount: '121', vat_rate: 21 });
+  assert.equal(r.data.entry.vat_rate, 21);
+  r = await api('NL', 'POST', '/api/entries', { folder: 'purchase', amount: '119', vat_rate: 19 });
+  assert.equal(r.data.entry.vat_rate, null);
+
+  // an invoice in Dutch with Dutch VAT; a German rate falls back to the standard rate
+  r = await api('NL', 'POST', '/api/clients', { company: 'Klant BV', language: 'nl' });
+  const client = r.data.id;
+  r = await api('NL', 'GET', `/api/clients/${client}`);
+  assert.equal(r.data.language, 'nl');
+  r = await api('NL', 'POST', '/api/invoices', { client_id: client, language: 'nl', items: [{ description: 'Advies', qty: 1, price: 100, tax_rate: 9 }, { description: 'Extra', qty: 1, price: 100, tax_rate: 19 }] });
+  assert.equal(r.status, 200);
+  r = await api('NL', 'GET', `/api/invoices/${r.data.id}`);
+  const inv = r.data;
+  assert.equal(inv.language, 'nl');
+  assert.deepEqual(inv.items.map((i) => i.tax_rate), [9, 21]);
+  assert.equal(inv.tax_cents, 900 + 2100);
+  const pdf = await api('NL', 'GET', `/api/invoices/${inv.id}/pdf`, undefined, { raw: true });
+  assert.equal(pdf.status, 200);
+  assert.equal((await pdf.arrayBuffer()).byteLength > 3000, true);
+  r = await api('NL', 'GET', `/api/invoices/${inv.id}/email`);
+  assert.match(r.data.subject, /^Factuur /);
+  assert.match(r.data.text, /^Geachte heer, mevrouw,|^Beste /);
+
+  // moving the company to Denmark: kroner, 25 %, and the German rate is never offered
+  r = await api('NL', 'PUT', '/api/settings', { region: { country: 'DK' } });
+  assert.equal(r.status, 200);
+  assert.equal(r.data.meta.currency, 'EUR'); // currency only changes when asked
+  r = await api('NL', 'PUT', '/api/settings', { region: { currency: 'DKK' } });
+  assert.equal(r.data.meta.currency, 'DKK');
+  assert.equal(r.data.tax.defaultRate, 25);
+  assert.deepEqual(r.data.meta.rates, [25, 0]);
+  r = await api('NL', 'PUT', '/api/settings', { region: { country: 'XX' } });
+  assert.equal(r.status, 400);
+  r = await api('NL', 'PUT', '/api/settings', { company: { vatId: 'DK 1234 5678' } });
+  assert.equal(r.data.company.vatId, 'DK12345678');
+  // invoice texts and e-mails can be written per language
+  r = await api('NL', 'PUT', '/api/settings', { invoice: { introDa: 'Tak!', defaultLanguage: 'da' }, email: { invoiceSubjectDa: 'Faktura {number}' } });
+  assert.equal(r.data.invoice.introDa, 'Tak!');
+  assert.equal(r.data.invoice.defaultLanguage, 'da');
+  assert.equal(r.data.email.invoiceSubjectDa, 'Faktura {number}');
+  // German companies (no country given, as before) stay exactly as they were
+  r = await api('DE2', 'POST', '/api/auth/signup', { company: 'Berlin GmbH', name: 'Max', email: 'max@de.test', password: 'geheim123', acceptTerms: true });
+  assert.equal(r.status, 200);
+  r = await api('DE2', 'GET', '/api/settings');
+  assert.deepEqual([r.data.meta.country, r.data.meta.currency, r.data.tax.defaultRate], ['DE', 'EUR', 19]);
+});
+
 test('rules without the server: time zones, repeats, AI clean-up, access', async () => {
   process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'gt-unit-'));
   const { localToUtcIso, utcToLocal, addInterval } = await import('../server/reminders.js');

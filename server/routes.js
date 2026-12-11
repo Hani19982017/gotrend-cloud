@@ -6,7 +6,9 @@ import multer from 'multer';
 import { fileTypeFromFile } from 'file-type';
 import { db, tx, filesDir, storedPath, ENTRY_FOLDERS } from './db.js';
 import { compressStoredImage } from './compress.js';
-import { getSettings, saveSettings, EMAIL_TEMPLATE_KEYS, DEFAULT_SETTINGS } from './settings.js';
+import { getSettings, saveSettings, EMAIL_TEMPLATE_KEYS, INVOICE_TEXT_KEYS, DEFAULT_SETTINGS } from './settings.js';
+import { COUNTRIES, CURRENCIES, INVOICE_LANGS, countryInfo, countryOf, currencyOf, ratesOf, mainLangOf, isInvoiceLang, cleanVatId } from './countries.js';
+import { TEXT_KEYS, MAIL_KEYS, suffix, textFor } from './pdf/invoice-i18n.js';
 import { invoicesBetween, entriesBetween, periodFigures, loanOverview } from './ledger.js';
 import { HttpError, wrap, str, toCents, assertDate, assertYm, monthRange, todayBerlin, audit, intOrNull, validIban, sendStoredFile } from './util.js';
 
@@ -14,7 +16,6 @@ export const router = Router();
 
 const FOLDERS = ENTRY_FOLDERS;
 const EXPENSE_FOLDERS = ['purchase', 'subscription', 'other'];
-const VAT_RATES = [0, 7, 19];
 const LOAN_KINDS = ['received', 'repaid'];
 const METHODS = ['card', 'bank', 'cash', 'paypal', 'other'];
 const ALLOWED_MIME = ['image/jpeg', 'image/png', 'image/webp', 'image/heic', 'image/heif', 'application/pdf'];
@@ -110,7 +111,10 @@ function entryFields(body, existing = {}) {
   const date = body.date !== undefined ? assertDate(body.date) : existing.date || todayBerlin();
   const subId = body.subscription_id !== undefined ? intOrNull(body.subscription_id) : existing.subscription_id ?? null;
   const pick = (k, fn, fallback = null) => (body[k] !== undefined ? fn(body[k]) : existing[k] ?? fallback);
-  const vat = pick('vat_rate', (v) => (v === '' || v === null ? null : VAT_RATES.includes(Number(v)) ? Number(v) : null));
+  // the company's country decides the rates; a receipt keeps the rate it already had (country changed later)
+  const rates = ratesOf(getSettings());
+  const vat = pick('vat_rate', (v) => (v === '' || v === null ? null
+    : rates.includes(Number(v)) || Number(v) === existing.vat_rate ? Number(v) : null));
   const isLoan = folder === 'loan';
   const loanKind = isLoan ? pick('loan_kind', (v) => (LOAN_KINDS.includes(v) ? v : 'received'), 'received') || 'received' : null;
   const due = isLoan && loanKind === 'received' ? pick('due_date', (v) => (v ? assertDate(v, 'due_date') : null)) : null;
@@ -268,7 +272,7 @@ function clientFields(b, existing = {}) {
     phone: pick('phone', 60),
     vat_id: pick('vat_id', 40).toUpperCase().replace(/\s/g, ''),
     payment_days: b.payment_days !== undefined ? intOrNull(b.payment_days) : existing.payment_days ?? null,
-    language: (b.language ?? existing.language) === 'en' ? 'en' : 'de',
+    language: isInvoiceLang(b.language ?? existing.language) ? b.language ?? existing.language : getSettings().invoice.defaultLanguage || 'de',
     notes: pick('notes', 2000),
   };
   if (!f.company && !f.contact) throw new HttpError(400, 'اكتب اسم الشركة أو اسم الشخص');
@@ -473,15 +477,36 @@ router.get('/overview', (req, res) => {
 });
 
 // ───────────── Settings ─────────────
+/** Settings as the app sees them: every language's texts filled in, and what it needs to know about the country. */
+function settingsForApp(s) {
+  const code = countryOf(s);
+  const info = countryInfo(code);
+  // texts the company did not write itself come in the standard version of their language
+  const invoice = { ...s.invoice };
+  const email = { ...s.email };
+  for (const l of INVOICE_LANGS) {
+    for (const k of TEXT_KEYS) invoice[`${k}${suffix(l)}`] = textFor(s.invoice, k, l);
+    for (const k of MAIL_KEYS) email[`${k}${suffix(l)}`] = textFor(s.email, k, l);
+  }
+  const meta = {
+    country: code, currency: currencyOf(s), rates: info.rates, langs: INVOICE_LANGS, countryLangs: info.langs,
+    vatExample: info.vatExample, idLabel: info.idLabel || '', smallRef: info.smallRef || '', notRegistered: !!info.notRegistered,
+    countries: Object.fromEntries(Object.entries(COUNTRIES).map(([k, v]) => [k, {
+      currency: v.currency, rates: v.rates, lang: mainLangOf(k), vatExample: v.vatExample, idLabel: v.idLabel || '', smallRef: v.smallRef || '', notRegistered: !!v.notRegistered,
+    }])),
+    currencies: CURRENCIES,
+  };
+  return { ...s, invoice, email, meta };
+}
+
 router.get('/settings', (_req, res) => {
-  const s = getSettings();
   const year = Number(todayBerlin().slice(0, 4));
   const counters = {};
   for (const kind of ['invoice', 'quote', 'storno']) {
     const row = db.prepare('SELECT next FROM counters WHERE kind = ? AND year = ?').get(kind, year);
     counters[kind] = row ? row.next : 1;
   }
-  res.json({ ...s, counters, counterYear: year });
+  res.json({ ...settingsForApp(getSettings()), counters, counterYear: year });
 });
 
 router.put('/settings', wrap((req, res) => {
@@ -498,16 +523,33 @@ router.put('/settings', wrap((req, res) => {
     }
     if (patch.company.bic) patch.company.bic = patch.company.bic.replace(/\s/g, '').toUpperCase();
     if (patch.company.vatId) {
-      patch.company.vatId = patch.company.vatId.replace(/[\s.-]/g, '').toUpperCase();
-      if (!/^[A-Z]{2}[0-9A-Z+*]{2,13}$/.test(patch.company.vatId)) throw new HttpError(400, 'رقم ضريبة القيمة المضافة مو صحيح (مثلاً DE123456789)');
-      if (patch.company.vatId.startsWith('DE') && !/^DE\d{9}$/.test(patch.company.vatId)) throw new HttpError(400, 'رقم ضريبة القيمة المضافة الألماني لازم يكون DE وبعدها ٩ أرقام');
+      try {
+        patch.company.vatId = cleanVatId(patch.company.vatId);
+      } catch (e) {
+        if (e.message === 'vat-de') throw new HttpError(400, 'رقم ضريبة القيمة المضافة الألماني لازم يكون DE وبعدها ٩ أرقام');
+        throw new HttpError(400, `رقم ضريبة القيمة المضافة مو صحيح (مثلاً ${countryInfo(countryOf(getSettings())).vatExample})`);
+      }
     }
   }
+  if (b.region && typeof b.region === 'object') {
+    patch.region = {};
+    if (b.region.country !== undefined) {
+      if (!COUNTRIES[b.region.country]) throw new HttpError(400, 'الدولة مو معروفة');
+      patch.region.country = b.region.country;
+    }
+    if (b.region.currency !== undefined) {
+      if (!CURRENCIES.includes(b.region.currency)) throw new HttpError(400, 'العملة مو معروفة');
+      patch.region.currency = b.region.currency;
+    }
+  }
+  // after a change of country the default VAT rate has to be one of the new country's rates
+  const nextRates = countryInfo(patch.region?.country ?? countryOf(getSettings())).rates;
   if (b.tax) {
     patch.tax = {};
     const before = getSettings().tax;
     if (['kleinunternehmer', 'standard'].includes(b.tax.mode)) patch.tax.mode = b.tax.mode;
-    if ([0, 7, 19].includes(Number(b.tax.defaultRate))) patch.tax.defaultRate = Number(b.tax.defaultRate);
+    if (nextRates.includes(Number(b.tax.defaultRate))) patch.tax.defaultRate = Number(b.tax.defaultRate);
+    if (b.tax.smallBusinessRef !== undefined) patch.tax.smallBusinessRef = str(b.tax.smallBusinessRef, 120);
     // From which day VAT is charged (and receipts' VAT is deductible). Regelbesteuerung always has a date:
     // without one, receipts from the Kleinunternehmer time would count as deductible. Default = 1st of this month.
     if (b.tax.standardSince !== undefined) patch.tax.standardSince = b.tax.standardSince ? assertDate(b.tax.standardSince, 'standardSince') : '';
@@ -520,12 +562,16 @@ router.put('/settings', wrap((req, res) => {
     const since = patch.tax.standardSince ?? before.standardSince;
     if (mode === 'standard' && !since) patch.tax.standardSince = todayBerlin().slice(0, 8) + '01';
   }
+  if (patch.region?.country && !nextRates.includes(Number(patch.tax?.defaultRate ?? getSettings().tax.defaultRate))) {
+    patch.tax = { ...(patch.tax || {}), defaultRate: nextRates[0] };
+  }
   if (b.email && typeof b.email === 'object') {
     patch.email = {};
     for (const k of EMAIL_TEMPLATE_KEYS) {
       if (b.email[k] === undefined) continue;
       const v = String(b.email[k]).replace(/\r\n?/g, '\n').slice(0, k.includes('Subject') ? 250 : 4000);
-      patch.email[k] = v.trim() ? v : DEFAULT_SETTINGS.email[k];
+      // emptied → back to the standard text of that language
+      patch.email[k] = v.trim() ? v : DEFAULT_SETTINGS.email[k] ?? '';
     }
   }
   if (b.invoice) {
@@ -538,8 +584,8 @@ router.put('/settings', wrap((req, res) => {
     if (i.logoSize !== undefined) patch.invoice.logoSize = Math.max(60, Math.min(240, Number(i.logoSize) || 150));
     for (const k of ['showQr', 'showBank']) if (i[k] !== undefined) patch.invoice[k] = !!i[k];
     for (const k of ['paymentDays', 'quoteValidDays']) if (i[k] !== undefined) patch.invoice[k] = Math.max(0, Math.min(365, parseInt(i[k], 10) || 0));
-    if (['de', 'en'].includes(i.defaultLanguage)) patch.invoice.defaultLanguage = i.defaultLanguage;
-    for (const k of ['introDe', 'outroDe', 'quoteIntroDe', 'quoteOutroDe', 'introEn', 'outroEn', 'quoteIntroEn', 'quoteOutroEn', 'footerNote']) {
+    if (isInvoiceLang(i.defaultLanguage)) patch.invoice.defaultLanguage = i.defaultLanguage;
+    for (const k of [...INVOICE_TEXT_KEYS, 'footerNote']) {
       if (i[k] !== undefined) patch.invoice[k] = str(i[k], 2000);
     }
   }
@@ -557,7 +603,7 @@ router.put('/settings', wrap((req, res) => {
   if (Array.isArray(b.units)) patch.units = b.units.map((u) => str(u, 20)).filter(Boolean).slice(0, 20);
   const saved = saveSettings(patch);
   audit(req, 'update', 'settings', null, Object.keys(patch).join(','));
-  res.json(saved);
+  res.json(settingsForApp(saved));
 }));
 
 router.put('/settings/counter', wrap((req, res) => {

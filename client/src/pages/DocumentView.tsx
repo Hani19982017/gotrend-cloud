@@ -10,7 +10,7 @@ import { Badge, Button, Card, ErrorBox, Field, Loading, PageHeader, Segmented, S
 import PdfPreview from '../components/PdfPreview';
 import { DOC_META, keyDate } from './Documents';
 import { ReminderSheet } from './Reminders';
-import { fmtDate, fmtEur, centsToInput } from '../lib/format';
+import { fmtDate, fmtEur, centsToInput, currencySymbol } from '../lib/format';
 import { tr, lang } from '../lib/i18n';
 import { syncNativeAlarms } from '../lib/native';
 
@@ -193,7 +193,7 @@ function EditSheet({ doc, open, onClose }: { doc: SmartDoc; open: boolean; onClo
         <Field label={tr('الجهة')}><input className="field" dir="auto" value={f.counterparty || ''} onChange={set('counterparty')} /></Field>
         <Field label={tr('رقم العقد أو الفاتورة')}><input className="field" dir="ltr" value={f.reference || ''} onChange={set('reference')} /></Field>
         <div className="grid grid-cols-2 gap-3">
-          <Field label={tr('المبلغ €')}><input className="field" inputMode="decimal" dir="ltr" value={f.amount || ''} onChange={set('amount')} /></Field>
+          <Field label={`${tr('المبلغ')} ${currencySymbol()}`}><input className="field" inputMode="decimal" dir="ltr" value={f.amount || ''} onChange={set('amount')} /></Field>
           <Field label={tr('كل قديش')}>
             <select className="field" value={f.billing_interval || ''} onChange={set('billing_interval')}>
               <option value="">—</option><option value="monthly">{tr('شهري')}</option><option value="quarterly">{tr('كل ٣ شهور')}</option><option value="yearly">{tr('سنوي')}</option><option value="once">{tr('مرة وحدة')}</option>

@@ -7,7 +7,7 @@ import {
 } from 'lucide-react';
 import { api, ApiError, downloadFrom } from '../lib/api';
 import type { MailFolder, MailList, MailMessage, MailAddress, Folder } from '../lib/types';
-import { FOLDERS, fileSize, todayIso, parseAmount } from '../lib/format';
+import { FOLDERS, fileSize, todayIso, parseAmount, currencySymbol } from '../lib/format';
 import { Button, Card, Empty, ErrorBox, Field, IconButton, Loading, PageHeader, Sheet, cx, useUi, Chips } from '../components/ui';
 import { lang, tr } from '../lib/i18n';
 
@@ -283,7 +283,7 @@ function SaveAsEntry({ folder, uid, msg, att, onClose }: { folder: string; uid: 
         </Field>
         <div className="grid grid-cols-2 gap-3">
           <Field label={tr('التاريخ')}><input type="date" className="field" value={f.date} onChange={(e) => setF({ ...f, date: e.target.value })} /></Field>
-          <Field label={tr('المبلغ €')}><input className="field num text-left" dir="ltr" inputMode="decimal" value={f.amount} onChange={(e) => setF({ ...f, amount: e.target.value })} placeholder="0,00" /></Field>
+          <Field label={`${tr('المبلغ')} ${currencySymbol()}`}><input className="field num text-left" dir="ltr" inputMode="decimal" value={f.amount} onChange={(e) => setF({ ...f, amount: e.target.value })} placeholder="0,00" /></Field>
         </div>
         <Field label={f.entryFolder === 'income' ? tr('العميل') : f.entryFolder === 'loan' ? tr('من مين القرض؟') : tr('من وين؟ (المتجر / الشركة)')}>
           <input className="field" dir="auto" value={f.vendor} onChange={(e) => setF({ ...f, vendor: e.target.value })} />

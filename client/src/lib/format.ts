@@ -4,8 +4,32 @@ import { lang, tr } from './i18n';
 /** Month names in the UI language (Levantine Arabic names or German). */
 export const MONTHS_AR = [tr('كانون الثاني'), tr('شباط'), tr('آذار'), tr('نيسان'), tr('أيار'), tr('حزيران'), tr('تموز'), tr('آب'), tr('أيلول'), tr('تشرين الأول'), tr('تشرين الثاني'), tr('كانون الأول')];
 
-const eur = new Intl.NumberFormat('de-DE', { style: 'currency', currency: 'EUR' });
+// Amounts are shown in the company's currency (EUR, CHF, DKK, …). The last one is remembered on the phone so the
+// first screen after opening the app does not flash euros for a Danish company.
+const CUR_KEY = 'gt-currency';
+let currency = (() => { try { return localStorage.getItem(CUR_KEY) || 'EUR'; } catch { return 'EUR'; } })();
+const makeFmt = (c: string) => {
+  try { return new Intl.NumberFormat('de-DE', { style: 'currency', currency: c, minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
+  catch { return new Intl.NumberFormat('de-DE', { style: 'currency', currency: 'EUR' }); }
+};
+let eur = makeFmt(currency);
+export function setCurrency(c: string | null | undefined) {
+  if (!c || c === currency) return;
+  currency = c;
+  eur = makeFmt(c);
+  try { localStorage.setItem(CUR_KEY, c); } catch { /* private mode */ }
+}
+export const currentCurrency = () => currency;
+/** "€", "CHF", "kr.", "zł" … for labels next to amount fields */
+export function currencySymbol(c = currency) {
+  try {
+    return new Intl.NumberFormat('de-DE', { style: 'currency', currency: c }).formatToParts(1).find((p) => p.type === 'currency')?.value || c;
+  } catch { return c; }
+}
 export const fmtEur = (cents: number | null | undefined) => eur.format((cents || 0) / 100);
+/** A VAT rate as people write it: "19 %", "8,1 %" */
+// wrapped in invisible left-to-right marks, so "21 %" does not turn into "% 21" inside Arabic text
+export const fmtRate = (r: number) => `\u2066${String(r).replace('.', ',')} %\u2069`;
 export const fmtDate = (iso?: string | null) => {
   if (!iso) return '';
   const [y, m, d] = iso.slice(0, 10).split('-');
@@ -45,7 +69,8 @@ export function defaultDateFor(ym?: string | null) {
 }
 
 export function parseAmount(v: string): number | null {
-  let s = (v || '').trim().replace(/\s|€/g, '');
+  // spaces and any currency sign or code (€, CHF, kr., zł, Kč, Ft …) are not part of the number
+  let s = (v || '').trim().replace(/[^\d٠-٩٫,.\-]/g, '');
   if (!s) return null;
   // Arabic-Indic digits → Latin
   s = s.replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d))).replace(/٫/g, ',');

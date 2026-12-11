@@ -3,8 +3,8 @@ import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Camera, Paperclip, Trash2, FileText, X, ExternalLink, Download, Save, CalendarDays, Check, Crop, HandCoins, StickyNote } from 'lucide-react';
 import { api, downloadFrom } from '../lib/api';
-import type { Entry, Folder, Loan, PaymentMethod, Subscription } from '../lib/types';
-import { FOLDERS, METHODS, centsToInput, parseAmount, todayIso, ymLabel, folderLabel, fileSize, fmtEur, fmtDate, vatPart } from '../lib/format';
+import type { Entry, Folder, Loan, PaymentMethod, Subscription, Settings } from '../lib/types';
+import { FOLDERS, METHODS, centsToInput, parseAmount, todayIso, ymLabel, folderLabel, fileSize, fmtEur, fmtDate, vatPart, fmtRate, currencySymbol } from '../lib/format';
 import { prepareUpload } from '../lib/image';
 import { captureStore } from '../lib/captureStore';
 import { Button, Card, Field, Loading, ErrorBox, PageHeader, Chips, useUi, IconButton, Segmented } from '../components/ui';
@@ -41,7 +41,7 @@ export default function EntryPage() {
   const subsQ = useQuery<Subscription[]>({ queryKey: ['subscriptions'], queryFn: () => api('/subscriptions') });
   const vendorsQ = useQuery<{ vendor: string; folder: Folder; payment_method: PaymentMethod }[]>({ queryKey: ['vendors'], queryFn: () => api('/vendors'), staleTime: 60_000 });
   const loansQ = useQuery<Loan[]>({ queryKey: ['loans'], queryFn: () => api('/loans') });
-  const settingsQ = useQuery<{ tax: { mode: string } }>({ queryKey: ['settings'], queryFn: () => api('/settings'), staleTime: 60_000 });
+  const settingsQ = useQuery<Pick<Settings, 'tax' | 'meta'>>({ queryKey: ['settings'], queryFn: () => api('/settings'), staleTime: 60_000 });
 
   const [d, setD] = useState<Draft>(() => ({
     folder: (FOLDERS.some((f) => f.key === sp.get('folder')) ? sp.get('folder') : 'purchase') as Folder,
@@ -75,10 +75,11 @@ export default function EntryPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // With normal VAT, receipts usually contain 19 % — preselect it for new expenses
+  // With normal VAT, receipts usually contain the country's standard rate (Germany 19 %) — preselect it for new expenses
+  const rates = settingsQ.data?.meta?.rates || [19, 7, 0];
   useEffect(() => {
     if (!isNew || vatTouched.current || !settingsQ.data) return;
-    if (settingsQ.data.tax.mode === 'standard' && ['purchase', 'subscription', 'other'].includes(d.folder) && d.vat_rate === '') setD((p) => ({ ...p, vat_rate: '19' }));
+    if (settingsQ.data.tax.mode === 'standard' && ['purchase', 'subscription', 'other'].includes(d.folder) && d.vat_rate === '') setD((p) => ({ ...p, vat_rate: String(rates[0]) }));
   }, [settingsQ.data, d.folder]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
@@ -364,7 +365,7 @@ export default function EntryPage() {
               <div className="relative">
                 <input ref={amountRef} className="field num !pr-10 text-left text-2xl font-bold" inputMode="decimal" placeholder="0,00" value={d.amount}
                   onChange={(e) => set('amount', e.target.value)} dir="ltr" />
-                <span className="pointer-events-none absolute inset-y-0 right-3.5 flex items-center text-lg font-bold text-gray-400">€</span>
+                <span className="pointer-events-none absolute inset-y-0 right-3.5 flex items-center text-lg font-bold text-gray-400">{currencySymbol()}</span>
               </div>
             </Field>
             <Field label={vendorLabel}>
@@ -402,9 +403,11 @@ export default function EntryPage() {
 
         {!isBank && !isLoan && (
           <Field label={tr('ضريبة القيمة المضافة ضمن المبلغ')} group
-            hint={d.vat_rate && vatCents ? tr('منها ضريبة: {0}', [fmtEur(vatCents)]) : tr('إذا الإيصال مكتوب عليه MwSt / USt')}>
+            hint={d.vat_rate && vatCents ? tr('منها ضريبة: {0}', [fmtEur(vatCents)]) : tr('إذا الإيصال مكتوب عليه ضريبة (MwSt, VAT, btw, TVA …)')}>
             <Chips value={d.vat_rate} onChange={(v) => { vatTouched.current = true; set('vat_rate', v); }}
-              options={[{ value: '', label: tr('ما في / ما بعرف') }, { value: '19', label: '19 %' }, { value: '7', label: '7 %' }, { value: '0', label: '0 %' }]} />
+              options={[{ value: '', label: tr('ما في / ما بعرف') },
+                // the rates of the company's country, plus the receipt's own rate if it came from another country's list
+                ...[...rates, ...(d.vat_rate !== '' && !rates.includes(Number(d.vat_rate)) ? [Number(d.vat_rate)] : [])].map((r) => ({ value: String(r), label: fmtRate(r) }))]} />
           </Field>
         )}
 

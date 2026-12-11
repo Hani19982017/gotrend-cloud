@@ -5,13 +5,14 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Upload, Trash2, Plus, DatabaseBackup, RotateCcw, Check, ShieldCheck, Pencil, UserPlus, Repeat, ImageIcon, Mail, Send, PlugZap, Unplug, AlertTriangle, FileArchive, Loader2, Undo2, ExternalLink, Info } from 'lucide-react';
 import { api, apiBlob, downloadFrom } from '../lib/api';
 import type { Entry, MailDetect, MailSettingsInfo, Settings, Subscription, User } from '../lib/types';
-import { METHODS, centsToInput, currentYm, fmtDate, folderLabel, methodLabel, parseAmount, todayIso, ymLabel } from '../lib/format';
+import { METHODS, centsToInput, currentYm, fmtDate, folderLabel, methodLabel, parseAmount, todayIso, ymLabel, fmtRate, currencySymbol } from '../lib/format';
 import { logoToPng } from '../lib/image';
 import { Button, Card, Field, Loading, ErrorBox, PageHeader, Segmented, Sheet, useUi, Money, Badge, Empty, Chips, cx, IconButton } from '../components/ui';
 import PdfPreview from '../components/PdfPreview';
 import EntryRow from '../components/EntryRow';
 import { SECTIONS } from './Settings';
 import { tr } from '../lib/i18n';
+import { countryName, langName, sortedCountries, sortedLangs } from '../lib/countries';
 
 export default function SettingsSection() {
   const { section = '' } = useParams();
@@ -89,6 +90,9 @@ function Company() {
 
 // ───────────── Invoice design ─────────────
 const COLORS = ['#4f46e5', '#0f766e', '#0369a1', '#7c3aed', '#be123c', '#c2410c', '#111827', '#15803d'];
+/** "nl" → "Nl" (settings keep each language's texts as introNl, invoiceBodyNl, …) */
+const cap = (l: string) => l.charAt(0).toUpperCase() + l.slice(1);
+
 const SAMPLE = {
   kind: 'invoice', language: 'de', title: 'Marketing-Leistungen Oktober',
   client: { company: 'Musterfirma GmbH', contact: 'Frau Anna Beispiel', street: 'Hauptstraße 1', zip: '45127', city: 'Essen', customer_no: 'K-0001' },
@@ -116,7 +120,8 @@ function Design() {
     if (!inv) return;
     setLoading(true);
     try {
-      setBlob(await apiBlob('/invoices/preview', { body: { ...SAMPLE, intro_text: inv.introDe, outro_text: inv.outroDe } }));
+      const L = cap(inv.defaultLanguage || 'de');
+      setBlob(await apiBlob('/invoices/preview', { body: { ...SAMPLE, language: inv.defaultLanguage || 'de', intro_text: inv[`intro${L}`], outro_text: inv[`outro${L}`] } }));
     } finally {
       setLoading(false);
     }
@@ -237,7 +242,9 @@ function Design() {
             <Field label={tr('صلاحية العرض (أيام)')}><input className="field num" inputMode="numeric" value={d.quoteValidDays} onChange={(e) => set('quoteValidDays', Number(e.target.value.replace(/\D/g, '')) || 0)} /></Field>
           </div>
           <Field label={tr('لغة الفاتورة الافتراضية')} group>
-            <Segmented size="sm" value={d.defaultLanguage} onChange={(v) => set('defaultLanguage', v)} options={[{ value: 'de', label: tr('ألماني') }, { value: 'en', label: tr('إنكليزي') }]} />
+            <select className="field" value={d.defaultLanguage} onChange={(e) => set('defaultLanguage', e.target.value)}>
+              {sortedLangs(q.data?.meta?.langs).map((l) => <option key={l} value={l}>{langName(l)}</option>)}
+            </select>
           </Field>
         </Card>
 
@@ -253,8 +260,8 @@ function Design() {
 }
 
 function TextsCard({ d, set }: { d: Settings['invoice']; set: <K extends keyof Settings['invoice']>(k: K, v: Settings['invoice'][K]) => void }) {
-  const [lang, setLang] = useState<'De' | 'En'>('De');
-  const k = (base: string) => `${base}${lang}` as keyof Settings['invoice'];
+  const [lang, setLang] = useState<string>(d.defaultLanguage || 'de');
+  const k = (base: string) => `${base}${cap(lang)}` as keyof Settings['invoice'];
   const T = ({ base, label }: { base: string; label: string }) => (
     <Field label={label}><textarea className="field" dir="ltr" rows={3} value={d[k(base)] as string} onChange={(e) => set(k(base), e.target.value as never)} /></Field>
   );
@@ -262,7 +269,9 @@ function TextsCard({ d, set }: { d: Settings['invoice']; set: <K extends keyof S
     <Card className="space-y-4 p-4">
       <div className="flex items-center justify-between">
         <div className="text-[15px] font-bold">{tr('النصوص الجاهزة')}</div>
-        <Segmented size="sm" value={lang} onChange={setLang} options={[{ value: 'De', label: 'DE' }, { value: 'En', label: 'EN' }]} />
+        <select className="field w-auto max-w-[55%]" aria-label={tr('اللغة')} value={lang} onChange={(e) => setLang(e.target.value)}>
+          {sortedLangs().map((l) => <option key={l} value={l}>{langName(l)}</option>)}
+        </select>
       </div>
       {T({ base: 'intro', label: tr('الفاتورة — قبل البنود') })}
       {T({ base: 'outro', label: tr('الفاتورة — بعد البنود') })}
@@ -307,6 +316,8 @@ function Tax() {
   const { toast } = useUi();
   const [mode, setMode] = useState<Settings['tax']['mode']>('kleinunternehmer');
   const [rate, setRate] = useState(19);
+  const [region, setRegion] = useState({ country: 'DE', currency: 'EUR' });
+  const [smallRef, setSmallRef] = useState('');
   const [since, setSince] = useState('');
   const [startYear, setStartYear] = useState('');
   const [ids, setIds] = useState({ vatId: '', taxNumber: '' });
@@ -317,6 +328,8 @@ function Tax() {
     if (q.data && !num) {
       setMode(q.data.tax.mode);
       setRate(q.data.tax.defaultRate);
+      setRegion({ country: q.data.meta.country, currency: q.data.meta.currency });
+      setSmallRef(q.data.tax.smallBusinessRef || '');
       setSince(q.data.tax.standardSince || '');
       setStartYear(q.data.tax.startYear ? String(q.data.tax.startYear) : '');
       setIds({ vatId: q.data.company.vatId || '', taxNumber: q.data.company.taxNumber || '' });
@@ -326,12 +339,21 @@ function Tax() {
   }, [q.data, num]);
   if (q.isLoading || !num || !q.data) return <Loading />;
   const year = q.data.counterYear;
+  // what the chosen country brings (before saving too): rates, examples, local names
+  const cm = q.data.meta.countries[region.country] || q.data.meta.countries.DE;
+  const isDE = region.country === 'DE';
+  const pickCountry = (code: string) => {
+    const c = q.data!.meta.countries[code];
+    if (!c) return;
+    setRegion({ country: code, currency: c.currency });
+    if (!c.rates.includes(rate)) setRate(c.rates[0]);
+  };
   const preview = (p: string, n: string) => `${p}-${year}-${String(Number(n) || 1).padStart(num.digits, '0')}`;
 
   const save = async () => {
     setBusy(true);
     try {
-      await api('/settings', { method: 'PUT', body: { tax: { mode, defaultRate: rate, startYear: startYear.trim(), ...(mode === 'standard' ? { standardSince: since } : {}) }, numbering: num, company: ids } });
+      await api('/settings', { method: 'PUT', body: { region, tax: { mode, defaultRate: rate, startYear: startYear.trim(), smallBusinessRef: smallRef.trim(), ...(mode === 'standard' ? { standardSince: since } : {}) }, numbering: num, company: ids } });
       for (const kind of ['invoice', 'quote', 'storno'] as const) {
         if (String(q.data!.counters[kind]) !== next[kind]) await api('/settings/counter', { method: 'PUT', body: { kind, year, next: Number(next[kind]) } });
       }
@@ -348,21 +370,40 @@ function Tax() {
     <div className="space-y-4">
       <Card className="grid grid-cols-1 gap-3.5 p-4 sm:grid-cols-2">
         <div className="sm:col-span-2">
+          <div className="text-[15px] font-bold">{tr('الدولة والعملة')}</div>
+          <p className="mt-0.5 text-xs text-gray-500">{tr('منها بتطلع نسب الضريبة بالفواتير والإيصالات، والعملة، والملاحظات القانونية على الفاتورة')}</p>
+        </div>
+        <Field label={tr('الدولة اللي الشركة مسجّلة فيها')}>
+          <select className="field" value={region.country} onChange={(e) => pickCountry(e.target.value)}>
+            {sortedCountries().map((c) => <option key={c} value={c}>{countryName(c)}</option>)}
+          </select>
+        </Field>
+        <Field label={tr('العملة')} hint={region.currency !== q.data.meta.currency ? tr('المبالغ اللي مسجّلة من قبل ما بتتحوّل، بس بتنعرض بالعملة الجديدة') : undefined}>
+          <select className="field" dir="ltr" value={region.currency} onChange={(e) => setRegion({ ...region, currency: e.target.value })}>
+            {q.data.meta.currencies.map((c) => <option key={c} value={c}>{c} · {currencySymbol(c)}</option>)}
+          </select>
+        </Field>
+        <p className="text-xs text-gray-500 sm:col-span-2">{tr('نسب الضريبة بهالدولة: {0}', [cm.rates.map(fmtRate).join(' · ')])}</p>
+      </Card>
+      <Card className="grid grid-cols-1 gap-3.5 p-4 sm:grid-cols-2">
+        <div className="sm:col-span-2">
           <div className="text-[15px] font-bold">{tr('الأرقام الضريبية للشركة')}</div>
           <p className="mt-0.5 text-xs text-gray-500">{tr('بتطلع تحت كل فاتورة وبملف المحاسب')}</p>
         </div>
-        <Field label={tr('رقم ضريبة القيمة المضافة')} hint="USt-IdNr. — z. B. DE123456789">
-          <input className="field num uppercase" dir="ltr" value={ids.vatId} onChange={(e) => setIds({ ...ids, vatId: e.target.value })} placeholder="DE…" />
+        <Field label={tr('رقم ضريبة القيمة المضافة')} hint={`${isDE ? 'USt-IdNr. — z. B.' : tr('مثلاً')} ${cm.vatExample}`}>
+          <input className="field num uppercase" dir="ltr" value={ids.vatId} onChange={(e) => setIds({ ...ids, vatId: e.target.value })} placeholder={cm.vatExample.slice(0, 3) + '…'} />
         </Field>
-        <Field label={tr('الرقم الضريبي من مكتب الضرائب')} hint="Steuernummer — z. B. 319/5123/4567">
+        <Field label={isDE || region.country === 'AT' ? tr('الرقم الضريبي من مكتب الضرائب') : tr('رقم الشركة بالسجل')} hint={isDE ? 'Steuernummer — z. B. 319/5123/4567' : cm.idLabel ? tr('على الفاتورة بينكتب: {0}', [cm.idLabel]) : undefined}>
           <input className="field num" dir="ltr" value={ids.taxNumber} onChange={(e) => setIds({ ...ids, taxNumber: e.target.value })} />
         </Field>
       </Card>
       <Card className="space-y-3 p-4">
         <div className="text-[15px] font-bold">{tr('ضريبة المبيعات')}</div>
         {([
-          ['kleinunternehmer', tr('مشروع صغير — بدون ضريبة'), tr('المادة ١٩ من قانون الضريبة: الفواتير بدون ضريبة وبينكتب عليها الملاحظة القانونية تلقائياً. بس إذا مبيعات السنة الماضية تحت ٢٥ ألف يورو.')],
-          ['standard', tr('ضريبة عادية'), tr('كل بند إلو نسبة ضريبة (١٩٪ أو ٧٪)، مع خيارات للعملاء الأوروبيين وبرا أوروبا.')],
+          ['kleinunternehmer', tr('مشروع صغير — بدون ضريبة'), isDE
+            ? tr('المادة ١٩ من قانون الضريبة: الفواتير بدون ضريبة وبينكتب عليها الملاحظة القانونية تلقائياً. بس إذا مبيعات السنة الماضية تحت ٢٥ ألف يورو.')
+            : tr('الفواتير بدون ضريبة وبتنكتب عليها ملاحظة الإعفاء تلقائياً بلغة الفاتورة. اتأكد مع المستشار الضريبي إنك بتحقق شروط الإعفاء ببلدك.')],
+          ['standard', tr('ضريبة عادية'), tr('كل بند إلو نسبة ضريبة ({0})، مع خيارات للعملاء الأوروبيين وبرا أوروبا.', [cm.rates.filter(Boolean).map(fmtRate).join('، ')])],
         ] as const).map(([v, t, s]) => (
           <button key={v} type="button" onClick={() => { setMode(v); if (v === 'standard' && !since) setSince(todayIso().slice(0, 8) + '01'); }} className={cx('flex w-full items-start gap-3 rounded-2xl border-2 p-4 text-start transition', mode === v ? 'border-brand-600 bg-brand-50/60' : 'border-gray-200 hover:border-gray-300')}>
             <span className={cx('mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-full border-2', mode === v ? 'border-brand-600 bg-brand-600' : 'border-gray-300')}>{mode === v && <span className="size-2 rounded-full bg-white" />}</span>
@@ -372,14 +413,25 @@ function Tax() {
         {mode === 'standard' && (
           <>
             <Field label={tr('النسبة الافتراضية للبنود')} group>
-              <Segmented size="sm" value={String(rate)} onChange={(v) => setRate(Number(v))} options={[{ value: '19', label: '19%' }, { value: '7', label: '7%' }, { value: '0', label: '0%' }]} />
+              {cm.rates.length <= 4
+                ? <Segmented size="sm" value={String(rate)} onChange={(v) => setRate(Number(v))} options={cm.rates.map((r) => ({ value: String(r), label: fmtRate(r) }))} />
+                : (
+                  <select className="field" value={String(rate)} onChange={(e) => setRate(Number(e.target.value))}>
+                    {cm.rates.map((r) => <option key={r} value={String(r)}>{fmtRate(r)}</option>)}
+                  </select>
+                )}
             </Field>
             <Field label={tr('من أي تاريخ بلّشت بالضريبة؟')} hint={tr('من هالتاريخ ضريبة الإيصالات بتنخصم، والتقارير بتحسب الضريبة اللي لازم تدفعها')}>
               <input type="date" className="field" value={since} onChange={(e) => setSince(e.target.value)} />
             </Field>
           </>
         )}
-        {mode !== 'standard' && (
+        {mode !== 'standard' && !cm.notRegistered && (
+          <Field label={tr('المادة القانونية على الفاتورة')} hint={cm.smallRef ? tr('فاضي = {0}', [cm.smallRef]) : tr('اختياري — مثلاً رقم المادة اللي بتعفيك من الضريبة ببلدك')}>
+            <input className="field" dir="ltr" value={smallRef} placeholder={cm.smallRef} onChange={(e) => setSmallRef(e.target.value)} />
+          </Field>
+        )}
+        {mode !== 'standard' && isDE && (
           <Field label={tr('سنة بداية الشغل')} hint={tr('بأول سنة الحد ٢٥٬٠٠٠ € مبيعات. فاضي = من أول فاتورة أو إيصال بالبرنامج')}>
             <input className="field num w-32" dir="ltr" inputMode="numeric" maxLength={4} placeholder={String(new Date().getFullYear())} value={startYear} onChange={(e) => setStartYear(e.target.value.replace(/\D/g, ''))} />
           </Field>
@@ -600,12 +652,12 @@ function EmailSettings() {
 function EmailTemplates({ s }: { s: Settings }) {
   const qc = useQueryClient();
   const { toast } = useUi();
-  const [langT, setLangT] = useState<'De' | 'En'>('De');
+  const [langT, setLangT] = useState<string>(s.invoice.defaultLanguage || 'de');
   const [kind, setKind] = useState<(typeof TEMPLATE_KINDS)[number]['key']>('invoice');
   const [vals, setVals] = useState<Record<string, string>>(s.email);
   const [busy, setBusy] = useState(false);
-  const sk = `${kind}Subject${langT}`;
-  const bk = `${kind}Body${langT}`;
+  const sk = `${kind}Subject${cap(langT)}`;
+  const bk = `${kind}Body${cap(langT)}`;
   const save = async () => {
     setBusy(true);
     try {
@@ -628,7 +680,9 @@ function EmailTemplates({ s }: { s: Settings }) {
           <div className="text-[15px] font-bold">{tr('نص الإيميل اللي بينبعت مع الفاتورة')}</div>
           <p className="text-xs text-gray-500">{tr('بيطلع جاهز وقت الإرسال، وفيك تعدّلو كمان قبل ما تبعت')}</p>
         </div>
-        <Segmented size="sm" value={langT} onChange={setLangT} options={[{ value: 'De', label: 'DE' }, { value: 'En', label: 'EN' }]} />
+        <select className="field w-auto max-w-full" aria-label={tr('اللغة')} value={langT} onChange={(e) => setLangT(e.target.value)}>
+          {sortedLangs().map((l) => <option key={l} value={l}>{langName(l)}</option>)}
+        </select>
       </div>
       <Segmented size="sm" value={kind} onChange={setKind} options={TEMPLATE_KINDS.map((k) => ({ value: k.key, label: k.label }))} />
       <Field label={tr('الموضوع')}><input className="field" dir="ltr" value={vals[sk] ?? ''} onChange={(e) => setVals({ ...vals, [sk]: e.target.value })} /></Field>
@@ -723,7 +777,7 @@ function SubForm({ open, sub, onClose }: { open: boolean; sub: Subscription | nu
         <Field label={tr('الاسم')}><input className="field" dir="auto" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} placeholder={tr('مثلاً: Google Cloud')} /></Field>
         <div className="grid grid-cols-2 gap-3">
           <Field label={tr('الشركة')}><input className="field" dir="auto" value={f.vendor} onChange={(e) => setF({ ...f, vendor: e.target.value })} placeholder="Google" /></Field>
-          <Field label={tr('المبلغ التقريبي €')}><input className="field num text-left" dir="ltr" inputMode="decimal" value={f.amount} onChange={(e) => setF({ ...f, amount: e.target.value })} placeholder="30,00" /></Field>
+          <Field label={`${tr('المبلغ التقريبي')} ${currencySymbol()}`}><input className="field num text-left" dir="ltr" inputMode="decimal" value={f.amount} onChange={(e) => setF({ ...f, amount: e.target.value })} placeholder="30,00" /></Field>
         </div>
         <Field label={tr('كل قديش؟')} group>
           <Segmented size="sm" value={f.interval} onChange={(v) => setF({ ...f, interval: v })} options={[{ value: 'monthly', label: tr('شهري') }, { value: 'quarterly', label: tr('٣ شهور') }, { value: 'yearly', label: tr('سنوي') }]} />

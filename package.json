@@ -10,7 +10,7 @@
     "dev": "concurrently -k \"node --watch server/index.js\" \"vite --config client/vite.config.ts\"",
     "build": "vite build --config client/vite.config.ts",
     "start": "node server/index.js",
-    "test": "node --test --test-concurrency=1 test/api.test.js test/features.test.js test/saas.test.js test/docscan.test.js"
+    "test": "node --test --test-concurrency=1 test/api.test.js test/features.test.js test/saas.test.js test/docscan.test.js test/countries.test.js"
   },
   "dependencies": {
     "archiver": "^8.0.0",

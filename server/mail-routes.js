@@ -11,6 +11,8 @@ import {
   parseAddressList, replySubject, forwardSubject, quoteText, forwardText, safeFilename, inlineSafe, fillTemplate, greeting,
   providerFor, knownMailDomain, validEmail,
 } from './mail-rules.js';
+import { isInvoiceLang } from './countries.js';
+import { textFor } from './pdf/invoice-i18n.js';
 import { getInvoicePdf, invoicePdfName, parseInvoice } from './invoices.js';
 import { storeBufferFile, getEntry } from './routes.js';
 import { ENTRY_FOLDERS } from './db.js';
@@ -218,12 +220,11 @@ mailRouter.post('/mail/attachment-to-entry', mw(async (req, res) => {
 // ───────────── Invoices by e-mail ─────────────
 function invoiceMailDefaults(inv) {
   const settings = getSettings();
-  const lang = inv.language === 'en' ? 'En' : 'De';
   const kind = inv.kind === 'quote' ? 'quote' : inv.kind === 'storno' ? 'storno' : 'invoice';
   const tpl = settings.email || {};
   let related = '';
   if (inv.related_id) related = db.prepare('SELECT number FROM invoices WHERE id = ?').get(inv.related_id)?.number || '';
-  const l = inv.language === 'en' ? 'en' : 'de';
+  const l = isInvoiceLang(inv.language) ? inv.language : 'de';
   const vars = {
     greeting: greeting(l, inv.client?.contact),
     number: inv.number || '',
@@ -238,8 +239,8 @@ function invoiceMailDefaults(inv) {
   };
   return {
     to: inv.client?.email || '',
-    subject: fillTemplate(tpl[`${kind}Subject${lang}`], vars),
-    text: fillTemplate(tpl[`${kind}Body${lang}`], vars),
+    subject: fillTemplate(textFor(tpl, `${kind}Subject`, l), vars),
+    text: fillTemplate(textFor(tpl, `${kind}Body`, l), vars),
     attachment: invoicePdfName(inv),
     configured: mailConfigured(),
   };

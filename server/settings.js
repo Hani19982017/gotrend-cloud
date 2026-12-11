@@ -1,4 +1,6 @@
-import { db } from './db.js';
+import { db, currentContext } from './db.js';
+import { COUNTRIES, INVOICE_LANGS, countryInfo, countryName, mainLangOf } from './countries.js';
+import { MAIL_KEYS, TEXT_KEYS, suffix } from './pdf/invoice-i18n.js';
 
 export const DEFAULT_SETTINGS = {
   // Every company fills these in itself (sign-up pre-fills the name, owner and e-mail).
@@ -19,14 +21,21 @@ export const DEFAULT_SETTINGS = {
     iban: '',
     bic: '',
   },
+  // Country the company works in (VAT rates, money, invoice wording) and the currency its books are kept in.
+  region: {
+    country: 'DE',
+    currency: 'EUR',
+  },
   tax: {
-    // 'kleinunternehmer' = § 19 UStG (no VAT), 'standard' = normal VAT. Chosen by each company at sign-up.
+    // 'kleinunternehmer' = small business without VAT (Germany: § 19 UStG), 'standard' = normal VAT. Chosen at sign-up.
     mode: 'standard',
     defaultRate: 19,
     // First day with normal VAT (from then on receipts' VAT is deductible). '' = not switched yet.
     standardSince: '',
     // Year the business started (founding year: § 19 UStG limit 25.000 € in that year). '' = first year with data.
     startYear: '',
+    // Legal basis printed on invoices without VAT; '' = the country's usual one (Germany: § 19 UStG).
+    smallBusinessRef: '',
   },
   invoice: {
     template: 'modern', // modern | classic | minimal
@@ -75,7 +84,9 @@ export const DEFAULT_SETTINGS = {
   },
 };
 
-export const EMAIL_TEMPLATE_KEYS = Object.keys(DEFAULT_SETTINGS.email);
+// Texts every company can change, per invoice language (introDe, introNl, invoiceBodyFr, …).
+export const EMAIL_TEMPLATE_KEYS = INVOICE_LANGS.flatMap((l) => MAIL_KEYS.map((k) => `${k}${suffix(l)}`));
+export const INVOICE_TEXT_KEYS = INVOICE_LANGS.flatMap((l) => TEXT_KEYS.map((k) => `${k}${suffix(l)}`));
 
 function deepMerge(base, over) {
   if (Array.isArray(base)) return Array.isArray(over) ? over : base;
@@ -94,6 +105,8 @@ export function getSettings() {
 }
 
 export function saveSettings(partial) {
+  const ctx = currentContext();
+  if (ctx) delete ctx.money; // currency/country may change: read again on the next amount
   const merged = deepMerge(getSettings(), partial);
   db.prepare("INSERT INTO settings (key, value) VALUES ('app', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value")
     .run(JSON.stringify(merged));
@@ -101,10 +114,18 @@ export function saveSettings(partial) {
 }
 
 /** First settings of a new company (from the sign-up form). */
-export function seedSettings({ company, owner, email, taxMode }) {
+export function seedSettings({ company, owner, email, taxMode, country }) {
+  const code = COUNTRIES[country] ? country : 'DE';
+  const info = countryInfo(code);
+  const lang = mainLangOf(code);
   return saveSettings({
-    company: { name: company || '', owner: owner || '', email: email || '', accountHolder: company || '' },
-    tax: { mode: taxMode === 'kleinunternehmer' ? 'kleinunternehmer' : 'standard' },
+    company: {
+      name: company || '', owner: owner || '', email: email || '', accountHolder: company || '',
+      country: countryName(code, info.langs[0] || 'de'),
+    },
+    region: { country: code, currency: info.currency },
+    tax: { mode: taxMode === 'kleinunternehmer' ? 'kleinunternehmer' : 'standard', defaultRate: info.rates[0] },
+    invoice: { defaultLanguage: lang },
   });
 }
 

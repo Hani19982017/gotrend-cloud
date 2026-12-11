@@ -9,6 +9,7 @@ import { Button, Card, Loading, ErrorBox, PageHeader, Money, Section, Empty, use
 import ClientForm from '../components/ClientForm';
 import { InvoiceRow } from './Invoices';
 import { tr } from '../lib/i18n';
+import { langName } from '../lib/countries';
 
 export default function ClientDetail() {
   const { id } = useParams();
@@ -79,7 +80,7 @@ export default function ClientDetail() {
               <span>{tr('رقم العميل:')} <b className="num text-gray-700">K-{String(c.id).padStart(4, '0')}</b></span>
               {c.vat_id && <span>{tr('الرقم الضريبي:')} <b className="num text-gray-700">{c.vat_id}</b></span>}
               <span>{tr('مهلة الدفع:')} <b className="text-gray-700">{c.payment_days ?? tr('افتراضي')}</b>{c.payment_days != null && tr(' يوم')}</span>
-              <span>{tr('لغة الفواتير:')} <b className="text-gray-700">{c.language === 'en' ? tr('إنكليزي') : tr('ألماني')}</b></span>
+              <span>{tr('لغة الفواتير:')} <b className="text-gray-700">{langName(c.language)}</b></span>
             </div>
             {c.notes && <p className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900">{c.notes}</p>}
           </div>

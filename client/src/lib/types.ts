@@ -78,7 +78,7 @@ export interface Client {
   phone: string;
   vat_id: string;
   payment_days: number | null;
-  language: 'de' | 'en';
+  language: InvoiceLang;
   notes: string;
   archived: number;
   invoice_count?: number;
@@ -132,7 +132,7 @@ export interface InvoiceListItem {
 export interface Invoice extends InvoiceListItem {
   service_from: string | null;
   service_to: string | null;
-  language: 'de' | 'en';
+  language: InvoiceLang;
   tax_treatment: 'auto' | 'reverse_charge' | 'export';
   tax_mode: 'kleinunternehmer' | 'standard';
   items: InvoiceItem[];
@@ -198,11 +198,12 @@ export interface Report {
   vendors: { name: string; cents: number; count: number }[];
   categories: { folder: 'purchase' | 'subscription' | 'other'; cents: number; count: number }[];
   receivables: { count: number; cents: number; overdue: number; overdue_cents: number };
+  /** Germany's § 19 UStG check; null for companies in other countries */
   kleinunternehmer: {
     mode: string; year: number; next_year: number; current_cents: number; previous_year: number; previous_cents: number;
     limit_25k_cents: number; limit_100k_cents: number; start_year: number | null; start_year_auto: boolean;
     founding: boolean; beforeStart: boolean; status: 'ok' | 'warn' | 'next' | 'over'; reason: 'founding' | 'previous' | 'current' | 'next' | null;
-  };
+  } | null;
   loans: { list: Loan[]; open_cents: number };
   counts: { invoices: number; stornos: number; entries: number };
 }
@@ -227,13 +228,24 @@ export interface MailMessage {
   seen: boolean; flagged: boolean; answered: boolean;
 }
 
+/** One of the 24 official EU languages (invoice language). */
+export type InvoiceLang = string;
+
 export interface Settings {
   company: {
     name: string; owner: string; street: string; zip: string; city: string; country: string; phone: string; email: string;
     website: string; vatId: string; taxNumber: string; bankName: string; accountHolder: string; iban: string; bic: string;
   };
-  tax: { mode: 'kleinunternehmer' | 'standard'; defaultRate: number; standardSince: string; startYear: number | '' };
+  region: { country: string; currency: string };
+  tax: { mode: 'kleinunternehmer' | 'standard'; defaultRate: number; standardSince: string; startYear: number | ''; smallBusinessRef: string };
   email: Record<string, string>;
+  /** What the app needs to know about the company's country (from the server). */
+  meta: {
+    country: string; currency: string; rates: number[]; langs: InvoiceLang[]; countryLangs: string[];
+    vatExample: string; idLabel: string; smallRef: string; notRegistered: boolean;
+    countries: Record<string, { currency: string; rates: number[]; lang: InvoiceLang; vatExample: string; idLabel: string; smallRef: string; notRegistered: boolean }>;
+    currencies: string[];
+  };
   invoice: {
     template: 'modern' | 'classic' | 'minimal';
     accentColor: string;
@@ -245,10 +257,10 @@ export interface Settings {
     showBank: boolean;
     paymentDays: number;
     quoteValidDays: number;
-    defaultLanguage: 'de' | 'en';
-    introDe: string; outroDe: string; quoteIntroDe: string; quoteOutroDe: string;
-    introEn: string; outroEn: string; quoteIntroEn: string; quoteOutroEn: string;
+    defaultLanguage: InvoiceLang;
     footerNote: string;
+    /** intro/outro/quoteIntro/quoteOutro + language: introDe, introNl, … (all 24 languages, filled by the server) */
+    [text: string]: string | number | boolean;
   };
   numbering: { invoicePrefix: string; quotePrefix: string; stornoPrefix: string; digits: number };
   units: string[];
