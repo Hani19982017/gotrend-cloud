@@ -1,12 +1,16 @@
-# Render Blueprint — the cloud version for many companies. One web service with a persistent disk:
-# every company has its own database and folder under /var/data/tenants (archived ones under /var/data/archive).
+# Render Blueprint — the cloud version for many companies.
+# NOW: free plan, for trying the web version. The free plan has no disk: all accounts and files are DELETED when the
+# service sleeps (after 15 minutes without visitors) or is deployed again, and the first visit after sleeping takes
+# about a minute.
+# FOR REAL CUSTOMERS: plan starter or standard, DATA_DIR=/var/data and the disk block at the end (remove the #).
+# Then every company has its own database and folder under /var/data/tenants (archived ones under /var/data/archive).
 # Secrets marked sync: false are typed in once in the Render dashboard (Environment).
 services:
   - type: web
     name: gotrend-cloud
     runtime: node
     region: frankfurt
-    plan: starter # 0.5 CPU / 512 MB for testing. Before real customers: standard (1 CPU / 2 GB, enough for ~1,000 companies)
+    plan: free # real customers: standard (1 CPU / 2 GB, enough for ~1,000 companies) + the disk below
     buildCommand: npm ci --include=dev && npm run build
     startCommand: npm start
     healthCheckPath: /api/health
@@ -15,8 +19,8 @@ services:
         value: "22"
       - key: NODE_ENV
         value: production
-      - key: DATA_DIR
-        value: /var/data
+      # - key: DATA_DIR          # with the disk (paid plans only)
+      #   value: /var/data
       - key: APP_URL
         sync: false # e.g. https://app.go-trend-marketing.de (no slash at the end)
       - key: APP_NAME
@@ -71,7 +75,7 @@ services:
         sync: false
       - key: LEGAL_VAT_ID
         sync: false
-    disk:
-      name: gotrend-cloud-data
-      mountPath: /var/data
-      sizeGB: 5 # can be made bigger later (never smaller); 20 GB for production
+    # disk:                     # paid plans only; can be made bigger later, never smaller
+    #   name: gotrend-cloud-data
+    #   mountPath: /var/data
+    #   sizeGB: 20
