@@ -101,12 +101,13 @@ export default function DocumentsPage() {
       <PageHeader title={tr('المستندات الذكية')} subtitle={tr('عقود، فواتير لازم تندفع، رسائل. الذكاء الاصطناعي بيقراها وبيذكرك بالمواعيد.')} />
       <input ref={camRef} type="file" accept="image/*" capture="environment" className="hidden" onChange={(e) => { up.pick(e.target.files, true); e.target.value = ''; }} />
       <input ref={fileRef} type="file" accept="image/*,application/pdf" className="hidden" onChange={(e) => { up.pick(e.target.files, false); e.target.value = ''; }} />
+      {/* very small phones (under 360 px): icon above the words, so long German words still fit */}
       <div className="mb-4 grid grid-cols-2 gap-3">
-        <button type="button" onClick={() => up.shoot(() => camRef.current?.click())} className="group flex items-center gap-3 rounded-2xl bg-brand-600 p-4 text-start text-white shadow-[0_8px_20px_-8px_rgb(0_99_241/0.7)] transition active:scale-[0.98]">
+        <button type="button" onClick={() => up.shoot(() => camRef.current?.click())} className="group flex flex-col items-start gap-1.5 rounded-2xl bg-brand-600 p-4 text-start text-white shadow-[0_8px_20px_-8px_rgb(0_99_241/0.7)] transition active:scale-[0.98] min-[360px]:flex-row min-[360px]:items-center min-[360px]:gap-3">
           <Camera className="icon-pop size-6 shrink-0" />
           <span><span className="block font-bold">{tr('صوّر')}</span><span className="block text-xs text-white/80">{tr('عقد أو رسالة')}</span></span>
         </button>
-        <button type="button" onClick={() => fileRef.current?.click()} className="group flex items-center gap-3 rounded-2xl bg-white p-4 text-start ring-1 ring-gray-200 transition hover:bg-gray-50 active:scale-[0.98]">
+        <button type="button" onClick={() => fileRef.current?.click()} className="group flex flex-col items-start gap-1.5 rounded-2xl bg-white p-4 text-start ring-1 ring-gray-200 transition hover:bg-gray-50 active:scale-[0.98] min-[360px]:flex-row min-[360px]:items-center min-[360px]:gap-3">
           <Paperclip className="icon-pop size-6 shrink-0 text-sky-600" />
           <span><span className="block font-bold text-gray-900">{tr('ارفع ملف')}</span><span className="block text-xs text-gray-500">{tr('PDF أو صورة')}</span></span>
         </button>

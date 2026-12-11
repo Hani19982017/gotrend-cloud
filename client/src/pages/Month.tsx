@@ -145,10 +145,11 @@ export default function MonthPage() {
             </li>
           ))}
         </ul>
-        <div className="mt-4 flex gap-2">
-          <Button block icon={<PackageCheck className="size-5" />} onClick={() => setExportOpen(true)}>{tr('تصدير للمحاسب')}</Button>
-          <Button variant="secondary" loading={docsBusy} onClick={downloadDocs} icon={<Images className="size-5" />} className="shrink-0" title={tr('كل صور وملفات الشهر بملف واحد')}>{tr('المستندات')}</Button>
-          <Button variant={data.done_at ? 'secondary' : 'soft'} loading={busy} onClick={toggleDone} icon={<CalendarCheck2 className="size-5" />} className="shrink-0">
+        {/* phone: export on its own line, the other two side by side under it; wider screens: one line */}
+        <div className="mt-4 grid grid-cols-2 gap-2 sm:flex">
+          <Button block icon={<PackageCheck className="size-5" />} onClick={() => setExportOpen(true)} className="col-span-2 sm:flex-1">{tr('تصدير للمحاسب')}</Button>
+          <Button variant="secondary" loading={docsBusy} onClick={downloadDocs} icon={<Images className="size-5" />} className="min-w-0 sm:shrink-0" title={tr('كل صور وملفات الشهر بملف واحد')}>{tr('المستندات')}</Button>
+          <Button variant={data.done_at ? 'secondary' : 'soft'} loading={busy} onClick={toggleDone} icon={<CalendarCheck2 className="size-5" />} className="min-w-0 sm:shrink-0">
             {data.done_at ? tr('افتح') : tr('مكتمل')}
           </Button>
         </div>
