@@ -4,10 +4,13 @@
 import type { CapacitorConfig } from '@capacitor/cli';
 
 const url = process.env.APP_URL || 'https://app.go-trend-marketing.de';
+// The product's name; an APP_NAME still set to the old name (Go.Trend, before NIVO SMART) does not count.
+const envName = (process.env.APP_NAME || '').trim();
+const appName = envName && !/go\W?trend/i.test(envName) ? envName : 'NIVO SMART';
 
 const config: CapacitorConfig = {
   appId: process.env.APP_ID || 'de.gotrend.buchhaltung',
-  appName: process.env.APP_NAME || 'Go.Trend Buchhaltung',
+  appName,
   webDir: 'www',
   server: {
     url,
@@ -18,21 +21,24 @@ const config: CapacitorConfig = {
   },
   ios: {
     contentInset: 'never',
-    backgroundColor: '#f6f7fb',
+    backgroundColor: '#ffffff',
   },
   android: {
-    backgroundColor: '#f6f7fb',
+    backgroundColor: '#ffffff',
   },
   plugins: {
+    // The logo on white stays until the web app's own start screen (index.html) begins to move and hides it;
+    // 20 s at most (the server may be waking up).
     SplashScreen: {
-      launchShowDuration: 600,
+      launchShowDuration: 20000,
       launchAutoHide: true,
-      backgroundColor: '#4f46e5',
+      launchFadeOutDuration: 250,
+      backgroundColor: '#ffffff',
       showSpinner: false,
     },
     LocalNotifications: {
       smallIcon: 'ic_stat_notify',
-      iconColor: '#4f46e5',
+      iconColor: '#0063f1',
     },
   },
 };

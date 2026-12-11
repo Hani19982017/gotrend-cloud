@@ -3,24 +3,28 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>Go.Trend</title>
+<title>NIVO SMART</title>
 <style>
-  html,body{height:100%;margin:0;background:#f6f7fb;font-family:-apple-system,system-ui,"Segoe UI",Roboto,sans-serif;color:#111827}
+  html,body{height:100%;margin:0;background:#fff;font-family:-apple-system,system-ui,"Segoe UI",Roboto,sans-serif;color:#02112d}
   .wrap{min-height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:32px;text-align:center;box-sizing:border-box}
-  .logo{width:64px;height:64px;border-radius:18px;background:#4f46e5;color:#fff;font:700 32px system-ui;display:flex;align-items:center;justify-content:center;margin-bottom:20px}
+  .logo{width:min(64vw,240px);height:auto;margin-bottom:28px}
   h1{font-size:20px;margin:0 0 8px}
-  p{color:#6b7280;margin:0 0 4px;font-size:15px;line-height:1.5}
-  button{margin-top:22px;height:48px;padding:0 28px;border:0;border-radius:16px;background:#4f46e5;color:#fff;font-size:16px;font-weight:600}
+  p{color:#5b6477;margin:0 0 4px;font-size:15px;line-height:1.5}
+  button{margin-top:22px;height:48px;padding:0 28px;border:0;border-radius:16px;background:#0063f1;color:#fff;font-size:16px;font-weight:600}
 </style>
 </head>
 <body>
 <div class="wrap">
-  <div class="logo">G</div>
+  <img class="logo" src="nivo-logo.png" alt="NIVO SMART">
   <h1>ما في اتصال بالإنترنت</h1>
   <p>شيك على الواي فاي أو بيانات الموبايل وجرّب مرة تانية.</p>
   <p dir="ltr">Keine Internetverbindung. Bitte prüfen Sie WLAN oder mobile Daten.</p>
   <button onclick="location.reload()">جرّب مرة تانية · Erneut versuchen</button>
   <p style="margin-top:18px;font-size:13px">التنبيهات المحفوظة على التلفون بتضل شغالة.</p>
 </div>
+<script>
+  // the phone's start screen waits for the app; without internet this page is the app
+  try { var C = window.Capacitor; if (C && C.Plugins && C.Plugins.SplashScreen) C.Plugins.SplashScreen.hide(); } catch (e) {}
+</script>
 </body>
 </html>

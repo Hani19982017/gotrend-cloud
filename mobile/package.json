@@ -2,10 +2,10 @@
   "name": "gotrend-mobile",
   "version": "1.0.0",
   "private": true,
-  "description": "iOS and Android app (Capacitor) around the Go.Trend Buchhaltung web app",
+  "description": "iOS and Android app (Capacitor) around the NIVO SMART web app",
   "scripts": {
     "sync": "cap sync",
-    "assets": "capacitor-assets generate --iconBackgroundColor '#4f46e5' --splashBackgroundColor '#4f46e5' --splashBackgroundColorDark '#312e81'",
+    "assets": "capacitor-assets generate --iconBackgroundColor '#ffffff' --splashBackgroundColor '#ffffff' --splashBackgroundColorDark '#ffffff'",
     "open:android": "cap open android",
     "open:ios": "cap open ios"
   },
