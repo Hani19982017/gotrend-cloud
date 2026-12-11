@@ -9,11 +9,13 @@ import { Button, Card, Loading, ErrorBox, PageHeader, Empty, Money, Badge, Secti
 import EntryRow from '../components/EntryRow';
 import { useCapture } from '../components/Layout';
 import { tr } from '../lib/i18n';
+import { useCamera } from '../lib/camera';
 
 export default function FolderPage() {
   const { ym = '', folder = 'purchase' } = useParams();
   const nav = useNavigate();
   const capture = useCapture();
+  const camera = useCamera();
   const { data, isLoading, error } = useQuery<MonthData>({ queryKey: ['month', ym], queryFn: () => api(`/months/${ym}`) });
 
   const isInvoices = folder === 'invoices';
@@ -84,7 +86,10 @@ export default function FolderPage() {
     <div className="animate-fade-up">
       {header}
       <div className="mb-4 flex flex-wrap gap-2">
-        <Button icon={<Camera className="size-5" />} onClick={() => document.getElementById('gt-cam-folder')?.click()}>{tr('صوّر')}</Button>
+        <Button icon={<Camera className="size-5" />} onClick={() => camera.open({
+          onFile: (f, cropped) => capture.openWithFiles([f], { folder }, { scan: !cropped }),
+          fallback: () => document.getElementById('gt-cam-folder')?.click(),
+        })}>{tr('صوّر')}</Button>
         <Button variant="secondary" onClick={() => pickFiles(folder as Folder)}>{tr('ارفع ملف')}</Button>
         <Button variant="ghost" onClick={() => nav(`/entry/new?folder=${folder}&date=${defaultDateFor(ym)}`)}>{folder === 'loan' ? tr('قرض جديد') : tr('بدون ملف')}</Button>
         <input id="gt-cam-folder" type="file" accept="image/*" capture="environment" className="hidden"

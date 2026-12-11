@@ -35,6 +35,12 @@ const LegalPage = lazy(() => import('./pages/Legal'));
 
 const PUBLIC = ['/login', '/signup', '/forgot', '/reset'];
 
+/** A new photo while the form is open: start a fresh form with it (otherwise the photo would be lost). */
+function NewEntry() {
+  const loc = useLocation();
+  return <EntryPage key={loc.key} />;
+}
+
 export default function App() {
   const nav = useNavigate();
   const loc = useLocation();
@@ -84,7 +90,7 @@ export default function App() {
             <Route path="/month" element={<Navigate to={`/month/${currentYm()}`} replace />} />
             <Route path="/month/:ym" element={<MonthPage />} />
             <Route path="/month/:ym/:folder" element={<FolderPage />} />
-            <Route path="/entry/new" element={<EntryPage />} />
+            <Route path="/entry/new" element={<NewEntry />} />
             <Route path="/entry/:id" element={<EntryPage />} />
             <Route path="/reminders" element={<RemindersPage />} />
             <Route path="/documents" element={<DocumentsPage />} />

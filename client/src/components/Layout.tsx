@@ -10,6 +10,7 @@ import { tr } from '../lib/i18n';
 import type { AuthState } from '../lib/types';
 import { canPurchase } from '../lib/native';
 import { logout as signOut } from '../lib/session';
+import { useCamera } from '../lib/camera';
 import { useUpcoming } from '../pages/Reminders';
 
 const NAV = [
@@ -61,7 +62,8 @@ export function useCapture() {
     openWithFiles(files: File[], params: Record<string, string> = {}, opts: { scan?: boolean } = {}) {
       captureStore.set(files, opts);
       const ym = viewedYm();
-      nav(`/entry/new?${new URLSearchParams({ date: defaultDateFor(ym), ...params })}`);
+      // a new form every time (also when the form is open already): the state marks the visit as new
+      nav(`/entry/new?${new URLSearchParams({ date: defaultDateFor(ym), ...params })}`, { state: { capture: Date.now() } });
     },
     viewedYm,
   };
@@ -77,6 +79,7 @@ export default function Layout() {
   const camRef = useRef<HTMLInputElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const capture = useCapture();
+  const camera = useCamera();
   const auth = useQuery<AuthState>({ queryKey: ['auth'], queryFn: () => api('/auth/state'), staleTime: 60_000 });
   const isAdmin = !!auth.data?.user?.isAdmin;
   const nav2 = NAV.filter((n) => n.to !== '/admin' || isAdmin);
@@ -105,8 +108,16 @@ export default function Layout() {
 
   const logout = () => signOut(qc);
 
+  const takePhoto = () => {
+    setSheet(false);
+    camera.open({
+      onFile: (f, cropped) => capture.openWithFiles([f], {}, { scan: !cropped }),
+      fallback: () => camRef.current?.click(),
+    });
+  };
+
   const actions = [
-    { label: tr('صوّر إيصال'), sub: tr('بالكاميرا فوراً'), icon: Camera, color: 'bg-brand-600 text-white', htmlFor: 'gt-cam' },
+    { label: tr('صوّر إيصال'), sub: tr('بالكاميرا فوراً'), icon: Camera, color: 'bg-brand-600 text-white', onClick: takePhoto },
     { label: tr('ارفع ملف'), sub: tr('صورة أو PDF'), icon: Paperclip, color: 'bg-sky-100 text-sky-700', htmlFor: 'gt-file' },
     { label: tr('مصروف بدون ملف'), sub: tr('إدخال يدوي'), icon: PenLine, color: 'bg-amber-100 text-amber-700', onClick: () => go(`/entry/new?date=${defaultDateFor(capture.viewedYm())}`) },
     { label: tr('فاتورة جديدة'), sub: tr('لعميل'), icon: Receipt, color: 'bg-emerald-100 text-emerald-700', onClick: () => go('/invoices/new') },
@@ -191,17 +202,16 @@ export default function Layout() {
               </>
             );
             const cls = cx('group card card-hover block cursor-pointer p-4 text-start', i === 0 && 'col-span-2 flex items-center gap-3 !bg-brand-50/60');
+            const first = i === 0 ? (
+              <>
+                <span className={cx('icon-pop flex size-12 shrink-0 items-center justify-center rounded-2xl', a.color)}><a.icon className="size-6" /></span>
+                <span><span className="block text-[17px] font-bold text-gray-900">{a.label}</span><span className="block text-xs text-gray-500">{a.sub} {tr('— بينحط بشهرو ومجلدو')}</span></span>
+              </>
+            ) : inner;
             return a.htmlFor ? (
-              <label key={a.label} htmlFor={a.htmlFor} className={cls}>
-                {i === 0 ? (
-                  <>
-                    <span className={cx('icon-pop flex size-12 shrink-0 items-center justify-center rounded-2xl', a.color)}><a.icon className="size-6" /></span>
-                    <span><span className="block text-[17px] font-bold text-gray-900">{a.label}</span><span className="block text-xs text-gray-500">{a.sub} {tr('— بينحط بشهرو ومجلدو')}</span></span>
-                  </>
-                ) : inner}
-              </label>
+              <label key={a.label} htmlFor={a.htmlFor} className={cls}>{first}</label>
             ) : (
-              <button key={a.label} type="button" onClick={a.onClick} className={cls}>{inner}</button>
+              <button key={a.label} type="button" onClick={a.onClick} className={cls}>{first}</button>
             );
           })}
         </div>

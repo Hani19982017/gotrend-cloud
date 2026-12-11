@@ -1222,6 +1222,15 @@ export const DE: Record<string, string | [string, string]> = {
   'الإيميل أو كلمة السر غلط. Gmail و Yahoo و iCloud بدهم «كلمة سر للتطبيقات» مش كلمة السر العادية': 'E-Mail oder Passwort falsch. Gmail, Yahoo und iCloud brauchen ein App-Passwort statt des normalen Passworts',
   'الحساب': 'Konto',
   'كلمة السر، حذف الحساب': 'Passwort, Konto löschen',
+  'عم نفتح الكاميرا…': 'Kamera wird geöffnet …',
+  'عم نجهّز الصورة…': 'Bild wird vorbereitet …',
+  'وجّه الكاميرا على الإيصال أو الورقة': 'Kamera auf den Beleg oder das Dokument richten',
+  'ثبّت التلفون… بتنصوّر لحالها': 'Handy ruhig halten … das Foto wird automatisch aufgenommen',
+  'ماسح المستندات': 'Dokumentenscanner',
+  'الضو': 'Licht',
+  'ما قدرنا نفتح الكاميرا جوّا البرنامج': 'Die Kamera konnte in der App nicht geöffnet werden',
+  'اسمح للبرنامج يستعمل الكاميرا من إعدادات المتصفح، أو صوّر بكاميرا التلفون وبعدين حدّد الأطراف.': 'Erlauben Sie den Kamerazugriff in den Browser-Einstellungen, oder fotografieren Sie mit der Handykamera und legen Sie danach die Ecken fest.',
+  'صوّر بكاميرا التلفون': 'Mit der Handykamera fotografieren',
 };
 
 /** Server messages that contain dynamic parts. `$1` = first capture group. */

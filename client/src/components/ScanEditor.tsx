@@ -6,7 +6,7 @@ import { cx, lockScroll } from './ui';
 import { tr } from '../lib/i18n';
 
 const FILTER_KEY = 'gt-scan-filter';
-const readFilter = (): ScanFilter => {
+export const readFilter = (): ScanFilter => {
   try {
     const v = localStorage.getItem(FILTER_KEY);
     if (v === 'color' || v === 'document' || v === 'original') return v;

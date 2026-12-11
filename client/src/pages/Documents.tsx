@@ -9,6 +9,7 @@ import ScanEditor from '../components/ScanEditor';
 import { prepareUpload } from '../lib/image';
 import { fmtDate, fmtEur } from '../lib/format';
 import { tr } from '../lib/i18n';
+import { useCamera } from '../lib/camera';
 import { syncNativeAlarms } from '../lib/native';
 
 export const DOC_META: Record<DocType, { label: string; icon: React.ElementType; color: string }> = {
@@ -41,6 +42,7 @@ export function useDocumentUpload() {
   const auth = useQuery<AuthState>({ queryKey: ['auth'], queryFn: () => api('/auth/state') });
   const [scan, setScan] = useState<File | null>(null);
   const [busy, setBusy] = useState(false);
+  const cam = useCamera();
   const send = async (file: File) => {
     setBusy(true);
     try {
@@ -66,6 +68,8 @@ export function useDocumentUpload() {
     if (camera && f.type.startsWith('image/')) setScan(f);
     else send(f);
   };
+  /** Live scanner: a cropped photo goes straight to the AI, a whole photo through the editor first. */
+  const shoot = (fallback: () => void) => cam.open({ onFile: (f, cropped) => (cropped ? send(f) : setScan(f)), fallback });
   const overlay = (
     <>
       {scan && (
@@ -81,7 +85,7 @@ export function useDocumentUpload() {
       )}
     </>
   );
-  return { pick, overlay, busy };
+  return { pick, shoot, overlay, busy };
 }
 
 export default function DocumentsPage() {
@@ -98,7 +102,7 @@ export default function DocumentsPage() {
       <input ref={camRef} type="file" accept="image/*" capture="environment" className="hidden" onChange={(e) => { up.pick(e.target.files, true); e.target.value = ''; }} />
       <input ref={fileRef} type="file" accept="image/*,application/pdf" className="hidden" onChange={(e) => { up.pick(e.target.files, false); e.target.value = ''; }} />
       <div className="mb-4 grid grid-cols-2 gap-3">
-        <button type="button" onClick={() => camRef.current?.click()} className="group flex items-center gap-3 rounded-2xl bg-brand-600 p-4 text-start text-white shadow-[0_8px_20px_-8px_rgb(79_70_229/0.7)] transition active:scale-[0.98]">
+        <button type="button" onClick={() => up.shoot(() => camRef.current?.click())} className="group flex items-center gap-3 rounded-2xl bg-brand-600 p-4 text-start text-white shadow-[0_8px_20px_-8px_rgb(79_70_229/0.7)] transition active:scale-[0.98]">
           <Camera className="icon-pop size-6 shrink-0" />
           <span><span className="block font-bold">{tr('صوّر')}</span><span className="block text-xs text-white/80">{tr('عقد أو رسالة')}</span></span>
         </button>

@@ -10,6 +10,7 @@ import { captureStore } from '../lib/captureStore';
 import { Button, Card, Field, Loading, ErrorBox, PageHeader, Chips, useUi, IconButton, Segmented } from '../components/ui';
 import ScanEditor from '../components/ScanEditor';
 import { isRtl, tr } from '../lib/i18n';
+import { useCamera } from '../lib/camera';
 
 type Draft = {
   folder: Folder;
@@ -61,6 +62,7 @@ export default function EntryPage() {
   const [newFiles, setNewFiles] = useState<File[]>(() => (captureStore.wantsScan() ? captureStore.peek().filter((f) => !isImage(f)) : captureStore.peek()));
   const [recrop, setRecrop] = useState<number | null>(null);
   const scanTotal = useRef(scanQueue.length);
+  const cam = useCamera();
   const [saving, setSaving] = useState(false);
   const [showMore, setShowMore] = useState(false);
   const loadedRef = useRef(false);
@@ -143,6 +145,20 @@ export default function EntryPage() {
   };
 
   const pick = (camera: boolean) => {
+    if (camera) {
+      cam.open({
+        onFile: (f, cropped) => {
+          if (cropped) return addFiles([f]);
+          scanTotal.current = 1;
+          setScanQueue([f]);
+        },
+        fallback: () => pickNative(true),
+      });
+      return;
+    }
+    pickNative(false);
+  };
+  const pickNative = (camera: boolean) => {
     const input = document.createElement('input');
     input.type = 'file';
     input.accept = camera ? 'image/*' : 'image/*,application/pdf';
