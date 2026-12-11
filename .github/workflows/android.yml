@@ -1,0 +1,81 @@
+# Builds the signed Android app bundle (.aab) for Google Play.
+# Run it by hand: GitHub → Actions → "Android app" → Run workflow.
+# Needs (Settings → Secrets and variables → Actions):
+#   variables: APP_URL (e.g. https://app.go-trend-marketing.de), optional APP_ID, APP_NAME, VERSION_NAME
+#   secrets:   ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD
+#              optional PLAY_SERVICE_ACCOUNT_JSON (upload to Google Play; the very first release is uploaded by hand)
+name: Android app
+
+on:
+  workflow_dispatch:
+    inputs:
+      track:
+        description: Google Play track
+        type: choice
+        default: internal
+        options: [internal, alpha, beta, production]
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      APP_URL: ${{ vars.APP_URL }}
+      APP_ID: ${{ vars.APP_ID || 'de.gotrend.buchhaltung' }}
+      APP_NAME: ${{ vars.APP_NAME || 'Go.Trend Buchhaltung' }}
+      VERSION_CODE: ${{ github.run_number }}
+      VERSION_NAME: ${{ vars.VERSION_NAME || '1.0' }}
+      ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+      ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+      ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+      PLAY_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check settings
+        run: |
+          test -n "$APP_URL" || { echo "::error::Set the repository variable APP_URL (the address of the live web app)"; exit 1; }
+          test -n "$ANDROID_KEY_ALIAS" || { echo "::error::Signing secrets are missing (see the top of this file)"; exit 1; }
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Install and sync
+        working-directory: mobile
+        run: |
+          npm ci
+          npx cap sync android
+
+      - name: Signing key
+        run: |
+          echo "${{ secrets.ANDROID_KEYSTORE_BASE64 }}" | base64 -d > "$RUNNER_TEMP/release.keystore"
+          echo "ANDROID_KEYSTORE_PATH=$RUNNER_TEMP/release.keystore" >> "$GITHUB_ENV"
+
+      - name: Build signed bundle
+        working-directory: mobile/android
+        run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon bundleRelease
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gotrend-android-${{ github.run_number }}
+          path: mobile/android/app/build/outputs/bundle/release/app-release.aab
+
+      - name: Upload to Google Play (as draft)
+        if: env.PLAY_JSON != ''
+        uses: r0adkll/upload-google-play@v1
+        with:
+          serviceAccountJsonPlainText: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+          packageName: ${{ env.APP_ID }}
+          releaseFiles: mobile/android/app/build/outputs/bundle/release/app-release.aab
+          track: ${{ inputs.track }}
+          status: draft

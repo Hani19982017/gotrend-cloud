@@ -1,0 +1,84 @@
+# Builds the iOS app and uploads it to App Store Connect (TestFlight), signed automatically with an
+# App Store Connect API key. Run it by hand: GitHub → Actions → "iOS app" → Run workflow.
+# Needs (Settings → Secrets and variables → Actions):
+#   variables: APP_URL, optional APP_ID, APP_NAME, VERSION_NAME
+#   secrets:   APPLE_TEAM_ID, ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_P8 (contents of the .p8 file of a team key with the Admin role)
+# The app record (with the same bundle ID) must exist in App Store Connect first.
+name: iOS app
+
+on:
+  workflow_dispatch:
+
+jobs:
+  ios:
+    runs-on: macos-15
+    timeout-minutes: 60
+    env:
+      APP_URL: ${{ vars.APP_URL }}
+      APP_ID: ${{ vars.APP_ID || 'de.gotrend.buchhaltung' }}
+      APP_NAME: ${{ vars.APP_NAME || 'Go.Trend Buchhaltung' }}
+      VERSION_NAME: ${{ vars.VERSION_NAME || '1.0' }}
+      TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+      ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+      ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check settings
+        run: |
+          test -n "$APP_URL" || { echo "::error::Set the repository variable APP_URL"; exit 1; }
+          test -n "$TEAM_ID" && test -n "$ASC_KEY_ID" && test -n "$ASC_ISSUER_ID" || { echo "::error::Apple secrets are missing (see the top of this file)"; exit 1; }
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+
+      - name: Install and sync
+        working-directory: mobile
+        run: |
+          npm ci
+          npx cap sync ios
+
+      - name: App Store Connect key
+        run: |
+          mkdir -p "$RUNNER_TEMP/keys"
+          printf '%s' "${{ secrets.ASC_KEY_P8 }}" > "$RUNNER_TEMP/keys/AuthKey_${ASC_KEY_ID}.p8"
+          echo "ASC_KEY_PATH=$RUNNER_TEMP/keys/AuthKey_${ASC_KEY_ID}.p8" >> "$GITHUB_ENV"
+
+      - name: Bundle ID
+        working-directory: mobile/ios/App
+        # Only the app target carries this ID; changing it on the xcodebuild command line would also rename
+        # the bundles of the packages inside the app, which App Store Connect rejects as duplicates.
+        run: sed -i '' "s/PRODUCT_BUNDLE_IDENTIFIER = de\.gotrend\.buchhaltung;/PRODUCT_BUNDLE_IDENTIFIER = ${APP_ID};/g" App.xcodeproj/project.pbxproj
+
+      - name: Archive
+        working-directory: mobile/ios/App
+        run: |
+          if [ -d App.xcworkspace ]; then TARGET="-workspace App.xcworkspace"; else TARGET="-project App.xcodeproj"; fi
+          xcodebuild $TARGET -scheme App -configuration Release -destination 'generic/platform=iOS' \
+            -archivePath "$RUNNER_TEMP/App.xcarchive" \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath "$ASC_KEY_PATH" -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID" \
+            DEVELOPMENT_TEAM="$TEAM_ID" CODE_SIGN_STYLE=Automatic \
+            MARKETING_VERSION="$VERSION_NAME" CURRENT_PROJECT_VERSION="${{ github.run_number }}" \
+            archive
+
+      - name: Upload to TestFlight
+        run: |
+          cat > "$RUNNER_TEMP/ExportOptions.plist" <<PLIST
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+            <key>method</key><string>app-store-connect</string>
+            <key>destination</key><string>upload</string>
+            <key>teamID</key><string>${TEAM_ID}</string>
+            <key>signingStyle</key><string>automatic</string>
+            <key>manageAppVersionAndBuildNumber</key><false/>
+          </dict></plist>
+          PLIST
+          xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/App.xcarchive" \
+            -exportOptionsPlist "$RUNNER_TEMP/ExportOptions.plist" -exportPath "$RUNNER_TEMP/export" \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath "$ASC_KEY_PATH" -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID"
