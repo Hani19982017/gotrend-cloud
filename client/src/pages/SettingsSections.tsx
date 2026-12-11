@@ -2,9 +2,9 @@ import React, { useEffect, useRef, useState } from 'react';
 import { NotificationSettings, DeleteAccountCard } from '../components/AccountExtras';
 import { Navigate, useParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Upload, Trash2, Plus, DatabaseBackup, RotateCcw, Check, ShieldCheck, Pencil, UserPlus, Repeat, ImageIcon, Mail, Send, PlugZap, Unplug, AlertTriangle, FileArchive, Loader2, Undo2 } from 'lucide-react';
+import { Upload, Trash2, Plus, DatabaseBackup, RotateCcw, Check, ShieldCheck, Pencil, UserPlus, Repeat, ImageIcon, Mail, Send, PlugZap, Unplug, AlertTriangle, FileArchive, Loader2, Undo2, ExternalLink, Info } from 'lucide-react';
 import { api, apiBlob, downloadFrom } from '../lib/api';
-import type { Entry, MailSettingsInfo, Settings, Subscription, User } from '../lib/types';
+import type { Entry, MailDetect, MailSettingsInfo, Settings, Subscription, User } from '../lib/types';
 import { METHODS, centsToInput, currentYm, fmtDate, folderLabel, methodLabel, parseAmount, todayIso, ymLabel } from '../lib/format';
 import { logoToPng } from '../lib/image';
 import { Button, Card, Field, Loading, ErrorBox, PageHeader, Segmented, Sheet, useUi, Money, Badge, Empty, Chips, cx, IconButton } from '../components/ui';
@@ -430,20 +430,73 @@ function EmailSettings() {
   const [adv, setAdv] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [result, setResult] = useState<{ ok: boolean; text: string } | null>(null);
+  // The provider behind the address (Gmail, GMX, a company domain at IONOS …): fills in the servers by itself
+  const [found, setFound] = useState<MailDetect | null>(null);
+  const [detecting, setDetecting] = useState(false);
+  const asked = useRef('');
 
   useEffect(() => {
     if (info.data && !f) {
       const d = info.data;
       setF({ user: d.user, password: '', imapHost: d.imapHost, imapPort: String(d.imapPort), smtpHost: d.smtpHost, smtpPort: String(d.smtpPort), fromName: d.fromName, signature: d.signature });
+      // a mailbox that is not connected yet gets the servers of its provider right away (the sign-up address is prefilled)
+      if (d.user) detect(d.user, !d.configured);
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [info.data, f]);
+
+  // Typing the address: ask which provider it is (once the address looks complete), then put its servers in
+  useEffect(() => {
+    const email = f?.user.trim().toLowerCase() || '';
+    if (!f || !/^[^\s@]+@[^\s@]+\.[a-z]{2,}$/.test(email) || email === asked.current) return;
+    const t = setTimeout(() => detect(email, true), 600);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [f?.user]);
+
+  async function detect(email: string, apply: boolean) {
+    asked.current = email;
+    setDetecting(true);
+    try {
+      const r = await api<MailDetect>(`/mail/detect?email=${encodeURIComponent(email)}`);
+      if (asked.current !== email) return;
+      setFound(r);
+      if (apply) {
+        setF((cur) => (cur ? { ...cur, imapHost: r.imapHost, imapPort: String(r.imapPort), smtpHost: r.smtpHost, smtpPort: String(r.smtpPort) } : cur));
+        if (r.guessed) setAdv(true);
+      }
+    } catch {
+      setFound(null);
+    } finally {
+      setDetecting(false);
+    }
+  }
+
   if (info.isLoading || !f) return <Loading />;
   if (info.error) return <ErrorBox error={info.error} />;
   const d = info.data!;
+  const p = found?.provider || null;
+  const blocked = p?.login === 'oauth';
+
+  const loginHint = (): string | null => {
+    if (!found) return null;
+    if (!p) return tr('ما عرفنا مزوّد الإيميل لحاله. اتأكد من عناوين الخادم تحت، بتلاقيها عند مزوّد الإيميل');
+    if (p.login === 'app') return p.viaMx
+      ? tr('إيميل الشركة عند Google Workspace: محتاج «كلمة سر للتطبيقات»، والمسؤول عن الحساب لازم يسمح فيها')
+      : tr('{0} محتاج «كلمة سر للتطبيقات»، مش كلمة السر العادية: فعّل التحقق بخطوتين، واعمل كلمة سر للتطبيقات وحطها هون', [p.name]);
+    if (p.login === 'enable') return tr('شغّل «POP3/IMAP» من إعدادات {0} الأول، وبعدين استعمل كلمة السر العادية', [p.name]);
+    if (p.login === 'mailpw') return tr('استعمل «كلمة سر الإيميل» (E-Mail-Passwort) من مركز الإيميل في T-Online، مش كلمة سر الدخول');
+    if (p.login === 'oauth') return tr('Outlook و Hotmail و Microsoft 365 ما عادوا بيسمحوا بالربط بكلمة سر. الربط بحساب Microsoft جاي بتحديث قريب، لحد ما يجي استعمل إيميل تاني');
+    return tr('{0}: استعمل كلمة سر الإيميل العادية', [p.name]);
+  };
+  const hint = loginHint();
 
   const explain = (t: { ok: boolean; code?: string; total?: number; unseen?: number }) =>
     t.ok ? tr('مربوط ✓ — بالوارد {0} رسالة ({1} مو مقروءة)', [t.total ?? 0, t.unseen ?? 0])
-      : t.code === 'auth' || t.code === 'smtpAuth' ? tr('الإيميل أو كلمة السر غلط. إذا الحساب عليه تحقق بخطوتين، استعمل كلمة سر التطبيقات من Hostinger')
+      : t.code === 'auth' || t.code === 'smtpAuth'
+        ? p?.login === 'app' ? tr('كلمة السر مرفوضة. {0} بيقبل «كلمة سر للتطبيقات» بس، مش كلمة السر العادية', [p.name])
+          : p?.login === 'enable' ? tr('ما قدرنا ندخل. اتأكد إن IMAP مشغّل بإعدادات {0} وإن كلمة السر صح', [p.name])
+            : tr('الإيميل أو كلمة السر غلط')
         : t.code === 'smtp' ? tr('الاستلام شغال بس الإرسال لا — تأكد من خادم SMTP')
           : tr('ما قدرت اتصل بخادم الإيميل. تأكد من العناوين وجرّب مرة تانية');
 
@@ -489,17 +542,32 @@ function EmailSettings() {
           <span className={cx('flex size-11 items-center justify-center rounded-2xl', d.configured ? 'bg-emerald-50 text-emerald-600' : 'bg-gray-100 text-gray-500')}>{d.configured ? <PlugZap className="size-5.5" /> : <Mail className="size-5.5" />}</span>
           <div className="min-w-0 flex-1">
             <div className="font-bold">{d.configured ? tr('الإيميل مربوط') : tr('ربط إيميل الشركة')}</div>
-            <div className="truncate text-sm text-gray-500" dir="ltr">{d.user || 'info@go-trend-marketing.de'}</div>
+            <div className="truncate text-sm text-gray-500" dir={d.user ? 'ltr' : 'auto'}>{d.user || tr('لسا ما في إيميل مربوط')}</div>
           </div>
         </div>
-        <p className="text-sm leading-relaxed text-gray-600">{tr('الإيميل عند Hostinger. اكتب عنوان الإيميل وكلمة السر تبعه. إذا مفعّل عليه التحقق بخطوتين، اعمل «كلمة سر للتطبيقات» من لوحة Hostinger واستعملها هون. كلمة السر بتنحفظ مشفّرة.')}</p>
+        <p className="text-sm leading-relaxed text-gray-600">{tr('بيشتغل مع أي إيميل: Gmail و GMX و WEB.DE و T‑Online و IONOS و STRATO و Yahoo و iCloud و Hostinger، أو إيميل على دومين شركتك. اكتب الإيميل والبرنامج بيعرف الإعدادات لحاله. كلمة السر بتنحفظ مشفّرة.')}</p>
         <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
-          <Field label={tr('عنوان الإيميل')}><input className="field" dir="ltr" type="email" autoComplete="username" value={f.user} onChange={(e) => setF({ ...f, user: e.target.value })} /></Field>
+          <Field label={tr('عنوان الإيميل')}><input className="field" dir="ltr" type="email" autoComplete="username" placeholder="name@firma.de" value={f.user} onChange={(e) => setF({ ...f, user: e.target.value })} /></Field>
           <Field label={tr('كلمة السر')} hint={d.hasPassword ? tr('محفوظة — اتركها فاضية إذا ما بدك تغيرها') : undefined}>
             <input className="field" dir="ltr" type="password" autoComplete="new-password" value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} placeholder={d.hasPassword ? '••••••••' : ''} />
           </Field>
-          <Field label={tr('اسم المرسل')} hint={tr('هالاسم بيشوفو العميل')}><input className="field" dir="auto" value={f.fromName} onChange={(e) => setF({ ...f, fromName: e.target.value })} placeholder="Go Trend Marketing Agency" /></Field>
         </div>
+        {(detecting || hint) && (
+          <div className={cx('flex items-start gap-2 rounded-xl p-3 text-sm', blocked ? 'bg-amber-50 text-amber-800' : 'bg-sky-50 text-sky-800')}>
+            {detecting ? <Loader2 className="mt-0.5 size-4 shrink-0 animate-spin" /> : blocked ? <AlertTriangle className="mt-0.5 size-4 shrink-0" /> : <Info className="mt-0.5 size-4 shrink-0" />}
+            <div className="min-w-0 flex-1">
+              {detecting ? tr('عم نشوف مين مزوّد الإيميل…') : <>
+                {hint}
+                {p?.help && !detecting && (
+                  <a href={p.help} target="_blank" rel="noreferrer" className="mt-1.5 flex w-fit items-center gap-1 font-semibold underline">
+                    <ExternalLink className="size-3.5" /> {tr('افتح صفحة كلمات السر عند {0}', [p.name])}
+                  </a>
+                )}
+              </>}
+            </div>
+          </div>
+        )}
+        <Field label={tr('اسم المرسل')} hint={tr('هالاسم بيشوفو العميل')}><input className="field" dir="auto" value={f.fromName} onChange={(e) => setF({ ...f, fromName: e.target.value })} placeholder={settings.data?.company?.name || 'Firma GmbH'} /></Field>
         {adv ? (
           <div className="grid grid-cols-2 gap-3 rounded-2xl bg-gray-50 p-3">
             <Field label="IMAP"><input className="field" dir="ltr" value={f.imapHost} onChange={(e) => setF({ ...f, imapHost: e.target.value })} /></Field>
@@ -508,10 +576,10 @@ function EmailSettings() {
             <Field label={tr('المنفذ')}><input className="field num" dir="ltr" inputMode="numeric" value={f.smtpPort} onChange={(e) => setF({ ...f, smtpPort: e.target.value })} /></Field>
           </div>
         ) : (
-          <button type="button" onClick={() => setAdv(true)} className="text-sm font-semibold text-brand-600">{tr('إعدادات الخادم (Hostinger جاهزة)')}</button>
+          <button type="button" onClick={() => setAdv(true)} className="text-sm font-semibold text-brand-600">{p && !blocked ? tr('إعدادات الخادم ({0} جاهزة)', [p.name]) : tr('إعدادات الخادم')}</button>
         )}
         <Field label={tr('التوقيع تحت كل إيميل')} hint={tr('مثلاً: الاسم، الهاتف، الموقع')}>
-          <textarea className="field" dir="auto" rows={4} value={f.signature} onChange={(e) => setF({ ...f, signature: e.target.value })} placeholder={'Go Trend Marketing Agency\nTel. +49 …\nwww.go-trend-marketing.de'} />
+          <textarea className="field" dir="auto" rows={4} value={f.signature} onChange={(e) => setF({ ...f, signature: e.target.value })} placeholder={`${settings.data?.company?.name || 'Firma GmbH'}\nTel. +49 …\nwww.firma.de`} />
         </Field>
         {result && (
           <div className={cx('flex items-start gap-2 rounded-xl p-3 text-sm', result.ok ? 'bg-emerald-50 text-emerald-800' : 'bg-red-50 text-red-700')}>
@@ -519,7 +587,7 @@ function EmailSettings() {
           </div>
         )}
         <div className="flex flex-wrap gap-2">
-          <Button loading={busy === 'save'} onClick={save} icon={<Check className="size-5" />}>{tr('حفظ وتجربة الاتصال')}</Button>
+          <Button loading={busy === 'save'} disabled={blocked || detecting} onClick={save} icon={<Check className="size-5" />}>{tr('حفظ وتجربة الاتصال')}</Button>
           {d.configured && <Button variant="secondary" loading={busy === 'send'} onClick={testSend} icon={<Send className="size-4.5" />}>{tr('ابعت إيميل تجربة')}</Button>}
           {d.configured && <Button variant="ghost" className="text-red-600" onClick={disconnect} icon={<Unplug className="size-4.5" />}>{tr('فصل')}</Button>}
         </div>

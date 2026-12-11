@@ -1204,6 +1204,22 @@ export const DE: Record<string, string | [string, string]> = {
   'هاد الملف مو نسخة احتياطية صحيحة': 'Diese Datei ist keine gültige Sicherung',
   'النسخة فيها أسماء ملفات مو سليمة، ما فينا نسترجعها': 'Die Sicherung enthält ungültige Dateinamen und kann nicht wiederhergestellt werden',
   'وصلت لحد التخزين لشركتك. احذف ملفات قديمة أو تواصل معنا': 'Das Speicherlimit Ihres Unternehmens ist erreicht. Bitte alte Dateien löschen oder uns kontaktieren',
+  'ما عرفنا مزوّد الإيميل لحاله. اتأكد من عناوين الخادم تحت، بتلاقيها عند مزوّد الإيميل': 'Der Anbieter wurde nicht automatisch erkannt. Bitte die Serveradressen unten prüfen – Sie finden sie bei Ihrem E-Mail-Anbieter',
+  'إيميل الشركة عند Google Workspace: محتاج «كلمة سر للتطبيقات»، والمسؤول عن الحساب لازم يسمح فيها': 'Firmen-E-Mail bei Google Workspace: Es wird ein App-Passwort benötigt, das der Administrator erlauben muss',
+  '{0} محتاج «كلمة سر للتطبيقات»، مش كلمة السر العادية: فعّل التحقق بخطوتين، واعمل كلمة سر للتطبيقات وحطها هون': '{0} braucht ein App-Passwort statt des normalen Passworts: Bestätigung in zwei Schritten einschalten, ein App-Passwort erstellen und hier eintragen',
+  'شغّل «POP3/IMAP» من إعدادات {0} الأول، وبعدين استعمل كلمة السر العادية': 'Zuerst in den Einstellungen von {0} den POP3/IMAP-Abruf einschalten, dann das normale Passwort verwenden',
+  'استعمل «كلمة سر الإيميل» (E-Mail-Passwort) من مركز الإيميل في T-Online، مش كلمة سر الدخول': 'Das E-Mail-Passwort aus dem E-Mail Center von T-Online verwenden, nicht das Login-Passwort',
+  'Outlook و Hotmail و Microsoft 365 ما عادوا بيسمحوا بالربط بكلمة سر. الربط بحساب Microsoft جاي بتحديث قريب، لحد ما يجي استعمل إيميل تاني': 'Outlook, Hotmail und Microsoft 365 erlauben keine Anmeldung mit Passwort mehr. Die Anmeldung mit dem Microsoft-Konto kommt mit einem Update – bis dahin bitte eine andere Adresse verwenden',
+  '{0}: استعمل كلمة سر الإيميل العادية': '{0}: das normale Passwort des Postfachs verwenden',
+  'كلمة السر مرفوضة. {0} بيقبل «كلمة سر للتطبيقات» بس، مش كلمة السر العادية': 'Passwort abgelehnt. {0} akzeptiert nur ein App-Passwort, nicht das normale Passwort',
+  'ما قدرنا ندخل. اتأكد إن IMAP مشغّل بإعدادات {0} وإن كلمة السر صح': 'Anmeldung fehlgeschlagen. Bitte prüfen, ob IMAP in den Einstellungen von {0} eingeschaltet und das Passwort richtig ist',
+  'لسا ما في إيميل مربوط': 'Noch keine E-Mail verbunden',
+  'بيشتغل مع أي إيميل: Gmail و GMX و WEB.DE و T‑Online و IONOS و STRATO و Yahoo و iCloud و Hostinger، أو إيميل على دومين شركتك. اكتب الإيميل والبرنامج بيعرف الإعدادات لحاله. كلمة السر بتنحفظ مشفّرة.': 'Funktioniert mit jeder E-Mail: Gmail, GMX, WEB.DE, T-Online, IONOS, STRATO, Yahoo, iCloud, Hostinger oder eine Adresse auf Ihrer Firmendomain. Adresse eingeben – die Einstellungen werden automatisch erkannt. Das Passwort wird verschlüsselt gespeichert.',
+  'عم نشوف مين مزوّد الإيميل…': 'Anbieter wird erkannt …',
+  'افتح صفحة كلمات السر عند {0}': 'App-Passwörter bei {0} öffnen',
+  'إعدادات الخادم ({0} جاهزة)': 'Servereinstellungen ({0} vorausgefüllt)',
+  'إعدادات الخادم': 'Servereinstellungen',
+  'الإيميل أو كلمة السر غلط. Gmail و Yahoo و iCloud بدهم «كلمة سر للتطبيقات» مش كلمة السر العادية': 'E-Mail oder Passwort falsch. Gmail, Yahoo und iCloud brauchen ein App-Passwort statt des normalen Passworts',
 };
 
 /** Server messages that contain dynamic parts. `$1` = first capture group. */

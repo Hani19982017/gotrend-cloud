@@ -33,7 +33,7 @@ const PDF = Buffer.from('%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj 2 
 before(async () => {
   proc = spawn(process.execPath, ['server/index.js'], { env: { ...process.env, PORT: String(PORT), DATA_DIR: DATA, NO_JOBS: '1' }, stdio: 'pipe' });
   proc.stderr.on('data', (d) => process.stderr.write(d));
-  for (let i = 0; i < 50; i++) {
+  for (let i = 0; i < 300; i++) {
     try { const r = await fetch(`${BASE}/api/health`); if (r.ok) return; } catch { /* wait */ }
     await new Promise((r) => setTimeout(r, 100));
   }

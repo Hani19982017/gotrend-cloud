@@ -211,6 +211,11 @@ export interface MailSettingsInfo {
   configured: boolean; user: string; imapHost: string; imapPort: number; smtpHost: string; smtpPort: number;
   fromName: string; signature: string; hasPassword: boolean;
 }
+/** GET /mail/detect: the provider behind an address and its servers (provider null = only a guess). */
+export interface MailDetect {
+  provider: { id: string; name: string; login: 'normal' | 'app' | 'enable' | 'mailpw' | 'oauth'; help: string; viaMx: boolean } | null;
+  imapHost: string; imapPort: number; smtpHost: string; smtpPort: number; guessed: boolean;
+}
 export interface MailAddress { name: string; address: string }
 export interface MailFolder { path: string; name: string; role: 'inbox' | 'sent' | 'drafts' | 'junk' | 'trash' | 'archive' | 'other'; unseen: number; total: number }
 export interface MailListItem { uid: number; seen: boolean; flagged: boolean; answered: boolean; from: MailAddress[]; to: MailAddress[]; subject: string; date: string; size: number; attachment: boolean }

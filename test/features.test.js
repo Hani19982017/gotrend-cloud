@@ -125,7 +125,7 @@ before(async () => {
     });
     await new Promise((r) => smtp.listen(SMTP_PORT, '127.0.0.1', r));
   }
-  for (let i = 0; i < 80; i++) {
+  for (let i = 0; i < 300; i++) {
     try { const r = await fetch(`${BASE}/api/health`); if (r.ok) return; } catch { /* wait */ }
     await new Promise((r) => setTimeout(r, 100));
   }

@@ -118,7 +118,7 @@ before(async () => {
     stdio: 'pipe',
   });
   proc.stderr.on('data', (d) => process.stderr.write(d));
-  for (let i = 0; i < 80; i++) {
+  for (let i = 0; i < 300; i++) {
     try { const r = await fetch(`${BASE}/api/health`); if (r.ok) return; } catch { /* wait */ }
     await new Promise((r) => setTimeout(r, 100));
   }
@@ -493,6 +493,29 @@ test('mail settings cannot reach servers inside our network', async () => {
   const r = await api('A', 'PUT', '/api/mail/settings', { user: 'x@y.de', password: 'p', imapHost: '127.0.0.1', imapPort: 993, smtpHost: '10.0.0.5', smtpPort: 465 });
   assert.equal(r.status, 200);
   assert.equal(r.data.test.ok, false);
+});
+
+test('any mailbox: the provider and its servers are found from the address', async () => {
+  let r = await api('A', 'GET', '/api/mail/detect?email=Chef@Gmail.com');
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  assert.deepEqual([r.data.provider.id, r.data.provider.login, r.data.imapHost, r.data.smtpHost, r.data.smtpPort], ['gmail', 'app', 'imap.gmail.com', 'smtp.gmail.com', 465]);
+  r = await api('A', 'GET', '/api/mail/detect?email=info@web.de');
+  assert.deepEqual([r.data.provider.login, r.data.smtpHost, r.data.smtpPort], ['enable', 'smtp.web.de', 587]);
+  r = await api('A', 'GET', '/api/mail/detect?email=x@hotmail.de');
+  assert.equal(r.data.provider.login, 'oauth', 'Microsoft: no password login');
+  r = await api('A', 'GET', '/api/mail/detect?email=kein-email');
+  assert.equal(r.status, 400);
+  const { providerFor } = await import('../server/mail-rules.js');
+  const at = (mx) => providerFor('info@firma.de', [mx]);
+  assert.equal(at('aspmx.l.google.com.').provider.id, 'gmail', 'company domain at Google Workspace');
+  assert.equal(at('aspmx.l.google.com.').provider.viaMx, true);
+  assert.equal(at('firma-de.mail.protection.outlook.com').provider.login, 'oauth');
+  assert.equal(at('mx00.ionos.de').imapHost, 'imap.ionos.de');
+  assert.equal(at('smtpin.rzone.de').smtpHost, 'smtp.strato.de');
+  assert.equal(at('mx1.hostinger.com').imapHost, 'imap.hostinger.com');
+  assert.equal(at('w0123456.kasserver.com').imapHost, 'w0123456.kasserver.com', 'all-inkl: the server is the MX host');
+  assert.deepEqual([at('mx.irgendwo.de').guessed, at('mx.irgendwo.de').imapHost], [true, 'imap.firma.de']);
+  assert.ok(!at('fcm.googleapis.com.evil.test').provider || at('fcm.googleapis.com.evil.test').guessed);
 });
 
 test('rules without the server: time zones, repeats, AI clean-up, access', async () => {

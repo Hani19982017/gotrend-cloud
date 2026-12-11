@@ -1,3 +1,4 @@
+import dns from 'node:dns/promises';
 import { Router } from 'express';
 import multer from 'multer';
 import { db, tx } from './db.js';
@@ -8,6 +9,7 @@ import {
 } from './mail.js';
 import {
   parseAddressList, replySubject, forwardSubject, quoteText, forwardText, safeFilename, inlineSafe, fillTemplate, greeting,
+  providerFor, knownMailDomain, validEmail,
 } from './mail-rules.js';
 import { getInvoicePdf, invoicePdfName, parseInvoice } from './invoices.js';
 import { storeBufferFile, getEntry } from './routes.js';
@@ -18,7 +20,7 @@ export const mailRouter = Router();
 
 const MESSAGES = {
   notConfigured: 'الإيميل مو مربوط لسا. اربطه من الإعدادات ← الإيميل',
-  auth: 'الإيميل أو كلمة السر غلط. إذا الحساب عليه تحقق بخطوتين، استعمل كلمة سر التطبيقات من Hostinger',
+  auth: 'الإيميل أو كلمة السر غلط. Gmail و Yahoo و iCloud بدهم «كلمة سر للتطبيقات» مش كلمة السر العادية',
   network: 'ما قدرت اتصل بخادم الإيميل. جرّب بعد شوي',
   notFound: 'الرسالة مو موجودة (يمكن انحذفت أو انتقلت)',
   tooLarge: 'الرسالة كبيرة كتير',
@@ -51,6 +53,23 @@ const uidOf = (q) => {
 
 // ───────────── Settings ─────────────
 mailRouter.get('/mail/settings', (_req, res) => res.json(publicMailSettings()));
+
+/** Which provider is behind an address, and its IMAP/SMTP servers (Gmail, GMX, IONOS, a company domain at Google…). */
+mailRouter.get('/mail/detect', mw(async (req, res) => {
+  const email = str(req.query.email, 254).toLowerCase();
+  if (!validEmail(email)) throw new HttpError(400, 'عنوان الإيميل مو صحيح');
+  const domain = email.split('@')[1];
+  let mx = [];
+  if (!knownMailDomain(domain)) {
+    mx = await Promise.race([
+      dns.resolveMx(domain).then((r) => r.sort((a, b) => a.priority - b.priority).map((x) => x.exchange)).catch(() => []),
+      new Promise((resolve) => { setTimeout(() => resolve([]), 3000).unref(); }),
+    ]);
+  }
+  const found = providerFor(email, mx);
+  if (!found) throw new HttpError(400, 'عنوان الإيميل مو صحيح');
+  res.json(found);
+}));
 
 mailRouter.put('/mail/settings', mw(async (req, res) => {
   const b = req.body || {};

@@ -131,7 +131,7 @@ function classify(e) {
   return new MailError('network', msg.slice(0, 200) || 'error');
 }
 
-/** One IMAP connection per operation (simple and robust; Hostinger needs ~0.5–1 s to log in). */
+/** One IMAP connection per operation (simple and robust; most providers need ~0.5–1 s to log in). */
 async function withImap(fn, settings) {
   const s = settings ?? active();
   const target = await resolveMailServer(s.imapHost, s.imapPort, 'imap');
@@ -405,6 +405,7 @@ export async function sendMail(input) {
   const smtpTarget = await resolveMailServer(s.smtpHost, s.smtpPort, 'smtp');
   const transport = nodemailer.createTransport({
     host: smtpTarget.address, port: s.smtpPort, secure: s.smtpPort === 465, auth: { user: s.user, pass: s.password },
+    requireTLS: s.smtpPort !== 465 && process.env.MAIL_ALLOW_PRIVATE !== '1', // 587: STARTTLS before the password
     tls: { servername: smtpTarget.servername }, name: undefined,
     connectionTimeout: 20_000, greetingTimeout: 15_000, socketTimeout: 60_000,
   });
@@ -455,6 +456,7 @@ export async function testMailbox() {
     const smtpTarget = await resolveMailServer(s.smtpHost, s.smtpPort, 'smtp');
     const transport = nodemailer.createTransport({
       host: smtpTarget.address, port: s.smtpPort, secure: s.smtpPort === 465, auth: { user: s.user, pass: s.password },
+      requireTLS: s.smtpPort !== 465 && process.env.MAIL_ALLOW_PRIVATE !== '1',
       tls: { servername: smtpTarget.servername },
       connectionTimeout: 20_000, greetingTimeout: 15_000,
     });

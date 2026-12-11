@@ -1,8 +1,63 @@
 // E-mail rules without network or database (used by mail.js and mail-routes.js, tested in test/features.test.js).
 // The mailbox itself lives on the mail server (IMAP): webmail and this app always show the same state.
 
-/** Go Trend's mailbox is at Hostinger (MX mx1/mx2.hostinger.com): IMAP 993 and SMTP 465, both SSL/TLS. */
+/** Used only until a company enters its own address (then the provider is detected, see providerFor). */
 export const MAIL_DEFAULTS = { imapHost: 'imap.hostinger.com', imapPort: 993, smtpHost: 'smtp.hostinger.com', smtpPort: 465 };
+
+/**
+ * Known mail providers. `domains`: addresses of the provider itself (x@gmail.com). `mx`: the provider's mail servers,
+ * to recognise a company domain hosted there (x@firma.de with MX at Google, IONOS, …). `login` says which password
+ * works: 'normal' (the mailbox password), 'app' (an app password, normal one refused), 'enable' (IMAP must be switched
+ * on in the provider's settings first), 'mailpw' (T-Online's separate e-mail password), 'oauth' (no password login at
+ * all any more: Microsoft). `sameAsMx`: the IMAP/SMTP server is the MX host itself (all-inkl, netcup).
+ */
+export const MAIL_PROVIDERS = [
+  { id: 'gmail', name: 'Gmail', domains: ['gmail.com', 'googlemail.com'], mx: ['google.com', 'googlemail.com'], imapHost: 'imap.gmail.com', imapPort: 993, smtpHost: 'smtp.gmail.com', smtpPort: 465, login: 'app', help: 'https://myaccount.google.com/apppasswords' },
+  { id: 'microsoft', name: 'Outlook / Hotmail / Microsoft 365', domains: ['outlook.com', 'outlook.de', 'hotmail.com', 'hotmail.de', 'hotmail.co.uk', 'live.com', 'live.de', 'msn.com'], mx: ['outlook.com'], imapHost: 'outlook.office365.com', imapPort: 993, smtpHost: 'smtp-mail.outlook.com', smtpPort: 587, login: 'oauth' },
+  { id: 'gmx', name: 'GMX', domains: ['gmx.de', 'gmx.net', 'gmx.at', 'gmx.ch', 'gmx.com'], mx: ['gmx.net'], imapHost: 'imap.gmx.net', imapPort: 993, smtpHost: 'mail.gmx.net', smtpPort: 587, login: 'enable' },
+  { id: 'webde', name: 'WEB.DE', domains: ['web.de'], mx: ['web.de'], imapHost: 'imap.web.de', imapPort: 993, smtpHost: 'smtp.web.de', smtpPort: 587, login: 'enable' },
+  { id: 'tonline', name: 'T-Online', domains: ['t-online.de', 'magenta.de'], mx: ['t-online.de'], imapHost: 'secureimap.t-online.de', imapPort: 993, smtpHost: 'securesmtp.t-online.de', smtpPort: 465, login: 'mailpw' },
+  { id: 'ionos', name: 'IONOS', domains: ['ionos.de', 'online.de'], mx: ['ionos.de', 'ionos.com', 'kundenserver.de', 'perfora.net'], imapHost: 'imap.ionos.de', imapPort: 993, smtpHost: 'smtp.ionos.de', smtpPort: 465, login: 'normal' },
+  { id: 'strato', name: 'STRATO', domains: ['strato.de'], mx: ['rzone.de', 'strato.de'], imapHost: 'imap.strato.de', imapPort: 993, smtpHost: 'smtp.strato.de', smtpPort: 465, login: 'normal' },
+  { id: 'hostinger', name: 'Hostinger', domains: [], mx: ['hostinger.com', 'hostinger.de'], imapHost: 'imap.hostinger.com', imapPort: 993, smtpHost: 'smtp.hostinger.com', smtpPort: 465, login: 'normal' },
+  { id: 'yahoo', name: 'Yahoo', domains: ['yahoo.com', 'yahoo.de', 'ymail.com', 'rocketmail.com'], mx: ['yahoodns.net'], imapHost: 'imap.mail.yahoo.com', imapPort: 993, smtpHost: 'smtp.mail.yahoo.com', smtpPort: 465, login: 'app', help: 'https://login.yahoo.com/account/security' },
+  { id: 'icloud', name: 'iCloud', domains: ['icloud.com', 'me.com', 'mac.com'], mx: ['icloud.com'], imapHost: 'imap.mail.me.com', imapPort: 993, smtpHost: 'smtp.mail.me.com', smtpPort: 587, login: 'app', help: 'https://account.apple.com' },
+  { id: 'zoho', name: 'Zoho Mail', domains: ['zoho.eu', 'zohomail.eu'], mx: ['zoho.eu'], imapHost: 'imap.zoho.eu', imapPort: 993, smtpHost: 'smtp.zoho.eu', smtpPort: 465, login: 'app' },
+  { id: 'zoho-com', name: 'Zoho Mail', domains: ['zoho.com', 'zohomail.com'], mx: ['zoho.com', 'zohomail.com'], imapHost: 'imap.zoho.com', imapPort: 993, smtpHost: 'smtp.zoho.com', smtpPort: 465, login: 'app' },
+  { id: 'mailboxorg', name: 'mailbox.org', domains: ['mailbox.org'], mx: ['mailbox.org'], imapHost: 'imap.mailbox.org', imapPort: 993, smtpHost: 'smtp.mailbox.org', smtpPort: 465, login: 'normal' },
+  { id: 'posteo', name: 'Posteo', domains: ['posteo.de', 'posteo.net'], mx: ['posteo.de'], imapHost: 'posteo.de', imapPort: 993, smtpHost: 'posteo.de', smtpPort: 465, login: 'normal' },
+  { id: 'hetzner', name: 'Hetzner', domains: [], mx: ['your-server.de'], imapHost: 'mail.your-server.de', imapPort: 993, smtpHost: 'mail.your-server.de', smtpPort: 465, login: 'normal' },
+  { id: 'allinkl', name: 'ALL-INKL', domains: [], mx: ['kasserver.com'], sameAsMx: true, imapPort: 993, smtpPort: 465, login: 'normal' },
+  { id: 'netcup', name: 'netcup', domains: [], mx: ['netcup.net'], sameAsMx: true, imapPort: 993, smtpPort: 465, login: 'normal' },
+];
+
+const endsWithDomain = (host, d) => host === d || host.endsWith(`.${d}`);
+
+/**
+ * Server settings for an address: from its own domain, else from the domain's MX hosts (given by the caller, who
+ * did the DNS lookup), else a guess (imap./smtp. + domain) that the user should check.
+ */
+export function providerFor(email, mxHosts = []) {
+  const domain = String(email || '').trim().toLowerCase().split('@')[1] || '';
+  const pick = (p, mxHost) => ({
+    // viaMx: a company domain hosted by the provider (e.g. Google Workspace), not the provider's own addresses
+    provider: { id: p.id, name: p.name, login: p.login, help: p.help || '', viaMx: !!mxHost },
+    imapHost: p.sameAsMx ? mxHost : p.imapHost, imapPort: p.imapPort,
+    smtpHost: p.sameAsMx ? mxHost : p.smtpHost, smtpPort: p.smtpPort, guessed: false,
+  });
+  const byDomain = MAIL_PROVIDERS.find((p) => p.domains.includes(domain));
+  if (byDomain) return pick(byDomain);
+  for (const raw of mxHosts) {
+    const mx = String(raw || '').toLowerCase().replace(/\.$/, '');
+    const p = MAIL_PROVIDERS.find((x) => x.mx.some((d) => endsWithDomain(mx, d)));
+    if (p && (!p.sameAsMx || validHost(mx))) return pick(p, mx);
+  }
+  if (!validHost(domain)) return null;
+  return { provider: null, imapHost: `imap.${domain}`, imapPort: 993, smtpHost: `smtp.${domain}`, smtpPort: 465, guessed: true };
+}
+
+/** Domains whose provider is known without asking the DNS. */
+export const knownMailDomain = (domain) => MAIL_PROVIDERS.some((p) => p.domains.includes(String(domain || '').toLowerCase()));
 
 const HOST = /^(?=.{1,253}$)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/;
 export const validHost = (h) => HOST.test(String(h || '').trim().toLowerCase());
