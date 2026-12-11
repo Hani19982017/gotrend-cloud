@@ -6,7 +6,7 @@ services:
     name: gotrend-cloud
     runtime: node
     region: frankfurt
-    plan: standard # 1 CPU / 2 GB — enough for the first ~1,000 companies
+    plan: starter # 0.5 CPU / 512 MB for testing. Before real customers: standard (1 CPU / 2 GB, enough for ~1,000 companies)
     buildCommand: npm ci --include=dev && npm run build
     startCommand: npm start
     healthCheckPath: /api/health
@@ -74,4 +74,4 @@ services:
     disk:
       name: gotrend-cloud-data
       mountPath: /var/data
-      sizeGB: 20
+      sizeGB: 5 # can be made bigger later (never smaller); 20 GB for production
