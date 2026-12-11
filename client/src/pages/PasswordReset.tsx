@@ -1,0 +1,86 @@
+import React, { useState } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
+import { KeyRound, MailCheck } from 'lucide-react';
+import { api } from '../lib/api';
+import { Button, Field, ErrorBox } from '../components/ui';
+import { AuthShell } from './Login';
+import { tr } from '../lib/i18n';
+
+export function Forgot() {
+  const [email, setEmail] = useState('');
+  const [sent, setSent] = useState(false);
+  const [err, setErr] = useState<unknown>(null);
+  const [busy, setBusy] = useState(false);
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    setErr(null);
+    try {
+      await api('/auth/forgot', { body: { email } });
+      setSent(true);
+    } catch (e2) {
+      setErr(e2);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <AuthShell>
+      {sent ? (
+        <div className="text-center">
+          <MailCheck className="mx-auto mb-3 size-10 text-emerald-500" />
+          <h1 className="text-lg font-bold">{tr('شيك على إيميلك')}</h1>
+          <p className="mt-1 text-sm text-gray-500">{tr('إذا الإيميل مسجّل عنا، بعتنالك رابط لتعمل كلمة سر جديدة. الرابط صالح لساعة.')}</p>
+          <Link to="/login" className="mt-5 inline-block font-semibold text-brand-600">{tr('رجوع للدخول')}</Link>
+        </div>
+      ) : (
+        <form onSubmit={submit} className="space-y-3.5">
+          <h1 className="text-xl font-bold">{tr('نسيت كلمة السر؟')}</h1>
+          <p className="text-sm text-gray-500">{tr('اكتب إيميلك وبنبعتلك رابط.')}</p>
+          <Field label={tr('الإيميل')}>
+            <input className="field" type="email" dir="ltr" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="username" required />
+          </Field>
+          {err ? <ErrorBox error={err} /> : null}
+          <Button type="submit" block size="lg" loading={busy}>{tr('ابعت الرابط')}</Button>
+          <div className="text-center"><Link to="/login" className="text-sm font-semibold text-brand-600">{tr('رجوع للدخول')}</Link></div>
+        </form>
+      )}
+    </AuthShell>
+  );
+}
+
+export function Reset({ onDone }: { onDone: () => void }) {
+  const [params] = useSearchParams();
+  const [pw, setPw] = useState({ password: '', password2: '' });
+  const [err, setErr] = useState<unknown>(null);
+  const [busy, setBusy] = useState(false);
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (pw.password !== pw.password2) return setErr(new Error(tr('كلمتين السر مو متطابقين')));
+    setBusy(true);
+    setErr(null);
+    try {
+      await api('/auth/reset', { body: { token: params.get('token') || '', password: pw.password } });
+      onDone();
+    } catch (e2) {
+      setErr(e2);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <AuthShell>
+      <form onSubmit={submit} className="space-y-3.5">
+        <h1 className="text-xl font-bold">{tr('كلمة سر جديدة')}</h1>
+        <Field label={tr('كلمة السر الجديدة')} hint={tr('٨ أحرف على الأقل')}>
+          <input className="field" type="password" dir="ltr" autoComplete="new-password" value={pw.password} onChange={(e) => setPw({ ...pw, password: e.target.value })} required minLength={8} />
+        </Field>
+        <Field label={tr('أعدها')}>
+          <input className="field" type="password" dir="ltr" autoComplete="new-password" value={pw.password2} onChange={(e) => setPw({ ...pw, password2: e.target.value })} required />
+        </Field>
+        {err ? <ErrorBox error={err} /> : null}
+        <Button type="submit" block size="lg" loading={busy} icon={<KeyRound className="size-4.5" />}>{tr('حفظ ودخول')}</Button>
+      </form>
+    </AuthShell>
+  );
+}

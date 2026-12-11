@@ -1,0 +1,111 @@
+import React, { Suspense, lazy, useEffect } from 'react';
+import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
+import { useQuery } from '@tanstack/react-query';
+import { api } from './lib/api';
+import Layout from './components/Layout';
+import { Loading } from './components/ui';
+import Login from './pages/Login';
+import MonthPage from './pages/Month';
+import FolderPage from './pages/Folder';
+import EntryPage from './pages/Entry';
+import InvoicesPage from './pages/Invoices';
+import ClientsPage from './pages/Clients';
+import ClientDetail from './pages/ClientDetail';
+import SettingsPage from './pages/Settings';
+import RemindersPage from './pages/Reminders';
+import { currentYm } from './lib/format';
+import { tr } from './lib/i18n';
+import { startNative } from './lib/native';
+import type { AuthState } from './lib/types';
+
+const InvoiceEditor = lazy(() => import('./pages/InvoiceEditor'));
+const InvoiceView = lazy(() => import('./pages/InvoiceView'));
+const SettingsSection = lazy(() => import('./pages/SettingsSections'));
+const ReportsPage = lazy(() => import('./pages/Reports'));
+const MailPage = lazy(() => import('./pages/Mail'));
+const DocumentsPage = lazy(() => import('./pages/Documents'));
+const DocumentView = lazy(() => import('./pages/DocumentView'));
+const BillingPage = lazy(() => import('./pages/Billing'));
+const Paywall = lazy(() => import('./pages/Billing').then((m) => ({ default: m.Paywall })));
+const AdminPage = lazy(() => import('./pages/Admin'));
+const Signup = lazy(() => import('./pages/Signup'));
+const Forgot = lazy(() => import('./pages/PasswordReset').then((m) => ({ default: m.Forgot })));
+const Reset = lazy(() => import('./pages/PasswordReset').then((m) => ({ default: m.Reset })));
+const LegalPage = lazy(() => import('./pages/Legal'));
+
+const PUBLIC = ['/login', '/signup', '/forgot', '/reset'];
+
+export default function App() {
+  const nav = useNavigate();
+  const loc = useLocation();
+  const auth = useQuery<AuthState>({ queryKey: ['auth'], queryFn: () => api('/auth/state'), staleTime: 60_000 });
+
+  useEffect(() => {
+    const h = () => auth.refetch();
+    window.addEventListener('gt:unauthorized', h);
+    return () => window.removeEventListener('gt:unauthorized', h);
+  }, [auth]);
+
+  const user = auth.data?.user;
+  useEffect(() => {
+    if (!auth.data) return;
+    const isPublic = PUBLIC.includes(loc.pathname);
+    const isLegal = loc.pathname.startsWith('/legal/');
+    if (!user && !isPublic && !isLegal) nav('/login', { replace: true });
+    if (user && isPublic) nav('/', { replace: true });
+  }, [auth.data, user, loc.pathname, nav]);
+
+  // Inside the iPhone / Android app: keep the phone's alarms in step with the reminders
+  useEffect(() => { if (user) startNative((url) => nav(url)); }, [user, nav]);
+
+  if (auth.isLoading) return <Loading />;
+  if (auth.isError) return <div className="p-6 text-center text-red-600">{tr('ما قدرت اتصل بالخادم. جرّب تحدّث الصفحة.')}</div>;
+
+  const locked = user && auth.data?.tenant?.access === 'locked';
+  const done = () => auth.refetch();
+
+  return (
+    <Suspense fallback={<Loading />}>
+      <Routes>
+        <Route path="/login" element={<Login state={auth.data} onDone={done} />} />
+        <Route path="/signup" element={<Signup onDone={done} />} />
+        <Route path="/forgot" element={<Forgot />} />
+        <Route path="/reset" element={<Reset onDone={done} />} />
+        <Route path="/legal/:page" element={<LegalPage />} />
+        {user && locked && (
+          <>
+            <Route path="/billing" element={<div className="mx-auto max-w-2xl px-4 py-6"><BillingPage /></div>} />
+            <Route path="*" element={<Paywall state={auth.data!} />} />
+          </>
+        )}
+        {user && !locked && (
+          <Route element={<Layout />}>
+            <Route index element={<Navigate to="/month" replace />} />
+            <Route path="/month" element={<Navigate to={`/month/${currentYm()}`} replace />} />
+            <Route path="/month/:ym" element={<MonthPage />} />
+            <Route path="/month/:ym/:folder" element={<FolderPage />} />
+            <Route path="/entry/new" element={<EntryPage />} />
+            <Route path="/entry/:id" element={<EntryPage />} />
+            <Route path="/reminders" element={<RemindersPage />} />
+            <Route path="/documents" element={<DocumentsPage />} />
+            <Route path="/documents/:id" element={<DocumentView />} />
+            <Route path="/invoices" element={<InvoicesPage />} />
+            <Route path="/invoices/new" element={<InvoiceEditor />} />
+            <Route path="/invoices/:id" element={<InvoiceView />} />
+            <Route path="/invoices/:id/edit" element={<InvoiceEditor />} />
+            <Route path="/reports" element={<ReportsPage />} />
+            <Route path="/mail" element={<MailPage />} />
+            <Route path="/clients" element={<ClientsPage />} />
+            <Route path="/clients/:id" element={<ClientDetail />} />
+            <Route path="/billing" element={<BillingPage />} />
+            <Route path="/admin" element={user.isAdmin ? <AdminPage /> : <Navigate to="/month" replace />} />
+            <Route path="/settings" element={<SettingsPage user={user} />} />
+            <Route path="/settings/:section" element={<SettingsSection />} />
+            <Route path="*" element={<Navigate to="/month" replace />} />
+          </Route>
+        )}
+        <Route path="*" element={<Loading />} />
+      </Routes>
+    </Suspense>
+  );
+}

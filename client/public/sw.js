@@ -1,0 +1,37 @@
+// Service worker: makes the app installable and shows reminder notifications (web push).
+// No caching of data — everything always comes fresh from the server so nothing gets lost or stale.
+self.addEventListener('install', () => self.skipWaiting());
+self.addEventListener('activate', (e) => e.waitUntil(self.clients.claim()));
+self.addEventListener('fetch', () => {});
+
+self.addEventListener('push', (event) => {
+  let data = {};
+  try { data = event.data ? event.data.json() : {}; } catch { data = { title: event.data && event.data.text() }; }
+  const title = data.title || 'Go.Trend';
+  event.waitUntil(self.registration.showNotification(title, {
+    body: data.body || '',
+    icon: '/icon-192.png',
+    badge: '/icon-192.png',
+    tag: data.tag || undefined,
+    renotify: !!data.tag,
+    requireInteraction: true,
+    vibrate: [200, 100, 200, 100, 400],
+    data: { url: data.url || '/reminders' },
+  }));
+});
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const url = (event.notification.data && event.notification.data.url) || '/reminders';
+  event.waitUntil((async () => {
+    const all = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    for (const c of all) {
+      if ('focus' in c) {
+        await c.focus();
+        if ('navigate' in c) return c.navigate(url);
+        return undefined;
+      }
+    }
+    return self.clients.openWindow(url);
+  })());
+});

@@ -1,0 +1,399 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { Router } from 'express';
+import { ZipArchive } from 'archiver';
+import PDFDocument from 'pdfkit';
+import { db, filesDir, invoicesDir, backupsDir, TMP_DIR, storedPath } from './db.js';
+import { getSettings } from './settings.js';
+import { monthData } from './routes.js';
+import { getInvoicePdf, parseInvoice } from './invoices.js';
+import { registerFonts, pdfToBuffer, safeHex } from './pdf/common.js';
+import { wrap, assertYm, fmtEur, fmtNum, fmtDate, safeFileName, audit, todayBerlin } from './util.js';
+import { vatPart } from './ledger.js';
+
+export const exportRouter = Router();
+
+const MONTHS_DE = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'];
+const FOLDER_DIRS = {
+  invoices: '01_Ausgangsrechnungen',
+  income: '01_Ausgangsrechnungen',
+  purchase: '02_Einkaeufe',
+  subscription: '03_Abonnements_Fixkosten',
+  other: '04_Sonstige_Ausgaben',
+  bank: '05_Kontoauszug',
+  loan: '06_Darlehen',
+};
+const FOLDER_LABEL = {
+  income: 'Einnahme (extern)',
+  purchase: 'Einkauf',
+  subscription: 'Abo / Fixkosten',
+  other: 'Sonstige Ausgabe',
+  bank: 'Kontoauszug',
+  loan: 'Darlehen',
+};
+const loanLabel = (e) => (e.loan_kind === 'repaid' ? 'Darlehen – Rückzahlung' : 'Darlehen – erhalten');
+const METHOD_DE = { card: 'Karte', bank: 'Überweisung', cash: 'Bar', paypal: 'PayPal', other: 'Sonstige' };
+
+export function monthLabel(ym) {
+  const [y, m] = ym.split('-').map(Number);
+  return `${MONTHS_DE[m - 1]} ${y}`;
+}
+
+function extOf(mime) {
+  return { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/heic': 'heic', 'image/heif': 'heif', 'application/pdf': 'pdf' }[mime] || 'bin';
+}
+
+// Decide file names for every entry file so CSV, PDF and ZIP agree
+function planFiles(data) {
+  const plan = [];
+  const used = new Set();
+  const unique = (dir, name) => {
+    let candidate = name;
+    let i = 2;
+    while (used.has(`${dir}/${candidate}`)) {
+      candidate = name.replace(/(\.[a-z0-9]+)$/i, `_${i}$1`);
+      i++;
+    }
+    used.add(`${dir}/${candidate}`);
+    return candidate;
+  };
+  for (const inv of data.invoices) {
+    const cl = inv.client?.company || inv.client?.contact || '';
+    const name = unique(FOLDER_DIRS.invoices, `${safeFileName(inv.number)}_${safeFileName(cl, 40)}.pdf`);
+    plan.push({ type: 'invoice', id: inv.id, dir: FOLDER_DIRS.invoices, name });
+    inv.zipName = name;
+  }
+  for (const folder of ['income', 'purchase', 'subscription', 'other', 'bank', 'loan']) {
+    for (const e of data.entries[folder] || []) {
+      e.zipNames = [];
+      const amount = e.amount_cents ? `_${fmtNum(e.amount_cents)}EUR` : '';
+      const base = `${e.date}_${safeFileName(e.vendor || FOLDER_LABEL[folder], 40)}${amount}`;
+      e.files.forEach((f, idx) => {
+        const suffix = e.files.length > 1 ? `_Teil${idx + 1}` : '';
+        const name = unique(FOLDER_DIRS[folder], `${base}${suffix}.${extOf(f.mime)}`);
+        plan.push({ type: 'file', id: f.id, dir: FOLDER_DIRS[folder], name });
+        e.zipNames.push(name);
+      });
+    }
+  }
+  return plan;
+}
+
+function csvEscape(v) {
+  const s = String(v ?? '');
+  return /[;"\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+}
+
+function buildCsv(data) {
+  const head = ['Datum', 'Belegnummer', 'Art', 'Geschäftspartner', 'Beschreibung', 'Netto', 'USt-Satz', 'USt', 'Einnahme (brutto)', 'Ausgabe (brutto)',
+    'Zahlungsart', 'Status', 'Datei', 'Notiz für die Steuerberatung'];
+  const rows = [head];
+  for (const inv of data.invoices) {
+    const kind = inv.kind === 'storno' ? 'Stornorechnung' : 'Ausgangsrechnung';
+    const status = inv.kind === 'storno' ? 'Storno' : inv.status === 'paid' ? `Bezahlt ${fmtDate(inv.paid_date)}` : inv.status === 'cancelled' ? 'Storniert' : 'Offen';
+    rows.push([fmtDate(inv.issue_date), inv.number, kind, inv.client?.company || inv.client?.contact || '', inv.title || '',
+      fmtNum(inv.net_cents), inv.tax_cents ? '' : '0 %', fmtNum(inv.tax_cents), fmtNum(inv.total_cents), '', 'Überweisung', status, inv.zipName, inv.internal_note || '']);
+  }
+  for (const folder of ['income', 'purchase', 'subscription', 'other', 'bank', 'loan']) {
+    for (const e of data.entries[folder] || []) {
+      const isIncome = folder === 'income';
+      const isBank = folder === 'bank';
+      const isLoan = folder === 'loan';
+      const rate = Number(e.vat_rate) || 0;
+      const vat = rate ? vatPart(e.amount_cents, rate) : 0;
+      const art = isLoan ? loanLabel(e) : FOLDER_LABEL[folder];
+      const desc = [e.description, isLoan && e.due_date ? `Rückzahlung bis ${fmtDate(e.due_date)}` : ''].filter(Boolean).join(' – ');
+      rows.push([fmtDate(e.date), '', art, e.vendor, desc,
+        rate ? fmtNum(e.amount_cents - vat) : '', e.vat_rate === null || e.vat_rate === undefined ? '' : `${rate} %`, rate ? fmtNum(vat) : '',
+        isIncome ? fmtNum(e.amount_cents) : '', !isIncome && !isBank && !isLoan ? fmtNum(e.amount_cents) : '',
+        METHOD_DE[e.payment_method] || '', isLoan || isBank ? (e.files.length ? 'Beleg vorhanden' : '') : e.files.length ? 'Beleg vorhanden' : 'BELEG FEHLT',
+        (e.zipNames || []).join(', '), e.notes || '']);
+    }
+  }
+  rows.push([]);
+  rows.push(['', '', 'Summe Einnahmen', '', '', '', '', '', fmtNum(data.totals.income_cents), '', '', '', '', '']);
+  rows.push(['', '', 'Summe Ausgaben', '', '', '', '', '', '', fmtNum(data.totals.expenses_cents), '', '', '', '']);
+  if (data.totals.loan_received_cents || data.totals.loan_repaid_cents) {
+    rows.push(['', '', 'Darlehen erhalten (keine Einnahme)', '', '', '', '', '', fmtNum(data.totals.loan_received_cents), '', '', '', '', '']);
+    rows.push(['', '', 'Darlehen zurückgezahlt (keine Ausgabe)', '', '', '', '', '', '', fmtNum(data.totals.loan_repaid_cents), '', '', '', '']);
+  }
+  if (data.note) rows.push(['', '', 'Hinweis zum Monat', '', data.note, '', '', '', '', '', '', '', '', '']);
+  return '\ufeff' + rows.map((r) => r.map(csvEscape).join(';')).join('\r\n');
+}
+
+async function buildSummaryPdf(data, settings) {
+  const doc = new PDFDocument({ size: 'A4', margins: { top: 50, bottom: 40, left: 50, right: 50 }, bufferPages: true,
+    info: { Title: `Monatsübersicht ${monthLabel(data.ym)}`, Author: settings.company.name } });
+  registerFonts(doc, 'inter');
+  const accent = safeHex(settings.invoice.accentColor);
+  const W = 595.28 - 100;
+  const dark = '#111827';
+  const mid = '#6b7280';
+  let y = 50;
+  const text = (s, x, yy, o = {}) => {
+    doc.font(o.font || 'R').fontSize(o.size || 9).fillColor(o.color || dark).text(String(s ?? ''), x, yy, { width: o.width, align: o.align || 'left', lineBreak: o.lineBreak ?? true });
+  };
+  const ensure = (h) => { if (y + h > 790) { doc.addPage(); y = 50; } };
+
+  text(settings.company.name, 50, y, { font: 'B', size: 11, color: accent });
+  text(`Erstellt am ${fmtDate(todayBerlin())}`, 50, y, { size: 8, color: mid, width: W, align: 'right' });
+  y += 22;
+  text(`Buchhaltungsunterlagen ${monthLabel(data.ym)}`, 50, y, { font: 'B', size: 18 });
+  y += 28;
+  const c = settings.company;
+  text([c.owner && `Inhaberin/Inhaber: ${c.owner}`, `${c.street}, ${c.zip} ${c.city}`, c.vatId && `USt-IdNr.: ${c.vatId}`, c.taxNumber && `Steuernr.: ${c.taxNumber}`,
+    settings.tax.mode === 'kleinunternehmer' ? 'Besteuerung: Kleinunternehmer gem. § 19 UStG' : 'Besteuerung: Regelbesteuerung'].filter(Boolean).join('\n'), 50, y, { size: 8.5, color: mid, width: W });
+  y = doc.y + 16;
+
+  // Totals boxes
+  const boxes = [
+    ['Einnahmen', data.totals.income_cents],
+    ['Ausgaben', data.totals.expenses_cents],
+    ['Ergebnis (vorläufig)', data.totals.profit_cents],
+  ];
+  const bw = (W - 20) / 3;
+  boxes.forEach(([label, cents], i) => {
+    const x = 50 + i * (bw + 10);
+    doc.save().roundedRect(x, y, bw, 52, 6).fill(i === 2 ? accent : '#f3f4f6').restore();
+    text(label, x + 12, y + 10, { size: 8.5, color: i === 2 ? '#ffffff' : mid, width: bw - 24 });
+    text(fmtEur(cents), x + 12, y + 25, { font: 'B', size: 14, color: i === 2 ? '#ffffff' : dark, width: bw - 24 });
+  });
+  y += 70;
+
+  // Notes for the accountant: month note + every note written on a receipt, invoice or loan of this month
+  const noteLines = [];
+  if (data.note && data.note.trim()) noteLines.push({ head: 'Hinweis zum Monat', body: data.note.trim() });
+  for (const inv of data.invoices) {
+    if (inv.internal_note && inv.internal_note.trim()) noteLines.push({ head: `${fmtDate(inv.issue_date)} · ${inv.number} · ${inv.client?.company || inv.client?.contact || ''} · ${fmtEur(inv.total_cents)}`, body: inv.internal_note.trim() });
+  }
+  for (const folder of ['income', 'purchase', 'subscription', 'other', 'bank', 'loan']) {
+    for (const e of data.entries[folder] || []) {
+      if (!e.notes || !e.notes.trim()) continue;
+      const art = folder === 'loan' ? loanLabel(e) : FOLDER_LABEL[folder];
+      const due = folder === 'loan' && e.due_date ? ` · Rückzahlung bis ${fmtDate(e.due_date)}` : '';
+      noteLines.push({ head: `${fmtDate(e.date)} · ${art} · ${e.vendor || ''}${e.amount_cents ? ` · ${fmtEur(e.amount_cents)}` : ''}${due}`, body: e.notes.trim() });
+    }
+  }
+  if (noteLines.length) {
+    const inner = W - 28;
+    ensure(60);
+    text('Hinweise & Notizen für die Steuerberatung', 50, y, { font: 'B', size: 11.5, color: '#1e1b4b' });
+    y += 19;
+    for (const n of noteLines) {
+      const h = doc.font('B').fontSize(8.2).heightOfString(n.head, { width: inner }) + doc.font('R').fontSize(8.8).heightOfString(n.body, { width: inner }) + 14;
+      ensure(h + 4);
+      doc.save().roundedRect(50, y, W, h, 5).fill('#eef2ff').restore();
+      doc.save().rect(50, y, 3.5, h).fill(accent).restore();
+      text(n.head, 62, y + 6, { font: 'B', size: 8.2, color: '#3730a3', width: inner });
+      text(n.body, 62, doc.y + 1, { size: 8.8, color: dark, width: inner });
+      y += h + 5;
+    }
+    y += 10;
+  }
+
+  const missing = [];
+  for (const f of ['purchase', 'subscription', 'other', 'income']) for (const e of data.entries[f]) if (!e.files.length) missing.push(e);
+  const missSubs = data.subscriptions.filter((s) => !s.entry_id);
+  if (missing.length || missSubs.length || !data.checks.bankStatement) {
+    const lines = [];
+    if (!data.checks.bankStatement) lines.push('• Kontoauszug für diesen Monat fehlt noch.');
+    for (const e of missing) lines.push(`• Beleg fehlt: ${fmtDate(e.date)} ${e.vendor || ''} ${fmtEur(e.amount_cents)}`);
+    for (const s of missSubs) lines.push(`• Abo ohne Beleg: ${s.name} (${fmtEur(s.amount_cents)})`);
+    const h = lines.length * 12 + 26;
+    ensure(h);
+    doc.save().roundedRect(50, y, W, h, 6).fill('#fef3c7').restore();
+    text('Hinweise', 62, y + 9, { font: 'B', size: 9, color: '#92400e' });
+    text(lines.join('\n'), 62, y + 23, { size: 8.5, color: '#78350f', width: W - 24 });
+    y += h + 14;
+  }
+
+  const section = (title, rows, cols, sumLabel, sumCents) => {
+    ensure(60);
+    text(title, 50, y, { font: 'B', size: 11.5 });
+    y += 18;
+    let x = 50;
+    doc.save().rect(50, y - 3, W, 16).fill('#f3f4f6').restore();
+    for (const col of cols) { text(col.h, x + 4, y, { font: 'M', size: 7.8, color: mid, width: col.w - 8, align: col.a }); x += col.w; }
+    y += 17;
+    if (!rows.length) { text('Keine Einträge', 54, y, { size: 8.5, color: mid }); y += 16; }
+    for (const r of rows) {
+      doc.font('R').fontSize(8.3);
+      const h = Math.max(...cols.map((col, i) => doc.heightOfString(String(r[i] ?? ''), { width: col.w - 8 }))) + 6;
+      ensure(h);
+      x = 50;
+      cols.forEach((col, i) => { text(r[i], x + 4, y, { size: 8.3, width: col.w - 8, align: col.a, color: String(r[i]).includes('FEHLT') ? '#b91c1c' : dark }); x += col.w; });
+      y += h;
+      doc.save().moveTo(50, y - 2).lineTo(50 + W, y - 2).lineWidth(0.4).strokeColor('#e5e7eb').stroke().restore();
+    }
+    if (sumLabel) {
+      text(sumLabel, 50, y + 2, { font: 'B', size: 9, width: W - 110 });
+      text(fmtEur(sumCents), 50 + W - 110, y + 2, { font: 'B', size: 9, width: 106, align: 'right' });
+      y += 18;
+    }
+    y += 12;
+  };
+
+  const invCols = [{ h: 'Datum', w: 60 }, { h: 'Nummer', w: 82 }, { h: 'Kunde', w: 150 }, { h: 'Status', w: 93 }, { h: 'Betrag', w: W - 385, a: 'right' }];
+  const invRows = data.invoices.map((i) => [fmtDate(i.issue_date), i.number, [i.client?.company || i.client?.contact || '', i.internal_note ? `Notiz: ${i.internal_note}` : ''].filter(Boolean).join('\n'),
+    i.kind === 'storno' ? 'Stornorechnung' : i.status === 'paid' ? 'Bezahlt' : i.status === 'cancelled' ? 'Storniert' : 'Offen', fmtEur(i.total_cents)]);
+  for (const e of data.entries.income) invRows.push([fmtDate(e.date), 'extern', e.vendor, e.files.length ? 'Beleg anbei' : 'BELEG FEHLT', fmtEur(e.amount_cents)]);
+  section('Einnahmen – Ausgangsrechnungen', invRows, invCols, 'Summe Einnahmen', data.totals.income_cents);
+
+  const eCols = [{ h: 'Datum', w: 60 }, { h: 'Lieferant', w: 120 }, { h: 'Beschreibung', w: 140 }, { h: 'Zahlung', w: 65 }, { h: 'Beleg', w: 45 }, { h: 'Betrag', w: W - 430, a: 'right' }];
+  const descOf = (e) => [e.description, e.vat_rate ? `enth. ${e.vat_rate} % USt: ${fmtEur(vatPart(e.amount_cents, e.vat_rate))}` : '', e.notes ? `Notiz: ${e.notes}` : ''].filter(Boolean).join('\n');
+  const eRows = (list) => list.map((e) => [fmtDate(e.date), e.vendor, descOf(e), METHOD_DE[e.payment_method] || '', e.files.length ? `${e.files.length} Datei${e.files.length > 1 ? 'en' : ''}` : 'FEHLT', fmtEur(e.amount_cents)]);
+  section('Ausgaben – Einkäufe', eRows(data.entries.purchase), eCols, 'Summe Einkäufe', data.totals.purchase_cents);
+  section('Ausgaben – Abonnements & Fixkosten', eRows(data.entries.subscription), eCols, 'Summe Abonnements', data.totals.subscription_cents);
+  section('Ausgaben – Sonstige', eRows(data.entries.other), eCols, 'Summe Sonstige', data.totals.other_cents);
+  section('Kontoauszug', data.entries.bank.map((e) => [fmtDate(e.date), e.vendor || 'Kontoauszug', descOf(e), '', e.files.length ? 'anbei' : 'FEHLT', '']), eCols);
+
+  const loansInMonth = data.entries.loan || [];
+  if (loansInMonth.length || (data.loans || []).length) {
+    const lCols = [{ h: 'Datum', w: 60 }, { h: 'Darlehensgeber', w: 115 }, { h: 'Art / Fälligkeit', w: 150 }, { h: 'Beleg', w: 50 }, { h: 'Betrag', w: W - 375, a: 'right' }];
+    const lRows = loansInMonth.map((e) => [fmtDate(e.date), e.vendor, [loanLabel(e), e.due_date ? `Rückzahlung bis ${fmtDate(e.due_date)}` : '', e.description, e.notes ? `Notiz: ${e.notes}` : ''].filter(Boolean).join('\n'),
+      e.files.length ? 'anbei' : '–', fmtEur(e.amount_cents)]);
+    section('Darlehen & Finanzierung (keine Einnahme / keine Ausgabe)', lRows, lCols);
+    const open = (data.loans || []).filter((l) => l.remaining_cents > 0);
+    if (open.length) {
+      section(`Offene Darlehen am ${fmtDate(data.monthEnd)}`, open.map((l) => [fmtDate(l.date), l.lender, [`erhalten ${fmtEur(l.amount_cents)}, zurück ${fmtEur(l.repaid_cents)}`,
+        l.due_date ? `fällig ${fmtDate(l.due_date)}` : 'ohne Fälligkeit', l.notes ? `Notiz: ${l.notes}` : ''].filter(Boolean).join('\n'), '', fmtEur(l.remaining_cents)]), lCols,
+      'Offen gesamt', open.reduce((sum, l) => sum + l.remaining_cents, 0));
+    }
+  }
+
+  const t = data.totals;
+  if (t.vat_out_cents || t.vat_in_cents || t.vat_in_not_deductible_cents) {
+    const vCols = [{ h: 'Umsatzsteuer', w: W - 110 }, { h: 'Betrag', w: 110, a: 'right' }];
+    const vRows = [
+      ...(data.vat?.out || []).map((l) => [`Umsatzsteuer ${l.rate} % auf ${fmtEur(l.base_cents)}`, fmtEur(l.tax_cents)]),
+      ...(data.vat?.in || []).map((l) => [`Vorsteuer ${l.rate} % aus Belegen`, fmtEur(l.tax_cents)]),
+    ];
+    if (t.vat_out_cents || t.vat_in_cents) vRows.push([t.vat_payable_cents >= 0 ? 'Zahllast (vorläufig)' : 'Erstattung (vorläufig)', fmtEur(Math.abs(t.vat_payable_cents))]);
+    if (t.vat_in_not_deductible_cents) vRows.push(['In Ausgaben enthaltene USt (Kleinunternehmer, nicht abziehbar)', fmtEur(t.vat_in_not_deductible_cents)]);
+    section('Umsatzsteuer (Übersicht)', vRows, vCols);
+  }
+
+  const range = doc.bufferedPageRange();
+  for (let i = 0; i < range.count; i++) {
+    doc.switchToPage(range.start + i);
+    doc.page.margins.bottom = 0;
+    doc.font('R').fontSize(7).fillColor(mid).text(`${settings.company.name} · ${monthLabel(data.ym)} · Seite ${i + 1} von ${range.count}`, 50, 815, { width: W, align: 'center', lineBreak: false });
+  }
+  return pdfToBuffer(doc);
+}
+
+exportRouter.get('/months/:ym/export', wrap(async (req, res) => {
+  const ym = assertYm(req.params.ym);
+  const settings = getSettings();
+  const data = monthData(ym);
+  const plan = planFiles(data);
+  const root = `GoTrend_Buchhaltung_${ym}`;
+  const summary = await buildSummaryPdf(data, settings);
+  const csv = buildCsv(data);
+
+  // Generate invoice PDFs before streaming so errors can still return JSON
+  const invoicePdfs = {};
+  for (const item of plan.filter((p) => p.type === 'invoice')) {
+    const inv = parseInvoice(db.prepare('SELECT * FROM invoices WHERE id = ?').get(item.id));
+    invoicePdfs[item.id] = await getInvoicePdf(inv);
+  }
+
+  res.setHeader('Content-Type', 'application/zip');
+  res.setHeader('Content-Disposition', `attachment; filename="${root}.zip"`);
+  res.setHeader('Cache-Control', 'no-store');
+  const zip = new ZipArchive({ zlib: { level: 6 } });
+  zip.on('error', (e) => { console.error(e); res.destroy(e); });
+  zip.pipe(res);
+  zip.append(summary, { name: `${root}/00_Monatsuebersicht_${ym}.pdf` });
+  zip.append(csv, { name: `${root}/00_Buchungsliste_${ym}.csv` });
+  for (const item of plan) {
+    if (item.type === 'invoice') {
+      zip.append(invoicePdfs[item.id], { name: `${root}/${item.dir}/${item.name}` });
+    } else {
+      const f = db.prepare('SELECT stored_name FROM files WHERE id = ?').get(item.id);
+      const p = f && storedPath(filesDir(), f.stored_name);
+      if (p && fs.existsSync(p) && fs.statSync(p).isFile()) zip.file(p, { name: `${root}/${item.dir}/${item.name}` });
+    }
+  }
+  await zip.finalize();
+  db.prepare("INSERT INTO months (ym, exported_at) VALUES (?, datetime('now')) ON CONFLICT(ym) DO UPDATE SET exported_at = excluded.exported_at").run(ym);
+  audit(req, 'export', 'month', null, ym);
+}));
+
+exportRouter.get('/months/:ym/summary.pdf', wrap(async (req, res) => {
+  const ym = assertYm(req.params.ym);
+  const data = monthData(ym);
+  planFiles(data);
+  const buf = await buildSummaryPdf(data, getSettings());
+  res.type('application/pdf').setHeader('Content-Disposition', `inline; filename="Monatsuebersicht_${ym}.pdf"`);
+  res.send(buf);
+}));
+
+/** Only the documents of a month (photos/PDFs of receipts, external invoices, bank statement, loans + our invoice PDFs). */
+exportRouter.get('/months/:ym/documents', wrap(async (req, res) => {
+  const ym = assertYm(req.params.ym);
+  const data = monthData(ym);
+  const plan = planFiles(data).filter((p) => p.type === 'file' || req.query.invoices !== '0');
+  const root = `GoTrend_Belege_${ym}`;
+  const invoicePdfs = {};
+  for (const item of plan.filter((p) => p.type === 'invoice')) {
+    const inv = parseInvoice(db.prepare('SELECT * FROM invoices WHERE id = ?').get(item.id));
+    invoicePdfs[item.id] = await getInvoicePdf(inv);
+  }
+  res.setHeader('Content-Type', 'application/zip');
+  res.setHeader('Content-Disposition', `attachment; filename="${root}.zip"`);
+  res.setHeader('Cache-Control', 'no-store');
+  const zip = new ZipArchive({ zlib: { level: 6 } });
+  zip.on('error', (e) => { console.error(e); res.destroy(e); });
+  zip.pipe(res);
+  let count = 0;
+  for (const item of plan) {
+    if (item.type === 'invoice') {
+      zip.append(invoicePdfs[item.id], { name: `${root}/${item.dir}/${item.name}` });
+      count++;
+    } else {
+      const f = db.prepare('SELECT stored_name FROM files WHERE id = ?').get(item.id);
+      const p = f && storedPath(filesDir(), f.stored_name);
+      if (p && fs.existsSync(p) && fs.statSync(p).isFile()) { zip.file(p, { name: `${root}/${item.dir}/${item.name}` }); count++; }
+    }
+  }
+  if (!count) zip.append(`Keine Belege im ${monthLabel(ym)}.\n`, { name: `${root}/LEER.txt` });
+  await zip.finalize();
+  audit(req, 'documents_download', 'month', null, ym);
+}));
+
+// ───────────── Backups ─────────────
+export async function snapshotDb(target) {
+  await db.backup(target);
+}
+
+/** Daily copy of the current company's database (stored files never change, so they are not copied). */
+export async function runDailyBackup(keep = Number(process.env.BACKUP_KEEP_DAYS || 14)) {
+  const dir = backupsDir();
+  const name = `gotrend_${todayBerlin()}.db`;
+  const target = path.join(dir, name);
+  if (!fs.existsSync(target)) await snapshotDb(target);
+  const files = fs.readdirSync(dir);
+  const daily = files.filter((f) => /^gotrend_\d{4}-\d{2}-\d{2}\.db$/.test(f)).sort();
+  for (const old of daily.slice(0, Math.max(0, daily.length - keep))) fs.rmSync(path.join(dir, old), { force: true });
+  const safety = files.filter((f) => /^sicherheit_.*\.db$/.test(f)).sort();
+  for (const old of safety.slice(0, Math.max(0, safety.length - 5))) fs.rmSync(path.join(dir, old), { force: true });
+}
+
+exportRouter.get('/backup', wrap(async (req, res) => {
+  const tmp = path.join(TMP_DIR, `export_${Date.now()}_${Math.random().toString(36).slice(2)}.db`);
+  await snapshotDb(tmp);
+  const name = `GoTrend_Sicherung_${todayBerlin()}`;
+  res.setHeader('Content-Type', 'application/zip');
+  res.setHeader('Content-Disposition', `attachment; filename="${name}.zip"`);
+  const zip = new ZipArchive({ zlib: { level: 6 } });
+  zip.on('error', (e) => res.destroy(e));
+  res.on('close', () => fs.rmSync(tmp, { force: true }));
+  zip.pipe(res);
+  zip.file(tmp, { name: `${name}/gotrend.db` });
+  zip.directory(filesDir(), `${name}/files`, (e) => (/\.(upload|tmp|logo)$/.test(e.name) ? false : e));
+  zip.directory(invoicesDir(), `${name}/invoices`);
+  zip.append('Wiederherstellen: In der App unter Einstellungen → Datensicherung → „Aus Sicherung wiederherstellen“ diese ZIP-Datei auswählen.\n', { name: `${name}/LIESMICH.txt` });
+  await zip.finalize();
+  audit(req, 'backup_download', 'system', null);
+}));

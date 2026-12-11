@@ -1,0 +1,268 @@
+// The platform database: customer companies (tenants), their users and sessions, the subscription state from Stripe,
+// push subscriptions, AI usage and the notification schedule. It never holds accounting data — that stays in each
+// company's own database (see db.js).
+import Database from 'better-sqlite3';
+import path from 'node:path';
+import fs from 'node:fs';
+import { DATA_DIR, runInTenant, tenantPaths, setOpenGate } from './db.js';
+
+export const TRIAL_DAYS = Number(process.env.TRIAL_DAYS || 14);
+/** Days a failed payment keeps access open while Stripe retries the charge. */
+export const PAST_DUE_GRACE_DAYS = Number(process.env.PAST_DUE_GRACE_DAYS || 10);
+
+const SCHEMA = `
+CREATE TABLE IF NOT EXISTS tenants (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'active',
+  trial_ends_at TEXT NOT NULL,
+  sub_status TEXT NOT NULL DEFAULT 'none',
+  stripe_customer_id TEXT UNIQUE,
+  stripe_subscription_id TEXT,
+  current_period_end TEXT,
+  cancel_at_period_end INTEGER NOT NULL DEFAULT 0,
+  past_due_since TEXT,
+  last_active_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  archived_at TEXT,
+  archive_file TEXT,
+  storage_bytes INTEGER NOT NULL DEFAULT 0,
+  digest_email INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  deleted_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_tenants_status ON tenants(status);
+CREATE TABLE IF NOT EXISTS users (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  tenant_id INTEGER NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  email TEXT NOT NULL UNIQUE COLLATE NOCASE,
+  password_hash TEXT NOT NULL,
+  role TEXT NOT NULL DEFAULT 'member',
+  is_admin INTEGER NOT NULL DEFAULT 0,
+  lang TEXT NOT NULL DEFAULT 'ar',
+  email_verified_at TEXT,
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  last_login_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_users_tenant ON users(tenant_id);
+CREATE TABLE IF NOT EXISTS sessions (
+  id TEXT PRIMARY KEY,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  expires_at TEXT NOT NULL,
+  user_agent TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
+CREATE TABLE IF NOT EXISTS password_resets (
+  token_hash TEXT PRIMARY KEY,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  expires_at TEXT NOT NULL,
+  used_at TEXT
+);
+CREATE TABLE IF NOT EXISTS push_subscriptions (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  tenant_id INTEGER NOT NULL,
+  endpoint TEXT NOT NULL UNIQUE,
+  p256dh TEXT NOT NULL,
+  auth TEXT NOT NULL,
+  session_id TEXT,
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
+CREATE INDEX IF NOT EXISTS idx_push_tenant ON push_subscriptions(tenant_id);
+CREATE TABLE IF NOT EXISTS ai_usage (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  tenant_id INTEGER NOT NULL,
+  user_id INTEGER,
+  at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  ym TEXT NOT NULL,
+  feature TEXT NOT NULL,
+  model TEXT NOT NULL,
+  input_tokens INTEGER NOT NULL DEFAULT 0,
+  output_tokens INTEGER NOT NULL DEFAULT 0,
+  cost_micro_usd INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_ai_usage_tenant ON ai_usage(tenant_id, ym);
+-- What to notify and when (filled from each tenant's reminders, invoices and documents; see reminders.js)
+CREATE TABLE IF NOT EXISTS schedule (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  tenant_id INTEGER NOT NULL,
+  key TEXT NOT NULL,
+  notify_at TEXT NOT NULL,
+  title TEXT NOT NULL,
+  body TEXT NOT NULL DEFAULT '',
+  url TEXT NOT NULL DEFAULT '/reminders',
+  sent_at TEXT,
+  UNIQUE (tenant_id, key)
+);
+CREATE INDEX IF NOT EXISTS idx_schedule_due ON schedule(sent_at, notify_at);
+CREATE TABLE IF NOT EXISTS stripe_events (
+  id TEXT PRIMARY KEY,
+  type TEXT NOT NULL,
+  received_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
+CREATE TABLE IF NOT EXISTS kv (
+  key TEXT PRIMARY KEY,
+  value TEXT NOT NULL
+);
+`;
+
+function open() {
+  const file = process.env.PLATFORM_DB || path.join(DATA_DIR, 'platform.db');
+  const d = new Database(file);
+  d.pragma('journal_mode = WAL');
+  d.pragma('foreign_keys = ON');
+  d.pragma('busy_timeout = 5000');
+  d.exec(SCHEMA);
+  // Columns added after the first release
+  const has = (table, col) => d.prepare(`PRAGMA table_info(${table})`).all().some((c) => c.name === col);
+  if (!has('users', 'email_verified_at')) d.exec('ALTER TABLE users ADD COLUMN email_verified_at TEXT');
+  if (!has('push_subscriptions', 'session_id')) d.exec('ALTER TABLE push_subscriptions ADD COLUMN session_id TEXT');
+  d.exec('CREATE INDEX IF NOT EXISTS idx_push_session ON push_subscriptions(session_id)');
+  return d;
+}
+
+export const pdb = open();
+
+// Only active companies may be opened. One being archived, archived or deleted is never opened (or re-created)
+// by a late request or a timer; see db.js.
+const statusStmt = pdb.prepare('SELECT status FROM tenants WHERE id = ?');
+setOpenGate((id) => statusStmt.get(id)?.status === 'active');
+
+export const nowIso = () => new Date().toISOString();
+const addDaysIso = (days, from = Date.now()) => new Date(from + days * 86400_000).toISOString();
+
+export function kvGet(key) {
+  const r = pdb.prepare('SELECT value FROM kv WHERE key = ?').get(key);
+  return r ? JSON.parse(r.value) : null;
+}
+export function kvSet(key, value) {
+  pdb.prepare('INSERT INTO kv (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').run(key, JSON.stringify(value));
+}
+
+export function getTenant(id) {
+  return pdb.prepare('SELECT * FROM tenants WHERE id = ?').get(Number(id)) || null;
+}
+
+export function adminEmails() {
+  return String(process.env.ADMIN_EMAILS || '').split(',').map((s) => s.trim().toLowerCase()).filter(Boolean);
+}
+
+/**
+ * Platform admin = the address is in ADMIN_EMAILS AND its owner proved it by opening a link sent to it (password
+ * reset). Anyone can type any address when signing up or adding a team member, so the address alone is not enough.
+ */
+export function isPlatformAdmin(user) {
+  return !!(user?.email_verified_at && adminEmails().includes(String(user.email || '').toLowerCase()));
+}
+
+/** Push subscriptions belong to a login: when the session ends (logout, password change), the device stops ringing. */
+export function dropOrphanPush() {
+  pdb.prepare('DELETE FROM push_subscriptions WHERE session_id IS NOT NULL AND session_id NOT IN (SELECT id FROM sessions)').run();
+}
+
+/**
+ * Creates a company with its owner. The company's database is created right away and its settings are filled with
+ * what the owner typed, so the first invoice already carries the right name.
+ */
+export function createTenant({ company, name, email, passwordHash, lang = 'ar', seed, legacy = false }) {
+  const trialEnds = addDaysIso(TRIAL_DAYS);
+  const create = pdb.transaction(() => {
+    const t = pdb.prepare('INSERT INTO tenants (name, trial_ends_at) VALUES (?, ?)').run(company, trialEnds);
+    const tenantId = Number(t.lastInsertRowid);
+    const u = pdb.prepare('INSERT INTO users (tenant_id, name, email, password_hash, role, lang) VALUES (?,?,?,?,?,?)')
+      .run(tenantId, name, email, passwordHash, 'owner', lang);
+    return { tenantId, userId: Number(u.lastInsertRowid) };
+  });
+  const ids = create();
+  try {
+    const adopted = legacy ? adoptLegacyData(ids.tenantId) : false;
+    runInTenant(ids.tenantId, () => seed?.({ ...ids, adopted }));
+  } catch (e) {
+    // Without its database the company cannot work: undo the sign-up completely.
+    pdb.prepare('DELETE FROM tenants WHERE id = ?').run(ids.tenantId);
+    fs.rmSync(tenantPaths(ids.tenantId).dir, { recursive: true, force: true });
+    throw e;
+  }
+  return ids;
+}
+
+/** Remembers that someone used the company (at most once per 10 minutes, it is only used for archiving). */
+export function touchTenant(id) {
+  const t = pdb.prepare('SELECT last_active_at FROM tenants WHERE id = ?').get(id);
+  if (!t) return;
+  if (Date.now() - Date.parse(t.last_active_at || 0) < 10 * 60_000) return;
+  pdb.prepare('UPDATE tenants SET last_active_at = ? WHERE id = ?').run(nowIso(), id);
+}
+
+/**
+ * What the company may do right now:
+ *  - 'trial'    : inside the free days, no subscription needed yet
+ *  - 'active'   : paid subscription (or Stripe trial running)
+ *  - 'grace'    : the last payment failed, Stripe is still retrying — everything works, a banner asks to fix it
+ *  - 'locked'   : trial over and no working subscription — only billing, export and account deletion work
+ */
+export function accessOf(t, now = Date.now()) {
+  if (!t) return { state: 'locked', reason: 'missing' };
+  if (t.status === 'archived') return { state: 'locked', reason: 'archived' };
+  const trialEnds = Date.parse(t.trial_ends_at);
+  const daysLeft = Math.max(0, Math.ceil((trialEnds - now) / 86400_000));
+  if (['active', 'trialing'].includes(t.sub_status)) return { state: 'active', daysLeft };
+  if (t.sub_status === 'past_due') {
+    const since = Date.parse(t.past_due_since || t.current_period_end || now);
+    if (now - since < PAST_DUE_GRACE_DAYS * 86400_000) return { state: 'grace', daysLeft };
+  }
+  if (now < trialEnds) return { state: 'trial', daysLeft };
+  return { state: 'locked', reason: t.sub_status === 'none' ? 'trial_over' : 'payment', daysLeft: 0 };
+}
+
+export function tenantSummary(t) {
+  const a = accessOf(t);
+  return {
+    id: t.id,
+    name: t.name,
+    access: a.state,
+    reason: a.reason || null,
+    trialEndsAt: t.trial_ends_at,
+    trialDaysLeft: a.daysLeft ?? 0,
+    subStatus: t.sub_status,
+    currentPeriodEnd: t.current_period_end,
+    cancelAtPeriodEnd: !!t.cancel_at_period_end,
+    status: t.status,
+  };
+}
+
+export function recordAiUsage({ tenantId, userId, feature, model, inputTokens, outputTokens, costMicroUsd }) {
+  pdb.prepare(`INSERT INTO ai_usage (tenant_id, user_id, ym, feature, model, input_tokens, output_tokens, cost_micro_usd)
+    VALUES (?,?,?,?,?,?,?,?)`).run(tenantId, userId ?? null, new Date().toISOString().slice(0, 7), feature, model,
+    inputTokens || 0, outputTokens || 0, costMicroUsd || 0);
+}
+
+export function aiUsageThisMonth(tenantId) {
+  const ym = new Date().toISOString().slice(0, 7);
+  return pdb.prepare(`SELECT COUNT(*) AS requests, COALESCE(SUM(input_tokens),0) AS input, COALESCE(SUM(output_tokens),0) AS output,
+    COALESCE(SUM(cost_micro_usd),0) AS cost FROM ai_usage WHERE tenant_id = ? AND ym = ?`).get(tenantId, ym);
+}
+
+export function aiRequestsToday(tenantId) {
+  const since = new Date(Date.now() - 86400_000).toISOString();
+  return pdb.prepare('SELECT COUNT(*) AS c FROM ai_usage WHERE tenant_id = ? AND at >= ?').get(tenantId, since).c;
+}
+
+export const legacyDataPresent = () => fs.existsSync(path.join(DATA_DIR, 'gotrend.db'));
+
+/**
+ * Upgrade in place from the single-company app: moves the old data folder (DATA_DIR/gotrend.db, files/, invoices/,
+ * backups/) into a company. Only called for the company the server creates for LEGACY_IMPORT_EMAIL (auth.js).
+ */
+export function adoptLegacyData(tenantId) {
+  if (!legacyDataPresent()) return false;
+  const t = tenantPaths(tenantId);
+  fs.mkdirSync(t.dir, { recursive: true });
+  for (const name of ['gotrend.db', 'gotrend.db-wal', 'gotrend.db-shm', 'files', 'invoices', 'backups']) {
+    const from = path.join(DATA_DIR, name);
+    if (fs.existsSync(from)) fs.renameSync(from, path.join(t.dir, name));
+  }
+  console.log(`[platform] old single-company data moved into company ${tenantId}`);
+  return true;
+}

@@ -1,0 +1,120 @@
+import { db } from './db.js';
+
+export const DEFAULT_SETTINGS = {
+  // Every company fills these in itself (sign-up pre-fills the name, owner and e-mail).
+  company: {
+    name: '',
+    owner: '',
+    street: '',
+    zip: '',
+    city: '',
+    country: 'Deutschland',
+    phone: '',
+    email: '',
+    website: '',
+    vatId: '',
+    taxNumber: '',
+    bankName: '',
+    accountHolder: '',
+    iban: '',
+    bic: '',
+  },
+  tax: {
+    // 'kleinunternehmer' = § 19 UStG (no VAT), 'standard' = normal VAT. Chosen by each company at sign-up.
+    mode: 'standard',
+    defaultRate: 19,
+    // First day with normal VAT (from then on receipts' VAT is deductible). '' = not switched yet.
+    standardSince: '',
+    // Year the business started (founding year: § 19 UStG limit 25.000 € in that year). '' = first year with data.
+    startYear: '',
+  },
+  invoice: {
+    template: 'modern', // modern | classic | minimal
+    accentColor: '#4f46e5',
+    font: 'inter', // inter | manrope | serif
+    logoPosition: 'left', // left | right | center
+    logoSize: 150, // width in pt (max)
+    hasLogo: false,
+    showQr: true,
+    showBank: true,
+    paymentDays: 14,
+    quoteValidDays: 30,
+    defaultLanguage: 'de',
+    introDe: 'Vielen Dank für Ihr Vertrauen. Hiermit stellen wir Ihnen folgende Leistungen in Rechnung:',
+    outroDe: 'Bitte überweisen Sie den Rechnungsbetrag unter Angabe der Rechnungsnummer bis zum {due} auf das unten angegebene Konto.\nWir freuen uns auf die weitere Zusammenarbeit!',
+    quoteIntroDe: 'Vielen Dank für Ihre Anfrage. Gerne unterbreiten wir Ihnen folgendes Angebot:',
+    quoteOutroDe: 'Dieses Angebot ist gültig bis zum {valid}. Wir freuen uns auf Ihre Auftragserteilung!',
+    introEn: 'Thank you for your trust. We hereby invoice the following services:',
+    outroEn: 'Please transfer the invoice amount, quoting the invoice number, by {due} to the account below.\nWe look forward to continuing our cooperation!',
+    quoteIntroEn: 'Thank you for your inquiry. We are pleased to offer the following:',
+    quoteOutroEn: 'This offer is valid until {valid}. We look forward to your order!',
+    footerNote: '',
+  },
+  numbering: {
+    invoicePrefix: 'RE',
+    quotePrefix: 'AN',
+    stornoPrefix: 'ST',
+    digits: 4,
+  },
+  units: ['Stk.', 'Std.', 'Pauschal', 'Monat', 'Tag'],
+  // Texts of the e-mail that carries an invoice / quote. Placeholders: {greeting} {number} {date} {total} {due} {valid}
+  // {client} {company} {sender} {related}. Language follows the document language.
+  email: {
+    invoiceSubjectDe: 'Rechnung {number} – {company}',
+    invoiceBodyDe: '{greeting}\n\nanbei erhalten Sie unsere Rechnung {number} vom {date} über {total}.\nBitte überweisen Sie den Betrag unter Angabe der Rechnungsnummer bis zum {due} auf das in der Rechnung genannte Konto.\n\nBei Fragen sind wir gerne für Sie da.\n\nMit freundlichen Grüßen\n{sender}',
+    quoteSubjectDe: 'Angebot {number} – {company}',
+    quoteBodyDe: '{greeting}\n\nvielen Dank für Ihre Anfrage. Anbei erhalten Sie unser Angebot {number} über {total}.\nDas Angebot ist gültig bis zum {valid}.\n\nWir freuen uns auf Ihre Rückmeldung.\n\nMit freundlichen Grüßen\n{sender}',
+    stornoSubjectDe: 'Stornorechnung {number} – {company}',
+    stornoBodyDe: '{greeting}\n\nanbei erhalten Sie die Stornorechnung {number}. Sie storniert unsere Rechnung {related}.\n\nMit freundlichen Grüßen\n{sender}',
+    invoiceSubjectEn: 'Invoice {number} – {company}',
+    invoiceBodyEn: '{greeting}\n\nplease find attached our invoice {number} dated {date} for {total}.\nPlease transfer the amount by {due}, quoting the invoice number, to the account stated on the invoice.\n\nIf you have any questions, we are happy to help.\n\nKind regards\n{sender}',
+    quoteSubjectEn: 'Quotation {number} – {company}',
+    quoteBodyEn: '{greeting}\n\nthank you for your inquiry. Please find attached our quotation {number} for {total}.\nThe offer is valid until {valid}.\n\nWe look forward to hearing from you.\n\nKind regards\n{sender}',
+    stornoSubjectEn: 'Cancellation invoice {number} – {company}',
+    stornoBodyEn: '{greeting}\n\nplease find attached the cancellation invoice {number}, which cancels our invoice {related}.\n\nKind regards\n{sender}',
+  },
+};
+
+export const EMAIL_TEMPLATE_KEYS = Object.keys(DEFAULT_SETTINGS.email);
+
+function deepMerge(base, over) {
+  if (Array.isArray(base)) return Array.isArray(over) ? over : base;
+  if (typeof base !== 'object' || base === null) return over === undefined ? base : over;
+  const out = { ...base };
+  for (const k of Object.keys(over || {})) {
+    out[k] = k in base ? deepMerge(base[k], over[k]) : over[k];
+  }
+  return out;
+}
+
+export function getSettings() {
+  const row = db.prepare("SELECT value FROM settings WHERE key = 'app'").get();
+  const stored = row ? JSON.parse(row.value) : {};
+  return deepMerge(DEFAULT_SETTINGS, stored);
+}
+
+export function saveSettings(partial) {
+  const merged = deepMerge(getSettings(), partial);
+  db.prepare("INSERT INTO settings (key, value) VALUES ('app', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value")
+    .run(JSON.stringify(merged));
+  return merged;
+}
+
+/** First settings of a new company (from the sign-up form). */
+export function seedSettings({ company, owner, email, taxMode }) {
+  return saveSettings({
+    company: { name: company || '', owner: owner || '', email: email || '', accountHolder: company || '' },
+    tax: { mode: taxMode === 'kleinunternehmer' ? 'kleinunternehmer' : 'standard' },
+  });
+}
+
+/** Data taken over from the single-company app: it ran as Kleinunternehmer unless it saved something else. */
+export function keepLegacySettings({ company, owner, email } = {}) {
+  const row = db.prepare("SELECT 1 FROM settings WHERE key = 'app'").get();
+  if (!row) {
+    saveSettings({
+      tax: { mode: 'kleinunternehmer' },
+      company: { name: company || '', owner: owner || '', email: email || '', accountHolder: company || '' },
+    });
+  }
+}

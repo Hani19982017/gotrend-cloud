@@ -1,0 +1,77 @@
+# Render Blueprint — the cloud version for many companies. One web service with a persistent disk:
+# every company has its own database and folder under /var/data/tenants (archived ones under /var/data/archive).
+# Secrets marked sync: false are typed in once in the Render dashboard (Environment).
+services:
+  - type: web
+    name: gotrend-cloud
+    runtime: node
+    region: frankfurt
+    plan: standard # 1 CPU / 2 GB — enough for the first ~1,000 companies
+    buildCommand: npm ci --include=dev && npm run build
+    startCommand: npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: NODE_ENV
+        value: production
+      - key: DATA_DIR
+        value: /var/data
+      - key: APP_URL
+        sync: false # e.g. https://app.go-trend-marketing.de (no slash at the end)
+      - key: APP_NAME
+        value: Go.Trend Buchhaltung
+      - key: APP_SECRET
+        generateValue: true # encrypts stored mailbox passwords — never change it later
+      - key: ADMIN_EMAILS
+        sync: false # e-mails of the people who see the admin page, comma separated
+      - key: SUPPORT_EMAIL
+        sync: false
+      # Stripe (Dashboard → Developers → API keys / Webhooks; product 99 € monthly → its price ID)
+      - key: STRIPE_SECRET_KEY
+        sync: false
+      - key: STRIPE_PRICE_ID
+        sync: false
+      - key: STRIPE_WEBHOOK_SECRET
+        sync: false
+      - key: STRIPE_TAX_RATE_ID
+        sync: false # optional: 19 % tax rate ID if the price is net
+      - key: PRICE_LABEL
+        value: "99 €"
+      # AI (console.anthropic.com → API keys)
+      - key: ANTHROPIC_API_KEY
+        sync: false
+      - key: AI_MODEL
+        value: claude-haiku-5-5
+      - key: AI_MONTHLY_TOKEN_LIMIT
+        value: "3000000"
+      # E-mail for password links, reminders and payment notices (any SMTP, e.g. Hostinger, Brevo, Amazon SES)
+      - key: SMTP_HOST
+        sync: false
+      - key: SMTP_PORT
+        value: "465"
+      - key: SMTP_USER
+        sync: false
+      - key: SMTP_PASS
+        sync: false
+      - key: MAIL_FROM
+        sync: false
+      # Company behind the service (Impressum, privacy policy, terms)
+      - key: LEGAL_NAME
+        sync: false
+      - key: LEGAL_ADDRESS
+        sync: false
+      - key: LEGAL_EMAIL
+        sync: false
+      - key: LEGAL_PHONE
+        sync: false
+      - key: LEGAL_REPRESENTATIVE
+        sync: false
+      - key: LEGAL_REGISTER
+        sync: false
+      - key: LEGAL_VAT_ID
+        sync: false
+    disk:
+      name: gotrend-cloud-data
+      mountPath: /var/data
+      sizeGB: 20
