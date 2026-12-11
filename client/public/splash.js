@@ -28,7 +28,7 @@
   }
   function maybeOut() {
     if (!ready || !started || gone) return;
-    setTimeout(out, quick ? 0 : Math.max(0, started + 2350 - Date.now()));
+    setTimeout(out, quick ? 0 : Math.max(0, started + 3000 - Date.now()));
   }
   function play() {
     if (started) return;

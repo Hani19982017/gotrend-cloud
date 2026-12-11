@@ -149,6 +149,10 @@ export default function Layout() {
       </aside>
 
       <main className="mx-auto w-full max-w-5xl px-4 pt-[max(1rem,env(safe-area-inset-top))] pb-nav sm:px-6 lg:px-10 lg:pt-8">
+        {/* phone: the NIVO SMART logo on top of the dashboard (the computer has it in the sidebar) */}
+        {(loc.pathname === '/' || loc.pathname.startsWith('/month')) && (
+          <NavLink to="/month" className="mb-3 flex justify-center lg:hidden" aria-label="NIVO SMART"><BrandLogo className="w-[136px]" /></NavLink>
+        )}
         <PlanBanner state={auth.data} />
         <Outlet />
       </main>
