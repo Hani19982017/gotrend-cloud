@@ -601,6 +601,66 @@ function localToUtcIso(local, tz) {
   return new Date(utc).toISOString();
 }
 
+test('accountant package: every folder (also empty), loans and register inside, gaps flagged', async () => {
+  let r = await api('ACC', 'POST', '/api/auth/signup', { company: 'Laden am Markt', name: 'Sara', email: 'sara@laden.test', password: 'geheim123', acceptTerms: true, hasRegister: true });
+  assert.equal(r.status, 200);
+  // last month: every working day (Mon–Sat) of it is in the past
+  const now = new Date(new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Berlin' }).format(new Date()) + 'T12:00:00Z');
+  const first = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 1, 12));
+  const ym = first.toISOString().slice(0, 7);
+  const days = [];
+  for (let d = new Date(first); d.toISOString().slice(0, 7) === ym; d.setUTCDate(d.getUTCDate() + 1)) if (d.getUTCDay() !== 0) days.push(d.toISOString().slice(0, 10));
+  const post = async (fields, file) => {
+    const fd = new FormData();
+    for (const [k, v] of Object.entries(fields)) fd.append(k, typeof v === 'string' ? v : JSON.stringify(v));
+    if (file) fd.append('files', new Blob([file.body], { type: file.type }), file.name);
+    const res = await api('ACC', 'POST', '/api/entries', undefined, { form: fd });
+    assert.equal(res.status, 200, JSON.stringify(res.data));
+    return res.data.entry;
+  };
+  // the empty month first: the whole structure is there, empty folders included
+  let zip = await api('ACC', 'GET', `/api/months/${ym}/export`, undefined, { raw: true });
+  let names = Buffer.from(await zip.arrayBuffer()).toString('latin1');
+  for (const d of ['01_Ausgangsrechnungen', '02_Einkaeufe', '03_Abonnements_Fixkosten', '04_Sonstige_Ausgaben', '05_Kontoauszug', '06_Darlehen', '07_Kasse']) {
+    assert.ok(names.includes(`NIVO_Buchhaltung_${ym}/${d}/`), `${d} is in the package`);
+  }
+  r = await api('ACC', 'GET', `/api/months/${ym}`);
+  assert.equal(r.data.checks.register.enabled, true);
+  // the register was switched on today: last month nothing was expected yet
+  assert.deepEqual(r.data.checks.register.missingDays, []);
+  assert.equal(r.data.checks.register.active, false);
+  assert.equal(r.data.checks.register.file, false);
+
+  await post({ folder: 'purchase', date: days[0], vendor: 'Metro', amount: '119', vat_rate: '19' }, { body: PDF, type: 'application/pdf', name: 'metro.pdf' });
+  await post({ folder: 'bank', date: days[1], vendor: 'Sparkasse' }, { body: PDF, type: 'application/pdf', name: 'auszug.pdf' });
+  const loan = await post({ folder: 'loan', loan_kind: 'received', date: days[2], vendor: 'Hausbank', amount: '5000', due_date: '2030-01-31' }, { body: PDF, type: 'application/pdf', name: 'vertrag.pdf' });
+  await post({ folder: 'loan', loan_kind: 'repaid', date: days[3], vendor: 'Hausbank', amount: '250', related_id: String(loan.id) });
+  await post({ folder: 'loan', loan_kind: 'received', date: days[4], vendor: 'Bruder', amount: '1000' }); // no contract
+  await post({ folder: 'register', date: days[0], register: { kind: 'day', cash: '800', card: '200', vat: [{ rate: 7, gross: '300' }] } }, { body: PDF, type: 'application/pdf', name: 'zbon.pdf' });
+  await post({ folder: 'register', date: days[1], register: { kind: 'day', cash: '500' } }); // no Z report
+  await post({ folder: 'register', date: days[days.length - 1], register: { kind: 'file' }, description: 'Monatsjournal' }, { body: 'Datum;Umsatz\n', type: 'text/csv', name: 'journal.csv' });
+
+  r = await api('ACC', 'GET', `/api/months/${ym}`);
+  // closings recorded from the first working day on: every later working day without one is flagged
+  assert.equal(r.data.checks.register.active, true);
+  assert.deepEqual(r.data.checks.register.missingDays, days.slice(2), 'days with a closing are not flagged, the others are');
+  assert.equal(r.data.checks.register.missingZ, 1);
+  assert.equal(r.data.checks.register.file, true);
+  assert.equal(r.data.checks.loanContracts, 1);
+  assert.equal(r.data.entries.loan.length, 3);
+
+  zip = await api('ACC', 'GET', `/api/months/${ym}/export`, undefined, { raw: true });
+  assert.equal(zip.status, 200);
+  names = Buffer.from(await zip.arrayBuffer()).toString('latin1');
+  assert.match(names, new RegExp(`NIVO_Buchhaltung_${ym}/06_Darlehen/[^/]*Hausbank[^/]*\\.pdf`), 'the loan contract is in 06_Darlehen');
+  assert.match(names, /07_Kasse\/[^\/]*Z-Bon[^\/]*\.pdf/);
+  assert.match(names, /07_Kasse\/[^\/]*Kasse_Export[^\/]*\.csv/);
+  assert.match(names, /02_Einkaeufe\/[^\/]*Metro[^\/]*\.pdf/);
+  assert.match(names, /05_Kontoauszug\/[^\/]*\.pdf/);
+  for (const d of ['01_Ausgangsrechnungen', '03_Abonnements_Fixkosten', '04_Sonstige_Ausgaben']) assert.ok(names.includes(`NIVO_Buchhaltung_${ym}/${d}/`), `${d} (empty) is there`);
+  assert.ok(names.includes(`00_Monatsuebersicht_${ym}.pdf`) && names.includes(`00_Buchungsliste_${ym}.csv`));
+});
+
 test('time zones: reminders, register alarms and "today" follow the company\'s own clock', async () => {
   // a Portuguese company, signed up on a phone in the Azores
   let r = await api('PT', 'POST', '/api/auth/signup', { company: 'Ponta Delgada Lda', name: 'Rui', email: 'rui@pt.test', password: 'geheim123', acceptTerms: true, country: 'PT', timezone: 'Atlantic/Azores' });
@@ -778,6 +838,13 @@ test('rules without the server: time zones, repeats, AI clean-up, access', async
   assert.equal(localToUtcIso('2026-07-15T10:00', 'Atlantic/Azores'), '2026-07-15T10:00:00.000Z');
   assert.equal(utcToLocal(Date.parse('2026-01-15T08:00:00Z'), 'Europe/Helsinki'), '2026-01-15T10:00');
   const { todayLocal } = await import('../server/util.js');
+  // push keys from the app secret: the same after every restart (browsers' subscriptions keep working)
+  const { vapidFromSecret } = await import('../server/notify.js');
+  const k1 = vapidFromSecret('s3cret');
+  assert.deepEqual(vapidFromSecret('s3cret'), k1);
+  assert.notEqual(vapidFromSecret('other').publicKey, k1.publicKey);
+  assert.equal(Buffer.from(k1.publicKey, 'base64url').length, 65);
+  assert.equal(Buffer.from(k1.privateKey, 'base64url').length, 32);
   assert.notEqual(todayLocal('Pacific/Kiritimati'), todayLocal('Pacific/Pago_Pago'), 'UTC+14 and UTC-11 are never on the same day');
   const { ZONES, zoneOf, COUNTRY_CODES } = await import('../server/countries.js');
   for (const code of COUNTRY_CODES) {

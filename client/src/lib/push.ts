@@ -29,16 +29,42 @@ export async function pushState(): Promise<PushState> {
   return sub && Notification.permission === 'granted' ? 'on' : 'off';
 }
 
+/** The browser's subscription for the server's current key (a subscription made for an older key is replaced). */
+async function subscription(publicKey: string) {
+  const reg = await registration();
+  await navigator.serviceWorker.ready;
+  const want = keyBytes(publicKey);
+  let sub = await reg.pushManager.getSubscription();
+  const have = sub?.options?.applicationServerKey ? new Uint8Array(sub.options.applicationServerKey) : null;
+  if (sub && have && (have.length !== want.length || have.some((b, i) => b !== want[i]))) {
+    await sub.unsubscribe().catch(() => null);
+    sub = null;
+  }
+  if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: want });
+  return sub;
+}
+
 export async function enablePush(publicKey: string): Promise<PushState> {
   if (!supported()) return pushState();
   const perm = await Notification.requestPermission();
   if (perm !== 'granted') return perm === 'denied' ? 'denied' : 'off';
-  const reg = await registration();
-  await navigator.serviceWorker.ready;
-  let sub = await reg.pushManager.getSubscription();
-  if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyBytes(publicKey) });
+  const sub = await subscription(publicKey);
   await api('/push/subscribe', { body: { subscription: sub.toJSON() } });
   return 'on';
+}
+
+/**
+ * At every start, when notifications are allowed: tell the server this browser again. The server may have lost it
+ * (a new start with an empty database) or have new keys; without this the app would show "on" and nothing arrives.
+ */
+export async function syncPush(publicKey: string): Promise<void> {
+  try {
+    if (isNative() || !publicKey || !supported() || Notification.permission !== 'granted') return;
+    const sub = await subscription(publicKey);
+    await api('/push/subscribe', { body: { subscription: sub.toJSON() } });
+  } catch (e) {
+    console.warn('[push]', e);
+  }
 }
 
 export async function disablePush(): Promise<PushState> {

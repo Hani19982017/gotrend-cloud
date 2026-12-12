@@ -18,6 +18,8 @@ import RemindersPage from './pages/Reminders';
 import { currentYm } from './lib/format';
 import { tr } from './lib/i18n';
 import { startNative } from './lib/native';
+import { syncPush } from './lib/push';
+import { startWebAlarms } from './lib/alarm';
 import type { AuthState, Entry } from './lib/types';
 
 const InvoiceEditor = lazy(() => import('./pages/InvoiceEditor'));
@@ -74,6 +76,13 @@ export default function App() {
 
   // Inside the iPhone / Android app: keep the phone's alarms in step with the reminders
   useEffect(() => { if (user) startNative((url) => nav(url)); }, [user, nav]);
+  // In the browser: tell the server this browser again (it may have forgotten it) and ring inside the open app
+  const pushKey = auth.data?.flags?.pushKey;
+  useEffect(() => {
+    if (!user) return;
+    syncPush(pushKey || '');
+    startWebAlarms();
+  }, [user, pushKey]);
 
   // The start screen (index.html) goes once we know who is here (after its opening has played)
   useEffect(() => { if (!auth.isLoading) splashDone(); }, [auth.isLoading]);

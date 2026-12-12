@@ -9,7 +9,7 @@ import {
 } from './mail.js';
 import {
   parseAddressList, replySubject, forwardSubject, quoteText, forwardText, safeFilename, inlineSafe, fillTemplate, greeting,
-  providerFor, knownMailDomain, validEmail,
+  providerFor, knownMailDomain, validEmail, MAIL_PROVIDERS,
 } from './mail-rules.js';
 import { isInvoiceLang } from './countries.js';
 import { textFor } from './pdf/invoice-i18n.js';
@@ -55,6 +55,15 @@ const uidOf = (q) => {
 
 // ───────────── Settings ─────────────
 mailRouter.get('/mail/settings', (_req, res) => res.json(publicMailSettings()));
+
+/** The providers to pick from in the app (fixed servers), in the order shown; anything else is found from the address. */
+const PICKABLE = ['gmail', 'hostinger', 'microsoft', 'icloud', 'yahoo', 'gmx', 'webde', 'tonline', 'ionos', 'strato'];
+mailRouter.get('/mail/providers', (_req, res) => {
+  res.json(PICKABLE.map((id) => MAIL_PROVIDERS.find((p) => p.id === id)).filter(Boolean).map((p) => ({
+    id: p.id, name: p.name, login: p.login, help: p.help || '', domains: p.domains,
+    imapHost: p.imapHost, imapPort: p.imapPort, smtpHost: p.smtpHost, smtpPort: p.smtpPort,
+  })));
+});
 
 /** Which provider is behind an address, and its IMAP/SMTP servers (Gmail, GMX, IONOS, a company domain at Google…). */
 mailRouter.get('/mail/detect', mw(async (req, res) => {

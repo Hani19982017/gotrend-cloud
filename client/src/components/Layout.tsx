@@ -3,6 +3,7 @@ import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { CalendarDays, FileText, Plus, Users, Settings as SettingsIcon, Camera, Paperclip, PenLine, Receipt, FileSignature, LogOut, BarChart3, Mail, Menu, HandCoins, Bell, ScanSearch, Shield, Sparkles, AlertTriangle, Calculator } from 'lucide-react';
 import { cx, Sheet, releaseIdleScrollLock } from './ui';
 import { BrandLogo } from './Brand';
+import AlarmOverlay from './AlarmOverlay';
 import { captureStore } from '../lib/captureStore';
 import { currentYm, defaultDateFor, setCurrency, setTimeZone, todayIso } from '../lib/format';
 import { api } from '../lib/api';
@@ -156,6 +157,9 @@ export default function Layout() {
         <PlanBanner state={auth.data} />
         <Outlet />
       </main>
+
+      {/* a reminder came due while the app is open: ring and show it */}
+      <AlarmOverlay />
 
       {/* Mobile bottom nav */}
       <nav className="safe-bottom fixed inset-x-0 bottom-0 z-40 border-t border-gray-200/70 bg-white/90 backdrop-blur-lg lg:hidden">

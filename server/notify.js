@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 // Getting a message to a person: web push (browser / installed web app) and e-mail. The phone apps schedule their own
 // alarms from the reminder list (see client/src/lib/native.ts), so they ring even without a connection.
 import nodemailer from 'nodemailer';
@@ -17,10 +18,27 @@ export const SLOGAN = {
 // ───────────── Web push ─────────────
 
 let vapid = null;
+/** A P-256 key pair from a secret (HMAC → private key below the curve order), as web-push wants it (base64url). */
+export function vapidFromSecret(secret) {
+  const order = BigInt('0xffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551');
+  for (let i = 0; i < 16; i++) {
+    const d = crypto.createHmac('sha256', String(secret)).update(`nivo-web-push-${i}`).digest();
+    const n = BigInt(`0x${d.toString('hex')}`);
+    if (n === 0n || n >= order) continue;
+    const ecdh = crypto.createECDH('prime256v1');
+    ecdh.setPrivateKey(d);
+    return { publicKey: ecdh.getPublicKey().toString('base64url'), privateKey: d.toString('base64url') };
+  }
+  return generateVAPIDKeys();
+}
 export function vapidKeys() {
   if (vapid) return vapid;
   if (process.env.VAPID_PUBLIC_KEY && process.env.VAPID_PRIVATE_KEY) {
     vapid = { publicKey: process.env.VAPID_PUBLIC_KEY, privateKey: process.env.VAPID_PRIVATE_KEY };
+  } else if (process.env.APP_SECRET) {
+    // Worked out from the app's own secret: the same keys after every restart and deploy, even when the database
+    // starts empty, so the browsers' subscriptions keep working.
+    vapid = vapidFromSecret(process.env.APP_SECRET);
   } else {
     // Created once and kept in the platform database, so subscriptions stay valid across restarts and deploys.
     vapid = kvGet('vapid');

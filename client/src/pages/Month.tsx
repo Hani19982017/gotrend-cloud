@@ -6,7 +6,7 @@ import {
   AlertTriangle, PackageCheck, Upload, CalendarCheck2, FileText, TrendingUp, TrendingDown, HandCoins, Images, BarChart3, StickyNote, Check, Calculator,
 } from 'lucide-react';
 import { api, apiBlob, downloadFrom, shareBlob } from '../lib/api';
-import type { MonthData, Settings } from '../lib/types';
+import type { MonthData } from '../lib/types';
 import { fmtEur, shiftYm, ymLabel, currentYm, fmtDate, clientName, defaultDateFor, todayIso } from '../lib/format';
 import { captureStore } from '../lib/captureStore';
 import { Button, Card, Loading, ErrorBox, Money, Section, Sheet, cx, useAsync, useUi, Badge } from '../components/ui';
@@ -19,7 +19,6 @@ export default function MonthPage() {
   const nav = useNavigate();
   const qc = useQueryClient();
   const { data, isLoading, error } = useQuery<MonthData>({ queryKey: ['month', ym], queryFn: () => api(`/months/${ym}`) });
-  const settingsQ = useQuery<Settings>({ queryKey: ['settings'], queryFn: () => api('/settings'), staleTime: 60_000 });
   const [exportOpen, setExportOpen] = useState(false);
   const { run, busy } = useAsync();
   const docs = useAsync();
@@ -59,7 +58,8 @@ export default function MonthPage() {
   const c = data.checks;
   const reg = data.entries.register || [];
   const regInfo = (e: (typeof reg)[number]) => { try { return JSON.parse(e.register_json || '{}'); } catch { return {}; } };
-  const hasRegister = !!settingsQ.data?.register?.enabled || reg.length > 0;
+  // the register was in use this month (switched on before its end, or closings recorded)
+  const hasRegister = !!c.register?.active || reg.length > 0;
   const registerFiles = reg.filter((e) => regInfo(e).kind === 'file' && e.files.length).length;
   const subsDone = data.subscriptions.filter((s) => s.entry_id && s.has_file).length;
   const checklist = [
@@ -68,6 +68,11 @@ export default function MonthPage() {
     { ok: c.bankStatement, label: c.bankStatement ? tr('كشف الحساب مرفوع') : tr('كشف حساب البنك لسا ما انرفع'), to: c.bankStatement ? `/month/${ym}/bank` : `/entry/new?folder=bank&date=${defaultDateFor(ym)}` },
     { ok: c.drafts === 0, label: c.drafts === 0 ? tr('ما في فواتير مسودة') : tr('{0} فاتورة مسودة لسا ما صدرت', [c.drafts]), to: '/invoices?tab=draft' },
     // a shop with a register: the month's file from the register for the accountant
+    ...(c.register?.enabled ? [{
+      ok: c.register.missingDays.length === 0,
+      label: c.register.missingDays.length === 0 ? tr('إقفال الكاسة مسجّل كل أيام الشغل') : tr('{0} يوم شغل بدون إقفال كاسة', [c.register.missingDays.length]),
+      to: c.register.missingDays.length ? `/entry/new?folder=register&date=${c.register.missingDays[0]}` : `/month/${ym}/register`,
+    }] : []),
     ...(hasRegister ? [{
       ok: registerFiles > 0,
       label: registerFiles > 0 ? tr('ملف الكاسة للشهر مرفوع') : tr('ملف الكاسة للشهر لسا ما انرفع'),
@@ -293,6 +298,11 @@ function ExportSheet({ open, onClose, data }: { open: boolean; onClose: () => vo
   if (data.checks.missingSubs) warnings.push(tr('{0} اشتراك بدون إيصال', [data.checks.missingSubs]));
   if (!data.checks.bankStatement) warnings.push(tr('كشف الحساب ناقص'));
   if (data.checks.drafts) warnings.push(tr('{0} فاتورة مسودة (ما رح تنضاف)', [data.checks.drafts]));
+  const rc = data.checks.register;
+  if (rc?.missingZ) warnings.push(tr('{0} إقفال كاسة بدون تقرير', [rc.missingZ]));
+  if (rc?.enabled && rc.missingDays.length) warnings.push(tr('{0} يوم شغل بدون إقفال كاسة', [rc.missingDays.length]));
+  if (rc?.active && !rc.file) warnings.push(tr('ملف الكاسة للشهر ناقص'));
+  if (data.checks.loanContracts) warnings.push(tr('{0} قرض بدون عقد', [data.checks.loanContracts]));
   const fileCount = data.invoices.length + Object.values(data.entries).reduce((s, l) => s + l.reduce((a, e) => a + e.files.length, 0), 0);
   const notesCount = (data.note?.trim() ? 1 : 0) + data.invoices.filter((i) => i.internal_note?.trim()).length
     + Object.values(data.entries).reduce((s, l) => s + l.filter((e) => e.notes?.trim()).length, 0);
@@ -326,8 +336,8 @@ function ExportSheet({ open, onClose, data }: { open: boolean; onClose: () => vo
         <li>📁 03_Abonnements_Fixkosten <span className="text-gray-400">({data.entries.subscription.length})</span></li>
         <li>📁 04_Sonstige_Ausgaben <span className="text-gray-400">({data.entries.other.length})</span></li>
         <li>📁 05_Kontoauszug <span className="text-gray-400">({data.entries.bank.length})</span></li>
-        {(data.entries.loan || []).length > 0 && <li>📁 06_Darlehen <span className="text-gray-400">({data.entries.loan.length})</span></li>}
-        {(data.entries.register || []).length > 0 && <li>📁 07_Kasse <span className="text-gray-400">({data.entries.register.length})</span></li>}
+        <li>📁 06_Darlehen <span className="text-gray-400">({(data.entries.loan || []).length})</span></li>
+        {(data.checks.register || (data.entries.register || []).length > 0) && <li>📁 07_Kasse <span className="text-gray-400">({(data.entries.register || []).length})</span></li>}
       </ul>
       {notesCount > 0 && (
         <div className="mt-3 flex items-start gap-2 rounded-2xl bg-brand-50 p-3 text-sm text-brand-900"><StickyNote className="mt-0.5 size-4 shrink-0" /> {tr('{0} ملاحظة للمحاسب رح تطلع واضحة بأول الملخص', [notesCount])}</div>

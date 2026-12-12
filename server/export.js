@@ -103,7 +103,7 @@ function csvEscape(v) {
 
 function buildCsv(data) {
   const head = ['Datum', 'Belegnummer', 'Art', 'Geschäftspartner', 'Beschreibung', 'Netto', 'USt-Satz', 'USt', 'Einnahme (brutto)', 'Ausgabe (brutto)',
-    'Zahlungsart', 'Status', 'Datei', 'Notiz für die Steuerberatung'];
+    'Zahlungsart', 'Status', 'Datei', 'Notiz für die Steuerberatung', 'Darlehen (erfolgsneutral)'];
   const rows = [head];
   for (const inv of data.invoices) {
     const kind = inv.kind === 'storno' ? 'Stornorechnung' : 'Ausgangsrechnung';
@@ -139,19 +139,22 @@ function buildCsv(data) {
       rows.push([fmtDate(e.date), '', art, e.vendor, desc,
         rate ? fmtNum(e.amount_cents - vat) : '', e.vat_rate === null || e.vat_rate === undefined ? '' : `${rate} %`, rate ? fmtNum(vat) : '',
         isIncome ? fmtNum(e.amount_cents) : '', !isIncome && !isBank && !isLoan ? fmtNum(e.amount_cents) : '',
-        METHOD_DE[e.payment_method] || '', isLoan || isBank ? (e.files.length ? 'Beleg vorhanden' : '') : e.files.length ? 'Beleg vorhanden' : 'BELEG FEHLT',
-        (e.zipNames || []).join(', '), e.notes || '']);
+        isBank ? '' : METHOD_DE[e.payment_method] || '',
+        isLoan ? (e.files.length ? 'Beleg vorhanden' : e.loan_kind === 'repaid' ? '' : 'VERTRAG FEHLT') : isBank ? (e.files.length ? 'Beleg vorhanden' : '') : e.files.length ? 'Beleg vorhanden' : 'BELEG FEHLT',
+        (e.zipNames || []).join(', '), e.notes || '',
+        isLoan ? `${e.loan_kind === 'repaid' ? '-' : ''}${fmtNum(e.amount_cents)}` : '']);
     }
   }
   rows.push([]);
   rows.push(['', '', 'Summe Einnahmen', '', '', '', '', '', fmtNum(data.totals.income_cents), '', '', '', '', '']);
   rows.push(['', '', 'Summe Ausgaben', '', '', '', '', '', '', fmtNum(data.totals.expenses_cents), '', '', '', '']);
   if (data.totals.loan_received_cents || data.totals.loan_repaid_cents) {
-    rows.push(['', '', 'Darlehen erhalten (keine Einnahme)', '', '', '', '', '', fmtNum(data.totals.loan_received_cents), '', '', '', '', '']);
-    rows.push(['', '', 'Darlehen zurückgezahlt (keine Ausgabe)', '', '', '', '', '', '', fmtNum(data.totals.loan_repaid_cents), '', '', '', '']);
+    rows.push(['', '', 'Darlehen erhalten (keine Einnahme)', '', '', '', '', '', '', '', '', '', '', '', fmtNum(data.totals.loan_received_cents)]);
+    rows.push(['', '', 'Darlehen zurückgezahlt (keine Ausgabe)', '', '', '', '', '', '', '', '', '', '', '', `-${fmtNum(data.totals.loan_repaid_cents)}`]);
   }
   if (data.note) rows.push(['', '', 'Hinweis zum Monat', '', data.note, '', '', '', '', '', '', '', '', '']);
-  return '\ufeff' + rows.map((r) => r.map(csvEscape).join(';')).join('\r\n');
+  // every line as wide as the head (spreadsheets and DATEV imports like even columns)
+  return '\ufeff' + rows.map((r) => (r.length ? [...r, ...Array(Math.max(0, head.length - r.length)).fill('')] : r).map(csvEscape).join(';')).join('\r\n');
 }
 
 async function buildSummaryPdf(data, settings) {
@@ -174,16 +177,17 @@ async function buildSummaryPdf(data, settings) {
   text(`Buchhaltungsunterlagen ${monthLabel(data.ym)}`, 50, y, { font: 'B', size: 18 });
   y += 28;
   const c = settings.company;
-  text([c.owner && `Inhaberin/Inhaber: ${c.owner}`, `${c.street}, ${c.zip} ${c.city}`, c.vatId && `USt-IdNr.: ${formatVatId(c.vatId)}`, c.taxNumber && `${countryInfo(countryOf(settings)).idLabel || 'Steuernr.'}: ${c.taxNumber}`,
+  text([c.owner && `Inhaberin/Inhaber: ${c.owner}`, [c.street, [c.zip, c.city].filter(Boolean).join(' ')].filter(Boolean).join(', '), c.vatId && `USt-IdNr.: ${formatVatId(c.vatId)}`, c.taxNumber && `${countryInfo(countryOf(settings)).idLabel || 'Steuernr.'}: ${c.taxNumber}`,
     settings.tax.mode === 'kleinunternehmer' ? `Besteuerung: Kleinunternehmer${smallRefOf(settings) ? ` (${smallRefOf(settings)})` : ''}` : 'Besteuerung: Regelbesteuerung',
     `Land: ${countryName(countryOf(settings), 'de')} · Währung: ${currencyOf(settings)}`].filter(Boolean).join('\n'), 50, y, { size: 8.5, color: mid, width: W });
   y = doc.y + 16;
 
   // Totals boxes
+  const gross = settings.tax.mode !== 'kleinunternehmer';
   const boxes = [
-    ['Einnahmen', data.totals.income_cents],
-    ['Ausgaben', data.totals.expenses_cents],
-    ['Ergebnis (vorläufig)', data.totals.profit_cents],
+    [gross ? 'Einnahmen (brutto)' : 'Einnahmen', data.totals.income_cents],
+    [gross ? 'Ausgaben (brutto)' : 'Ausgaben', data.totals.expenses_cents],
+    [gross ? 'Ergebnis netto (vorläufig)' : 'Ergebnis (vorläufig)', data.totals.profit_cents],
   ];
   const bw = (W - 20) / 3;
   boxes.forEach(([label, cents], i) => {
@@ -193,6 +197,40 @@ async function buildSummaryPdf(data, settings) {
     text(fmtEur(cents), x + 12, y + 25, { font: 'B', size: 14, color: i === 2 ? '#ffffff' : dark, width: bw - 24 });
   });
   y += 70;
+
+  // What is in this package: every folder with its entries and files, the empty ones too (nothing hidden)
+  {
+    const reg = data.entries.register || [];
+    const showRegister = !!data.checks.register || reg.length > 0;
+    const count = (list) => [list.length, list.reduce((s, e) => s + e.files.length, 0)];
+    const rows = [
+      ['01_Ausgangsrechnungen', 'Ausgangsrechnungen und Einnahmen ohne Rechnung', data.invoices.length + data.entries.income.length, data.invoices.length + data.entries.income.reduce((s, e) => s + e.files.length, 0)],
+      ['02_Einkaeufe', 'Einkäufe (Waren, Material)', ...count(data.entries.purchase)],
+      ['03_Abonnements_Fixkosten', 'Abos, Miete, Versicherungen, Telefon …', ...count(data.entries.subscription)],
+      ['04_Sonstige_Ausgaben', 'Sonstige Ausgaben', ...count(data.entries.other)],
+      ['05_Kontoauszug', 'Kontoauszüge', ...count(data.entries.bank)],
+      ['06_Darlehen', 'Darlehen erhalten / zurückgezahlt', ...count(data.entries.loan || [])],
+      ...(showRegister ? [['07_Kasse', 'Kasse: Tagesabschlüsse (Z-Bons) und Exporte der Kasse', ...count(reg)]] : []),
+    ];
+    const cols = [{ w: 150 }, { w: W - 150 - 140 }, { w: 70, a: 'right' }, { w: 70, a: 'right' }];
+    ensure(40 + rows.length * 15);
+    text('Inhalt dieses Pakets', 50, y, { font: 'B', size: 11.5 });
+    y += 18;
+    const head = ['Ordner', 'Inhalt', 'Einträge', 'Dateien'];
+    doc.save().rect(50, y - 2, W, 15).fill('#f3f4f6').restore();
+    let x = 50;
+    head.forEach((h, i) => { text(h, x + 4, y + 1, { font: 'B', size: 8, color: mid, width: cols[i].w - 8, align: cols[i].a }); x += cols[i].w; });
+    y += 16;
+    for (const r of rows) {
+      const h = Math.max(14, doc.font('R').fontSize(8.3).heightOfString(r[1], { width: cols[1].w - 8 }) + 4);
+      ensure(h);
+      x = 50;
+      r.forEach((v, i) => { text(i >= 2 ? (v ? String(v) : '–') : v, x + 4, y, { size: 8.3, width: cols[i].w - 8, align: cols[i].a, font: i === 0 ? 'B' : 'R', color: i >= 2 && !v ? mid : dark }); x += cols[i].w; });
+      y += h;
+    }
+    text('Dazu: 00_Monatsuebersicht (diese Übersicht) und 00_Buchungsliste (alle Buchungen als CSV, für DATEV und Excel).', 50, y + 2, { size: 7.8, color: mid, width: W });
+    y = doc.y + 14;
+  }
 
   // Notes for the accountant: month note + every note written on a receipt, invoice or loan of this month
   const noteLines = [];
@@ -218,7 +256,7 @@ async function buildSummaryPdf(data, settings) {
       ensure(h + 4);
       doc.save().roundedRect(50, y, W, h, 5).fill('#eef5ff').restore();
       doc.save().rect(50, y, 3.5, h).fill(accent).restore();
-      text(n.head, 62, y + 6, { font: 'B', size: 8.2, color: '#3730a3', width: inner });
+      text(n.head, 62, y + 6, { font: 'B', size: 8.2, color: '#0050c8', width: inner });
       text(n.body, 62, doc.y + 1, { size: 8.8, color: dark, width: inner });
       y += h + 5;
     }
@@ -229,13 +267,21 @@ async function buildSummaryPdf(data, settings) {
   for (const f of ['purchase', 'subscription', 'other', 'income']) for (const e of data.entries[f]) if (!e.files.length) missing.push(e);
   const missSubs = data.subscriptions.filter((s) => !s.entry_id);
   const missingZ = (data.entries.register || []).filter((e) => registerOf(e)?.kind !== 'file' && e.amount_cents > 0 && !e.files.length);
-  if (missing.length || missSubs.length || missingZ.length || !data.checks.bankStatement) {
+  const regCheck = data.checks.register;
+  const loanNoContract = (data.entries.loan || []).filter((e) => e.loan_kind === 'received' && !e.files.length);
+  const shortDate = (d) => `${d.slice(8, 10)}.${d.slice(5, 7)}.`;
+  const regGaps = regCheck?.enabled ? regCheck.missingDays : [];
+  const regFileMissing = regCheck?.enabled && regCheck.active && !regCheck.file;
+  if (missing.length || missSubs.length || missingZ.length || !data.checks.bankStatement || regGaps.length || regFileMissing || loanNoContract.length) {
     const lines = [];
     if (!data.checks.bankStatement) lines.push('• Kontoauszug für diesen Monat fehlt noch.');
     for (const e of missing) lines.push(`• Beleg fehlt: ${fmtDate(e.date)} ${e.vendor || ''} ${fmtEur(e.amount_cents)}`);
     for (const s of missSubs) lines.push(`• Abo ohne Beleg: ${s.name} (${fmtEur(s.amount_cents)})`);
     for (const e of missingZ) lines.push(`• Z-Bon fehlt: Tagesabschluss ${fmtDate(e.date)} ${fmtEur(e.amount_cents)}`);
-    const h = lines.length * 12 + 26;
+    if (regGaps.length) lines.push(`• Kasse: kein Tagesabschluss an ${regGaps.length} Arbeitstag${regGaps.length === 1 ? '' : 'en'} (${regGaps.map(shortDate).join(', ')}).`);
+    if (regFileMissing) lines.push('• Kasse: der Export der Kasse für den Monat (Journal / DSFinV-K) fehlt noch.');
+    for (const e of loanNoContract) lines.push(`• Darlehensvertrag fehlt: ${fmtDate(e.date)} ${e.vendor || ''} ${fmtEur(e.amount_cents)}`);
+    const h = lines.reduce((sum, l) => sum + doc.font('R').fontSize(8.5).heightOfString(l, { width: W - 24 }), 0) + 30;
     ensure(h);
     doc.save().roundedRect(50, y, W, h, 6).fill('#fef3c7').restore();
     text('Hinweise', 62, y + 9, { font: 'B', size: 9, color: '#92400e' });
@@ -280,6 +326,10 @@ async function buildSummaryPdf(data, settings) {
   section('Einnahmen – Ausgangsrechnungen und Kasse', invRows, invCols, 'Summe Einnahmen', data.totals.income_cents);
 
   const reg = data.entries.register || [];
+  if (!reg.length && data.checks.register?.enabled) {
+    section('Kasse – Tagesabschlüsse und Exporte der Kasse', [['–', '', '', 'In diesem Monat ist kein Tagesabschluss erfasst.', '', '']],
+      [{ h: 'Datum', w: 60 }, { h: 'Bar', w: 75, a: 'right' }, { h: 'Karte', w: 75, a: 'right' }, { h: 'Hinweis', w: 150 }, { h: 'Datei', w: 60 }, { h: 'Umsatz', w: W - 420, a: 'right' }]);
+  }
   if (reg.length) {
     const rCols = [{ h: 'Datum', w: 60 }, { h: 'Bar', w: 75, a: 'right' }, { h: 'Karte', w: 75, a: 'right' }, { h: 'USt-Aufteilung (brutto)', w: 150 }, { h: 'Datei', w: 60 }, { h: 'Umsatz', w: W - 420, a: 'right' }];
     const rRows = reg.map((e) => {
@@ -359,6 +409,10 @@ exportRouter.get('/months/:ym/export', wrap(async (req, res) => {
   zip.pipe(res);
   zip.append(summary, { name: `${root}/00_Monatsuebersicht_${ym}.pdf` });
   zip.append(csv, { name: `${root}/00_Buchungsliste_${ym}.csv` });
+  // the whole structure, also folders without files this month (the accountant sees nothing is missing)
+  const dirs = ['01_Ausgangsrechnungen', '02_Einkaeufe', '03_Abonnements_Fixkosten', '04_Sonstige_Ausgaben', '05_Kontoauszug', '06_Darlehen'];
+  if (data.checks.register || (data.entries.register || []).length) dirs.push('07_Kasse');
+  for (const d of dirs) if (!plan.some((p) => p.dir === d)) zip.append(null, { name: `${root}/${d}/`, type: 'directory' });
   for (const item of plan) {
     if (item.type === 'invoice') {
       zip.append(invoicePdfs[item.id], { name: `${root}/${item.dir}/${item.name}` });

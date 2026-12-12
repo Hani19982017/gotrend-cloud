@@ -10,8 +10,8 @@ import { getSettings, saveSettings, EMAIL_TEMPLATE_KEYS, INVOICE_TEXT_KEYS, DEFA
 import { scheduleRefresh } from './reminders.js';
 import { COUNTRIES, CURRENCIES, INVOICE_LANGS, countryInfo, countryOf, currencyOf, ratesOf, mainLangOf, isInvoiceLang, cleanVatId, zonesOf, zoneOf } from './countries.js';
 import { TEXT_KEYS, MAIL_KEYS, suffix, textFor } from './pdf/invoice-i18n.js';
-import { invoicesBetween, entriesBetween, periodFigures, loanOverview } from './ledger.js';
-import { HttpError, wrap, str, toCents, assertDate, assertYm, monthRange, todayLocal, audit, intOrNull, validIban, sendStoredFile } from './util.js';
+import { invoicesBetween, entriesBetween, periodFigures, loanOverview, registerOf } from './ledger.js';
+import { HttpError, wrap, str, toCents, assertDate, assertYm, monthRange, todayLocal, addDays, audit, intOrNull, validIban, sendStoredFile } from './util.js';
 
 export const router = Router();
 
@@ -203,7 +203,7 @@ function entryFields(body, existing = {}) {
     vendor: body.vendor !== undefined ? str(body.vendor, 150) : existing.vendor || '',
     description: body.description !== undefined ? str(body.description, 500) : existing.description || '',
     amount_cents: reg ? reg.amount_cents : body.amount !== undefined ? Math.abs(toCents(body.amount)) : existing.amount_cents || 0,
-    payment_method: reg ? reg.payment_method : METHODS.includes(body.payment_method) ? body.payment_method : existing.payment_method || 'card',
+    payment_method: reg ? reg.payment_method : METHODS.includes(body.payment_method) ? body.payment_method : existing.payment_method || (['loan', 'bank'].includes(folder) ? 'bank' : 'card'),
     notes: body.notes !== undefined ? str(body.notes, 2000) : existing.notes || '',
     subscription_id: ['subscription', 'other'].includes(folder) ? subId : null,
     vat_rate: reg ? reg.vat_rate : ['bank', 'loan'].includes(folder) ? null : vat,
@@ -494,6 +494,35 @@ export function monthData(ym) {
   const month = db.prepare('SELECT * FROM months WHERE ym = ?').get(ym) || { ym, done_at: null, exported_at: null, note: '' };
   // Loans that are still open at the end of this month (for the accountant), with what was paid back
   const loans = loanOverview(end).filter((l) => l.remaining_cents > 0 || byFolder.loan.some((e) => e.id === l.id || e.related_id === l.id));
+  // A shop with a register: its working days of the month (up to yesterday) without a day's closing, Z reports and
+  // the month's file from the register — the accountant needs all of it
+  let register = null;
+  if (settings.register?.enabled || byFolder.register.length) {
+    const workdays = Array.isArray(settings.register?.days) && settings.register.days.length ? settings.register.days : [1, 2, 3, 4, 5, 6];
+    const closings = byFolder.register.filter((e) => registerOf(e)?.kind !== 'file');
+    const closedOn = new Set(closings.map((e) => e.date));
+    const yesterday = addDays(todayLocal(), -1);
+    const last = end < yesterday ? end : yesterday;
+    // from the day the register was switched on, or the first closing ever recorded (whichever is earlier)
+    const firstEver = db.prepare("SELECT MIN(date) AS d FROM entries WHERE folder = 'register'").get().d;
+    const since = [settings.register?.since, firstEver].filter(Boolean).sort()[0];
+    const from = since && since > start ? since : start;
+    const missingDays = [];
+    if (settings.register?.enabled && since) {
+      for (let d = from; d <= last; d = addDays(d, 1)) {
+        if (workdays.includes(new Date(`${d}T12:00:00Z`).getUTCDay()) && !closedOn.has(d)) missingDays.push(d);
+      }
+    }
+    register = {
+      enabled: !!settings.register?.enabled,
+      // the register was in use in this month (switched on before its end, or closings recorded)
+      active: (!!settings.register?.enabled && !!since && since <= end) || byFolder.register.length > 0,
+      closings: closings.length,
+      missingZ: closings.filter((e) => e.amount_cents > 0 && !e.files.length).length,
+      file: byFolder.register.some((e) => registerOf(e)?.kind === 'file' && e.files.length > 0),
+      missingDays,
+    };
+  }
   return {
     ym,
     ...month,
@@ -510,6 +539,9 @@ export function monthData(ym) {
       missingFiles,
       missingSubs: subs.filter((s) => !s.entry_id || !s.has_file).length,
       bankStatement: byFolder.bank.some((e) => e.files.length > 0),
+      register,
+      // a loan that came in should come with its contract (or at least the transfer)
+      loanContracts: byFolder.loan.filter((e) => e.loan_kind === 'received' && !e.files.length).length,
     },
   };
 }
@@ -672,7 +704,11 @@ router.put('/settings', wrap((req, res) => {
   if (b.register && typeof b.register === 'object') {
     const r = b.register;
     patch.register = {};
-    if (r.enabled !== undefined) patch.register.enabled = !!r.enabled;
+    if (r.enabled !== undefined) {
+      patch.register.enabled = !!r.enabled;
+      // closings are expected from the day the register is switched on
+      if (r.enabled && !getSettings().register?.enabled) patch.register.since = todayLocal();
+    }
     if (r.reminder !== undefined) patch.register.reminder = !!r.reminder;
     if (r.reminderAt !== undefined) {
       if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(String(r.reminderAt))) throw new HttpError(400, 'وقت التذكير مو صحيح');

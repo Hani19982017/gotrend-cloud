@@ -4,8 +4,10 @@ import type { QueryClient } from '@tanstack/react-query';
 import { api } from './api';
 import { disablePush } from './push';
 import { clearNativeAlarms } from './native';
+import { stopWebAlarms } from './alarm';
 
 export async function stopDeviceNotifications() {
+  stopWebAlarms();
   await Promise.allSettled([disablePush(), clearNativeAlarms()]);
 }
 

@@ -178,7 +178,13 @@ export interface MonthData {
   loans: Loan[];
   totals: Totals;
   vat: { out: VatLine[]; in: VatLine[] };
-  checks: { drafts: number; missingFiles: number; missingSubs: number; bankStatement: boolean };
+  checks: {
+    drafts: number; missingFiles: number; missingSubs: number; bankStatement: boolean;
+    /** a shop with a register: working days without a closing (up to yesterday), Z reports missing, the month's file */
+    register: { enabled: boolean; active: boolean; closings: number; missingZ: number; file: boolean; missingDays: string[] } | null;
+    /** loans received without their contract */
+    loanContracts: number;
+  };
   openInvoices: { id: number; number: string; client: ClientSnapshot; issue_date: string; due_date: string; total_cents: number; overdue: boolean }[];
 }
 

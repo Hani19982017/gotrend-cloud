@@ -1,3 +1,4 @@
+import { todayLocal } from './util.js';
 import { db, currentContext } from './db.js';
 import { COUNTRIES, INVOICE_LANGS, countryInfo, countryName, mainLangOf, zonesOf } from './countries.js';
 import { MAIL_KEYS, TEXT_KEYS, suffix } from './pdf/invoice-i18n.js';
@@ -137,7 +138,7 @@ export function seedSettings({ company, owner, email, taxMode, country, hasRegis
     region: { country: code, currency: info.currency, timezone: zonesOf(code).includes(timezone) ? timezone : zonesOf(code)[0] },
     tax: { mode: taxMode === 'kleinunternehmer' ? 'kleinunternehmer' : 'standard', defaultRate: info.rates[0] },
     invoice: { defaultLanguage: lang },
-    register: { enabled: !!hasRegister },
+    register: { enabled: !!hasRegister, ...(hasRegister ? { since: todayLocal() } : {}) },
   });
 }
 

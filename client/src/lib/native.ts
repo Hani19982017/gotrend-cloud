@@ -40,6 +40,8 @@ let stopped = false;
 
 /** Replaces all alarms on the phone with the current list (max 60, iOS keeps 64 at most). */
 export function syncNativeAlarms(): Promise<void> {
+  // in the browser the same moment re-plans the tab's own alarms (lib/alarm.ts)
+  if (!isNative() && !stopped) return import('./alarm').then((m) => m.planLocalAlarms());
   if (!isNative() || stopped) return Promise.resolve();
   if (syncing) return syncing;
   syncing = (async () => {
