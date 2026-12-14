@@ -10,6 +10,9 @@ const FAMILIES = {
   serif: 'SourceSerif4',
 };
 
+/** A font file for documents that may not use the PDF's built-in fonts (archive PDFs embed every font). */
+export const DEFAULT_FONT_FILE = path.join(FONT_DIR, 'Inter-400.ttf');
+
 export function registerFonts(doc, family = 'inter') {
   const name = FAMILIES[family] || FAMILIES.inter;
   doc.registerFont('R', path.join(FONT_DIR, `${name}-400.ttf`));

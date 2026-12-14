@@ -78,10 +78,12 @@ export function parseMailSettings(raw) {
     smtpHost: host('smtpHost', MAIL_DEFAULTS.smtpHost), smtpPort: num('smtpPort', MAIL_DEFAULTS.smtpPort),
     user: str('user').toLowerCase(), password: typeof o.password === 'string' ? o.password : '',
     fromName: str('fromName', 80), signature: typeof o.signature === 'string' ? o.signature.slice(0, 2000) : '',
+    // a Microsoft mailbox is opened with the owner's sign-in at Microsoft instead of a password (mail-oauth.js)
+    oauth: o.oauth === 'microsoft' ? 'microsoft' : '', refresh: typeof o.refresh === 'string' ? o.refresh : '',
   };
 }
 
-export const mailboxReady = (s) => Boolean(s.user && s.password && validHost(s.imapHost) && validHost(s.smtpHost));
+export const mailboxReady = (s) => Boolean(s.user && (s.password || (s.oauth === 'microsoft' && s.refresh)) && validHost(s.imapHost) && validHost(s.smtpHost));
 
 /** "a@x.de, B <b@y.de>; c@z.de" → addresses (lower case, unique); invalid parts are reported. */
 export function parseAddressList(input, max = 20) {

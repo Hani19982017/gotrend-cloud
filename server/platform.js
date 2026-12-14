@@ -105,6 +105,48 @@ CREATE TABLE IF NOT EXISTS kv (
   key TEXT PRIMARY KEY,
   value TEXT NOT NULL
 );
+-- The link in the "confirm your e-mail" message (sign-up, changed address). One open link per user.
+CREATE TABLE IF NOT EXISTS email_verifications (
+  token_hash TEXT PRIMARY KEY,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  email TEXT NOT NULL,
+  expires_at TEXT NOT NULL,
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
+CREATE INDEX IF NOT EXISTS idx_email_verifications_user ON email_verifications(user_id);
+-- Between the password and the code of the authenticator app (two-step login): valid for a few minutes, few tries.
+CREATE TABLE IF NOT EXISTS login_tickets (
+  id TEXT PRIMARY KEY,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  expires_at TEXT NOT NULL,
+  attempts INTEGER NOT NULL DEFAULT 0
+);
+-- Errors of the server (for the people who run it, see monitor.js). The same error counts up instead of filling the table.
+CREATE TABLE IF NOT EXISTS error_log (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  fingerprint TEXT NOT NULL UNIQUE,
+  kind TEXT NOT NULL DEFAULT 'request',
+  status INTEGER,
+  method TEXT,
+  path TEXT,
+  tenant_id INTEGER,
+  user_id INTEGER,
+  message TEXT NOT NULL,
+  stack TEXT,
+  count INTEGER NOT NULL DEFAULT 1,
+  first_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  last_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  mailed_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_error_log_last ON error_log(last_at);
+-- "Sign in with Microsoft" for a company's mailbox: the state of a login that is under way (ten minutes).
+CREATE TABLE IF NOT EXISTS oauth_states (
+  state TEXT PRIMARY KEY,
+  tenant_id INTEGER NOT NULL,
+  user_id INTEGER NOT NULL,
+  verifier TEXT NOT NULL,
+  expires_at TEXT NOT NULL
+);
 `;
 
 function open() {
@@ -118,6 +160,21 @@ function open() {
   const has = (table, col) => d.prepare(`PRAGMA table_info(${table})`).all().some((c) => c.name === col);
   if (!has('users', 'email_verified_at')) d.exec('ALTER TABLE users ADD COLUMN email_verified_at TEXT');
   if (!has('push_subscriptions', 'session_id')) d.exec('ALTER TABLE push_subscriptions ADD COLUMN session_id TEXT');
+  const add = (table, col, def) => { if (!has(table, col)) d.exec(`ALTER TABLE ${table} ADD COLUMN ${col} ${def}`); };
+  // Team members: what the owner lets each one see (JSON list; NULL = everything, as before this existed)
+  add('users', 'permissions', 'TEXT');
+  // 1 = signed up while e-mail confirmation was on and has not opened the link yet (accounts from before: 0)
+  add('users', 'verify_required', 'INTEGER NOT NULL DEFAULT 0');
+  // Two-step login (authenticator app): the secret is stored encrypted, on from totp_enabled_at
+  add('users', 'totp_secret', 'TEXT');
+  add('users', 'totp_enabled_at', 'TEXT');
+  add('users', 'totp_recovery', 'TEXT');
+  add('users', 'totp_last_step', 'INTEGER');
+  add('sessions', 'last_used_at', 'TEXT');
+  // Data processing agreement (Art. 28 GDPR): when the company's owner accepted which version
+  add('tenants', 'avv_accepted_at', 'TEXT');
+  add('tenants', 'avv_version', 'TEXT');
+  add('tenants', 'avv_accepted_by', 'TEXT');
   d.exec('CREATE INDEX IF NOT EXISTS idx_push_session ON push_subscriptions(session_id)');
   return d;
 }
@@ -216,9 +273,13 @@ export function accessOf(t, now = Date.now()) {
   return { state: 'locked', reason: t.sub_status === 'none' ? 'trial_over' : 'payment', daysLeft: 0 };
 }
 
+/** Version of the data processing agreement shown in the app (pages/Legal.tsx). A new version asks owners again. */
+export const AVV_VERSION = process.env.AVV_VERSION || '2026-12';
+
 export function tenantSummary(t) {
   const a = accessOf(t);
   return {
+    avvAccepted: !!t.avv_accepted_at && t.avv_version === AVV_VERSION,
     id: t.id,
     name: t.name,
     access: a.state,

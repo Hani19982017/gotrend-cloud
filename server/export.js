@@ -8,9 +8,12 @@ import { getSettings } from './settings.js';
 import { monthData } from './routes.js';
 import { getInvoicePdf, parseInvoice } from './invoices.js';
 import { registerFonts, pdfToBuffer, safeHex } from './pdf/common.js';
-import { wrap, assertYm, fmtEur, fmtNum, fmtDate, safeFileName, audit, todayLocal, moneyContext } from './util.js';
-import { vatPart, registerOf, vatLinesOf } from './ledger.js';
+import { csvEscape, wrap, assertYm, monthRange, fmtEur, fmtNum, fmtDate, safeFileName, audit, todayLocal, moneyContext } from './util.js';
+import { vatPart, registerOf, vatLinesOf, expenseVatLines } from './ledger.js';
 import { countryOf, currencyOf, countryInfo, countryName, smallRefOf, formatVatId } from './countries.js';
+import { heavy, breathe } from './queue.js';
+import { buildDatev, datevReadme } from './datev.js';
+import { bankCsv } from './bank.js';
 
 export const exportRouter = Router();
 
@@ -96,10 +99,6 @@ function planFiles(data) {
   return plan;
 }
 
-function csvEscape(v) {
-  const s = String(v ?? '');
-  return /[;"\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
-}
 
 function buildCsv(data) {
   const head = ['Datum', 'Belegnummer', 'Art', 'Geschäftspartner', 'Beschreibung', 'Netto', 'USt-Satz', 'USt', 'Einnahme (brutto)', 'Ausgabe (brutto)',
@@ -136,7 +135,20 @@ function buildCsv(data) {
       const vat = rate ? vatPart(e.amount_cents, rate) : 0;
       const art = isLoan ? loanLabel(e) : FOLDER_LABEL[folder];
       const desc = [e.description, isLoan && e.due_date ? `Rückzahlung bis ${fmtDate(e.due_date)}` : ''].filter(Boolean).join(' – ');
-      rows.push([fmtDate(e.date), '', art, e.vendor, desc,
+      // an e-invoice with several VAT rates: one line per rate with the invoice's own amounts (and one for the rest without VAT)
+      const perRate = !isIncome && !isBank && !isLoan ? expenseVatLines(e, moneyContext().currency) : [];
+      if (perRate.length > 1) {
+        const status = e.files.length ? 'Beleg vorhanden' : 'BELEG FEHLT';
+        let rest = e.amount_cents;
+        for (const l of perRate) {
+          rest -= l.base_cents + l.tax_cents;
+          rows.push([fmtDate(e.date), e.doc_number || '', art, e.vendor, desc, fmtNum(l.base_cents), `${l.rate} %`, fmtNum(l.tax_cents), '', fmtNum(l.base_cents + l.tax_cents),
+            METHOD_DE[e.payment_method] || '', status, (e.zipNames || []).join(', '), e.notes || '', '']);
+        }
+        if (rest > 0) rows.push([fmtDate(e.date), e.doc_number || '', art, e.vendor, desc, fmtNum(rest), '0 %', fmtNum(0), '', fmtNum(rest), METHOD_DE[e.payment_method] || '', status, (e.zipNames || []).join(', '), '', '']);
+        continue;
+      }
+      rows.push([fmtDate(e.date), e.doc_number || '', art, e.vendor, desc,
         rate ? fmtNum(e.amount_cents - vat) : '', e.vat_rate === null || e.vat_rate === undefined ? '' : `${rate} %`, rate ? fmtNum(vat) : '',
         isIncome ? fmtNum(e.amount_cents) : '', !isIncome && !isBank && !isLoan ? fmtNum(e.amount_cents) : '',
         isBank ? '' : METHOD_DE[e.payment_method] || '',
@@ -272,9 +284,11 @@ async function buildSummaryPdf(data, settings) {
   const shortDate = (d) => `${d.slice(8, 10)}.${d.slice(5, 7)}.`;
   const regGaps = regCheck?.enabled ? regCheck.missingDays : [];
   const regFileMissing = regCheck?.enabled && regCheck.active && !regCheck.file;
-  if (missing.length || missSubs.length || missingZ.length || !data.checks.bankStatement || regGaps.length || regFileMissing || loanNoContract.length) {
+  const bankMissing = data.checks.bank?.missing || 0;
+  if (missing.length || missSubs.length || missingZ.length || !data.checks.bankStatement || regGaps.length || regFileMissing || loanNoContract.length || bankMissing) {
     const lines = [];
     if (!data.checks.bankStatement) lines.push('• Kontoauszug für diesen Monat fehlt noch.');
+    if (bankMissing) lines.push(`• Kontoauszug: ${bankMissing} Abbuchung${bankMissing === 1 ? '' : 'en'} ohne Beleg (Liste: 05_Kontoauszug/Kontoumsaetze_…csv).`);
     for (const e of missing) lines.push(`• Beleg fehlt: ${fmtDate(e.date)} ${e.vendor || ''} ${fmtEur(e.amount_cents)}`);
     for (const s of missSubs) lines.push(`• Abo ohne Beleg: ${s.name} (${fmtEur(s.amount_cents)})`);
     for (const e of missingZ) lines.push(`• Z-Bon fehlt: Tagesabschluss ${fmtDate(e.date)} ${fmtEur(e.amount_cents)}`);
@@ -385,7 +399,7 @@ async function buildSummaryPdf(data, settings) {
   return pdfToBuffer(doc);
 }
 
-exportRouter.get('/months/:ym/export', wrap(async (req, res) => {
+exportRouter.get('/months/:ym/export', heavy(), wrap(async (req, res) => {
   const ym = assertYm(req.params.ym);
   const settings = getSettings();
   const data = monthData(ym);
@@ -393,12 +407,18 @@ exportRouter.get('/months/:ym/export', wrap(async (req, res) => {
   const root = `NIVO_Buchhaltung_${ym}`;
   const summary = await buildSummaryPdf(data, settings);
   const csv = buildCsv(data);
+  let datev = null;
+  if (countryOf(settings) === 'DE') {
+    const { start, end } = monthRange(ym);
+    datev = buildDatev(start, end, { settings });
+  }
 
   // Generate invoice PDFs before streaming so errors can still return JSON
   const invoicePdfs = {};
   for (const item of plan.filter((p) => p.type === 'invoice')) {
     const inv = parseInvoice(db.prepare('SELECT * FROM invoices WHERE id = ?').get(item.id));
     invoicePdfs[item.id] = await getInvoicePdf(inv);
+    await breathe(); // other requests get their turn between two invoices
   }
 
   res.setHeader('Content-Type', 'application/zip');
@@ -409,6 +429,13 @@ exportRouter.get('/months/:ym/export', wrap(async (req, res) => {
   zip.pipe(res);
   zip.append(summary, { name: `${root}/00_Monatsuebersicht_${ym}.pdf` });
   zip.append(csv, { name: `${root}/00_Buchungsliste_${ym}.csv` });
+  const bankLines = bankCsv(ym);
+  if (bankLines) zip.append(Buffer.from(bankLines, 'utf8'), { name: `${root}/05_Kontoauszug/Kontoumsaetze_${ym}.csv` });
+  // Germany: the same bookings as a DATEV file the accountant can import, with a page that says what is in it
+  if (datev?.count) {
+    zip.append(datev.buffer, { name: `${root}/00_DATEV/${datev.name}` });
+    zip.append(Buffer.from(`\ufeff${datevReadme(datev, settings)}`, 'utf8'), { name: `${root}/00_DATEV/LIESMICH.txt` });
+  }
   // the whole structure, also folders without files this month (the accountant sees nothing is missing)
   const dirs = ['01_Ausgangsrechnungen', '02_Einkaeufe', '03_Abonnements_Fixkosten', '04_Sonstige_Ausgaben', '05_Kontoauszug', '06_Darlehen'];
   if (data.checks.register || (data.entries.register || []).length) dirs.push('07_Kasse');
@@ -427,7 +454,7 @@ exportRouter.get('/months/:ym/export', wrap(async (req, res) => {
   audit(req, 'export', 'month', null, ym);
 }));
 
-exportRouter.get('/months/:ym/summary.pdf', wrap(async (req, res) => {
+exportRouter.get('/months/:ym/summary.pdf', heavy(), wrap(async (req, res) => {
   const ym = assertYm(req.params.ym);
   const data = monthData(ym);
   planFiles(data);
@@ -437,7 +464,7 @@ exportRouter.get('/months/:ym/summary.pdf', wrap(async (req, res) => {
 }));
 
 /** Only the documents of a month (photos/PDFs of receipts, external invoices, bank statement, loans + our invoice PDFs). */
-exportRouter.get('/months/:ym/documents', wrap(async (req, res) => {
+exportRouter.get('/months/:ym/documents', heavy(), wrap(async (req, res) => {
   const ym = assertYm(req.params.ym);
   const data = monthData(ym);
   const plan = planFiles(data).filter((p) => p.type === 'file' || req.query.invoices !== '0');
@@ -446,6 +473,7 @@ exportRouter.get('/months/:ym/documents', wrap(async (req, res) => {
   for (const item of plan.filter((p) => p.type === 'invoice')) {
     const inv = parseInvoice(db.prepare('SELECT * FROM invoices WHERE id = ?').get(item.id));
     invoicePdfs[item.id] = await getInvoicePdf(inv);
+    await breathe(); // other requests get their turn between two invoices
   }
   res.setHeader('Content-Type', 'application/zip');
   res.setHeader('Content-Disposition', `attachment; filename="${root}.zip"`);
@@ -487,7 +515,7 @@ export async function runDailyBackup(keep = Number(process.env.BACKUP_KEEP_DAYS 
   for (const old of safety.slice(0, Math.max(0, safety.length - 5))) fs.rmSync(path.join(dir, old), { force: true });
 }
 
-exportRouter.get('/backup', wrap(async (req, res) => {
+exportRouter.get('/backup', heavy(), wrap(async (req, res) => {
   const tmp = path.join(TMP_DIR, `export_${Date.now()}_${Math.random().toString(36).slice(2)}.db`);
   await snapshotDb(tmp);
   const name = `NIVO_Sicherung_${todayLocal()}`;

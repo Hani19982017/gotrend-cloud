@@ -9,6 +9,7 @@ import {
 import { countryOf, smallRefOf } from './countries.js';
 import { registerFonts, pdfToBuffer, safeHex } from './pdf/common.js';
 import { HttpError, wrap, monthRange, todayLocal, fmtEur, fmtDate, audit } from './util.js';
+import { heavy } from './queue.js';
 
 export const reportsRouter = Router();
 
@@ -279,7 +280,7 @@ async function reportPdf(r, settings) {
   return pdfToBuffer(doc);
 }
 
-reportsRouter.get('/reports/pdf', wrap(async (req, res) => {
+reportsRouter.get('/reports/pdf', heavy(), wrap(async (req, res) => {
   const period = parsePeriod(req.query);
   const r = buildReport(period);
   const buf = await reportPdf(r, getSettings());

@@ -8,6 +8,7 @@ import { pdb, nowIso } from './platform.js';
 import { HttpError, wrap, str, intOrNull, audit, todayLocal, addDays, isDate, companyZone, PLATFORM_ZONE } from './util.js';
 import { pushToTenant } from './notify.js';
 import { getSettings } from './settings.js';
+import { can, permissionOfScheduleKey } from './permissions.js';
 
 /** The platform's own clock (daily jobs); every company's reminders follow its own zone (companyZone()). */
 export const TIME_ZONE = PLATFORM_ZONE;
@@ -286,7 +287,8 @@ export async function tick(now = Date.now()) {
       WHERE s.sent_at IS NULL AND s.notify_at <= ? AND t.status = 'active' ORDER BY s.notify_at LIMIT 300) RETURNING *`)
       .all(nowIso(), new Date(now).toISOString());
     for (let i = 0; i < due.length; i += 25) {
-      await Promise.allSettled(due.slice(i, i + 25).map((s) => pushToTenant(s.tenant_id, { title: s.title, body: s.body, url: s.url, tag: s.key })));
+      await Promise.allSettled(due.slice(i, i + 25).map((s) => pushToTenant(s.tenant_id, { title: s.title, body: s.body, url: s.url, tag: s.key },
+        { permission: permissionOfScheduleKey(s.key) })));
     }
     return due.length;
   } finally {
@@ -338,8 +340,9 @@ remindersRouter.get('/reminders/upcoming', (req, res) => {
   // Notifications follow the language the person uses the app in
   const changed = pdb.prepare('UPDATE users SET lang = ? WHERE id = ? AND lang != ?').run(lang, req.user.id, lang).changes;
   if (changed) scheduleRefresh(req.tenant.id);
-  // the phone app asks with alarms=1: it also gets the daily register reminder to ring offline
-  res.json(upcoming({ days, lang, alarms: req.query.alarms === '1' }));
+  // the phone app asks with alarms=1: it also gets the daily register reminder to ring offline.
+  // A team member gets only the deadlines of the areas the owner opened for them.
+  res.json(upcoming({ days, lang, alarms: req.query.alarms === '1' }).filter((i) => can(req, permissionOfScheduleKey(i.key))));
 });
 
 remindersRouter.post('/reminders', wrap((req, res) => {

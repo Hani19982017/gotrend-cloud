@@ -43,6 +43,8 @@ export const COUNTRIES = {
 };
 
 export const COUNTRY_CODES = Object.keys(COUNTRIES);
+/** The member states of the EU (Switzerland and Liechtenstein are countries of the program, but not of the EU). */
+export const EU_COUNTRIES = COUNTRY_CODES.filter((c) => !['CH', 'LI'].includes(c));
 
 // Time zones: reminders and "today" follow the company's own clock. The first zone is the country's usual one;
 // only Spain (Canary Islands, an hour behind Madrid) and Portugal (Azores, an hour behind Lisbon) have a second one

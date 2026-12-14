@@ -9,6 +9,7 @@ import { renderInvoicePdf } from './pdf/invoice.js';
 import { textFor } from './pdf/invoice-i18n.js';
 import { ratesOf, isInvoiceLang } from './countries.js';
 import { HttpError, wrap, str, assertDate, isDate, addDays, todayLocal, audit, safeFileName } from './util.js';
+import { buildInvoiceXml, eInvoiceProblems, toXRechnung } from './einvoice.js';
 
 export const invoicesRouter = Router();
 
@@ -65,6 +66,7 @@ export function clientSnapshot(clientId) {
     email: c.email,
     phone: c.phone,
     vat_id: c.vat_id,
+    buyer_reference: c.buyer_reference || '',
   };
 }
 
@@ -104,14 +106,26 @@ function buildFromBody(body, existing, settings) {
   };
 }
 
-async function renderFor(inv, { draft } = {}) {
+function relatedOf(inv) {
+  if (inv.kind !== 'storno' || !inv.related_id) return null;
+  return db.prepare('SELECT number, issue_date FROM invoices WHERE id = ?').get(inv.related_id) || null;
+}
+
+async function renderFor(inv, { draft, xml } = {}) {
   const settings = getSettings();
-  let related = null;
-  if (inv.kind === 'storno' && inv.related_id) {
-    related = db.prepare('SELECT number, issue_date FROM invoices WHERE id = ?').get(inv.related_id);
-  }
   // For frozen invoices we must render with the tax mode they were issued with
-  return renderInvoicePdf(inv, settings, getLogo(settings), { draft, related });
+  return renderInvoicePdf(inv, settings, getLogo(settings), { draft, related: relatedOf(inv), xml });
+}
+
+/**
+ * The e-invoice data of an issued invoice or cancellation (never of a quote). null when something the standard
+ * needs is missing (a tax number, the customer's name …): the invoice is then issued as a plain PDF, as before,
+ * and the invoice page says what to fill in.
+ */
+function eInvoiceXml(inv, settings = getSettings()) {
+  if (!['invoice', 'storno'].includes(inv.kind) || !inv.number) return null;
+  if (eInvoiceProblems(inv, settings).length) return null;
+  return buildInvoiceXml(inv, settings, { related: relatedOf(inv) });
 }
 
 function nextNumber(kind, year) {
@@ -135,11 +149,25 @@ function nextNumber(kind, year) {
 
 async function freezePdf(id) {
   const inv = parseInvoice(getRow(id));
-  const buf = await renderFor(inv, { draft: false });
+  // The XML is frozen together with the PDF (inside it, and next to it for the XRechnung download).
+  const xml = eInvoiceXml(inv);
+  const buf = await renderFor(inv, { draft: false, xml });
   const file = `${inv.id}_${safeFileName(inv.number)}.pdf`;
   fs.writeFileSync(path.join(invoicesDir(), file), buf);
-  db.prepare('UPDATE invoices SET pdf_file = ? WHERE id = ?').run(file, inv.id);
+  let xmlFile = null;
+  if (xml) {
+    xmlFile = `${inv.id}_${safeFileName(inv.number)}.xml`;
+    fs.writeFileSync(path.join(invoicesDir(), xmlFile), xml, 'utf8');
+  }
+  db.prepare('UPDATE invoices SET pdf_file = ?, xml_file = ? WHERE id = ?').run(file, xmlFile, inv.id);
   return file;
+}
+
+/** The frozen XML of an issued invoice, or null (issued before e-invoices existed, or data was missing then). */
+export function getInvoiceXml(inv) {
+  if (!inv.xml_file) return null;
+  const p = storedPath(invoicesDir(), inv.xml_file);
+  return p && fs.existsSync(p) && fs.statSync(p).isFile() ? fs.readFileSync(p, 'utf8') : null;
 }
 
 export async function getInvoicePdf(inv) {
@@ -205,8 +233,39 @@ invoicesRouter.get('/:id', (req, res) => {
   const related = inv.related_id ? db.prepare('SELECT id, kind, number, issue_date FROM invoices WHERE id = ?').get(inv.related_id) : null;
   const cancelledBy = inv.cancelled_by_id ? db.prepare('SELECT id, number, issue_date FROM invoices WHERE id = ?').get(inv.cancelled_by_id) : null;
   const convertedTo = inv.converted_to_id ? db.prepare('SELECT id, number, status FROM invoices WHERE id = ?').get(inv.converted_to_id) : null;
-  res.json({ ...inv, related, cancelledBy, convertedTo });
+  res.json({ ...inv, related, cancelledBy, convertedTo, einvoice: eInvoiceInfo(inv) });
 });
+
+/**
+ * E-invoice state for the invoice page: is the issued PDF a ZUGFeRD invoice, can it go out as XRechnung, and for
+ * a draft: what is still missing so it becomes one when it is issued.
+ */
+function eInvoiceInfo(inv) {
+  if (!['invoice', 'storno'].includes(inv.kind)) return null;
+  const settings = getSettings();
+  if (inv.status === 'draft') return { ready: false, embedded: false, missing: eInvoiceProblems(inv, settings), xrechnung: false, xrechnungMissing: [] };
+  const embedded = !!getInvoiceXml(inv);
+  const xrMissing = embedded ? eInvoiceProblems(inv, settings, { xrechnung: true }) : [];
+  return { ready: embedded, embedded, missing: [], xrechnung: embedded && xrMissing.length === 0, xrechnungMissing: xrMissing };
+}
+
+/** The XML alone: ?profile=xrechnung for public authorities and portals, otherwise the EN 16931 file from the PDF. */
+invoicesRouter.get('/:id/xml', wrap((req, res) => {
+  const inv = parseInvoice(getRow(req.params.id));
+  const xml = getInvoiceXml(inv);
+  if (!xml) throw new HttpError(404, 'هالفاتورة ما إلها ملف إلكتروني (صدرت قبل هالميزة أو كانت بيانات ناقصة). صحّحها بفاتورة جديدة لتطلع إلكترونية');
+  const xr = req.query.profile === 'xrechnung';
+  if (xr) {
+    const missing = eInvoiceProblems(inv, getSettings(), { xrechnung: true });
+    if (missing.length) throw new HttpError(400, 'ناقصة بيانات لملف XRechnung. شوف شو ناقص بصفحة الفاتورة');
+  }
+  const body = xr ? toXRechnung(xml, { buyerReference: inv.client?.buyer_reference || inv.client?.customer_no || 'n/a' }) : xml;
+  res.type('application/xml');
+  res.setHeader('Content-Disposition', `attachment; filename="${safeFileName(inv.number)}${xr ? '_xrechnung' : ''}.xml"`);
+  res.setHeader('Cache-Control', 'private, no-store');
+  audit(req, 'einvoice_xml', inv.kind, inv.id, xr ? 'xrechnung' : 'en16931');
+  res.send(body);
+}));
 
 invoicesRouter.post('/', wrap((req, res) => {
   const settings = getSettings();

@@ -4,10 +4,15 @@ import { fileURLToPath } from 'node:url';
 import express, { Router } from 'express';
 import helmet from 'helmet';
 import compression from 'compression';
+import rateLimit, { ipKeyGenerator } from 'express-rate-limit';
 import { DATA_DIR, tenantMiddleware } from './db.js';
 import { pdb, accessOf, getTenant } from './platform.js';
 import { restoreTenant } from './archive.js';
-import { authRouter, loadUser, requireAuth, csrfGuard, importLegacyIfConfigured } from './auth.js';
+import { authRouter, loadUser, requireAuth, requireVerified, csrfGuard, importLegacyIfConfigured } from './auth.js';
+import { permissionGuard } from './permissions.js';
+import { recordError, healthy, watchProcess } from './monitor.js';
+import { landingHtml, robotsTxt, sitemapXml, llmsTxt } from './landing-seo.js';
+import { bankRouter } from './bank.js';
 import { router } from './routes.js';
 import { invoicesRouter } from './invoices.js';
 import { exportRouter } from './export.js';
@@ -18,6 +23,10 @@ import { billingRouter, webhookHandler } from './billing.js';
 import { remindersRouter } from './reminders.js';
 import { documentsRouter } from './documents.js';
 import { aiRouter } from './ai.js';
+import { eInvoiceRouter } from './einvoice-import.js';
+import { datevRouter } from './datev.js';
+import { ustvaRouter } from './ustva.js';
+import { mailOauthRouter, mailOauthCallback } from './mail-oauth.js';
 import { adminRouter } from './admin.js';
 import { savePushSubscription, removePushSubscription, pushToTenant, platformMailReady, vapidKeys } from './notify.js';
 import { startJobs } from './jobs.js';
@@ -48,7 +57,13 @@ app.use(helmet({
     },
   },
   crossOriginEmbedderPolicy: false,
+  referrerPolicy: { policy: 'strict-origin-when-cross-origin' },
 }));
+// What scripts on the page may use at all: the camera (scanning receipts) on our own pages, nothing else
+app.use((_req, res, next) => {
+  res.setHeader('Permissions-Policy', 'camera=(self), microphone=(), geolocation=(), payment=(), usb=(), serial=(), bluetooth=(), interest-cohort=()');
+  next();
+});
 app.use(compression());
 
 // Stripe signs the exact bytes, so its webhook gets the raw body (before the JSON parser).
@@ -57,10 +72,31 @@ app.post('/api/stripe/webhook', express.raw({ type: () => true, limit: '1mb' }),
 app.use(express.json({ limit: '2mb' }));
 app.use(loadUser);
 
-app.get('/api/health', (_req, res) => res.json({ ok: true }));
+// Render and outside uptime checks ask here: "ok" only when the database answers.
+app.get('/api/health', (_req, res) => {
+  if (healthy()) return res.json({ ok: true });
+  res.status(503).json({ ok: false });
+});
+
+// Every request counts against a limit (per login, otherwise per address): a script or a bot that hammers the
+// server is slowed down, people at work never reach it. The login pages have their own, much lower limit (auth.js).
+const apiLimiter = rateLimit({
+  windowMs: 60_000,
+  limit: Number(process.env.API_RATE_LIMIT || 300),
+  standardHeaders: true,
+  legacyHeaders: false,
+  // (an IPv6 address counts as its /56 block, so one line cannot dodge the limit by changing addresses)
+  keyGenerator: (req) => (req.sessionId ? `s:${req.sessionId}` : `ip:${ipKeyGenerator(req.ip || '')}`),
+  message: { error: 'طلبات كتيرة ورا بعض. استنى دقيقة وكمّل' },
+});
+app.use('/api', apiLimiter);
 app.use('/api', csrfGuard);
+// Microsoft sends the browser back here after the owner allowed the mailbox (its one-time code says for which company)
+app.get('/api/oauth/microsoft/callback', mailOauthCallback);
 app.use('/api/auth', authRouter);
 app.use('/api', requireAuth);
+// a new account works once its e-mail address is confirmed (the account pages above stay reachable)
+app.use('/api', requireVerified);
 app.use('/api', wrap(async (req, _res, next) => {
   if (req.tenant.status === 'archiving') throw new HttpError(503, 'عم نجهّز الحساب، جرّب بعد دقيقة');
   if (req.tenant.status === 'archived') {
@@ -75,6 +111,8 @@ app.use('/api', (req, res, next) => {
   if (maintenance.isOn(req.tenant.id) && !req.path.startsWith('/backup/restore')) return res.status(503).json({ error: 'عم يتم استرجاع نسخة احتياطية، جرّب بعد دقيقة' });
   next();
 });
+// Team members: only the areas the owner opened for them (permissions.js)
+app.use('/api', permissionGuard);
 
 // ── Always reachable, also when the trial is over: paying, notifications, the full data export, admin ──
 app.use('/api/billing', billingRouter);
@@ -98,6 +136,7 @@ pushRouter.get('/notifications/settings', (req, res) => {
   res.json({ digest: !!req.tenant.digest_email, emailReady: platformMailReady() });
 });
 pushRouter.put('/notifications/settings', wrap((req, res) => {
+  if (req.user.role !== 'owner') throw new HttpError(403, 'بس صاحب الحساب فيه يعمل هالشي');
   pdb.prepare('UPDATE tenants SET digest_email = ? WHERE id = ?').run(req.body?.digest ? 1 : 0, req.tenant.id);
   res.json({ ok: true });
 }));
@@ -111,7 +150,7 @@ app.use('/api', (req, _res, next) => {
   next(new HttpError(402, 'locked'));
 });
 // Uploads stop at the company's storage limit (counted every night and right after a restore). JSON is never blocked.
-const STORAGE_LIMIT = Number(process.env.STORAGE_LIMIT_GB || 10) * 1024 ** 3;
+const STORAGE_LIMIT = Number(process.env.STORAGE_LIMIT_GB || 2) * 1024 ** 3;
 app.use('/api', (req, _res, next) => {
   if (!['POST', 'PUT'].includes(req.method)) return next();
   const type = String(req.headers['content-type'] || '');
@@ -122,15 +161,35 @@ app.use('/api', (req, _res, next) => {
 app.use('/api/invoices', invoicesRouter);
 app.use('/api', exportRouter);
 app.use('/api', reportsRouter);
+app.use('/api', mailOauthRouter);
 app.use('/api', mailRouter);
 app.use('/api', restoreRouter);
 app.use('/api', remindersRouter);
 app.use('/api', documentsRouter);
 app.use('/api', aiRouter);
+app.use('/api', eInvoiceRouter);
+app.use('/api', bankRouter);
+app.use('/api', datevRouter);
+app.use('/api', ustvaRouter);
 app.use('/api', router);
 app.use('/api', (_req, _res, next) => next(new HttpError(404, 'غير موجود')));
 
+// For search engines and AI assistants: what may be read, where the front page is, and what the product is
+app.get('/robots.txt', (_req, res) => res.type('text/plain').set('Cache-Control', 'public, max-age=3600').send(robotsTxt()));
+app.get('/sitemap.xml', (_req, res) => res.type('application/xml').set('Cache-Control', 'public, max-age=3600').send(sitemapXml()));
+app.get('/llms.txt', (_req, res, next) => {
+  const text = llmsTxt();
+  if (!text) return next();
+  res.type('text/plain').set('Cache-Control', 'public, max-age=3600').send(text);
+});
+
 if (fs.existsSync(DIST)) {
+  // The front page: the app's page with the marketing texts already in it (see landing-seo.js)
+  app.get('/', (_req, res, next) => {
+    const html = landingHtml(path.join(DIST, 'index.html'));
+    if (!html) return next();
+    res.type('html').set('Cache-Control', 'no-cache').send(html);
+  });
   app.use(express.static(DIST, {
     index: false,
     setHeaders: (res, p) => {
@@ -153,6 +212,10 @@ app.use((err, _req, res, _next) => {
   if (err?.type === 'entity.too.large') return res.status(413).json({ error: 'البيانات كبيرة كتير' });
   const status = err.status || 500;
   if (status >= 500) console.error(err);
+  // real faults of the server are kept for the people who run it (502/503 are "busy" or "the other side is down")
+  if (status >= 500 && status !== 502 && status !== 503) {
+    recordError(err, { kind: 'request', status, method: _req.method, path: _req.originalUrl, tenantId: _req.tenant?.id, userId: _req.user?.id });
+  }
   res.status(status).json({ error: status >= 500 && status !== 502 && status !== 503 ? 'صار خطأ بالخادم' : err.message });
 });
 
@@ -163,6 +226,7 @@ const server = app.listen(PORT, () => {
   console.log(`NIVO SMART läuft auf http://localhost:${PORT} (Daten: ${DATA_DIR})`);
 });
 
+watchProcess();
 if (process.env.NO_JOBS !== '1') startJobs();
 
 export default server;

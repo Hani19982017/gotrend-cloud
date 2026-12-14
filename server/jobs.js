@@ -10,6 +10,7 @@ import { runDailyBackup } from './export.js';
 import { runArchiving } from './archive.js';
 import { sendPlatformMail, platformMailReady, tenantEmails, APP_URL, APP_NAME } from './notify.js';
 import { todayLocal, addDays } from './util.js';
+import { checkDisk, recordError } from './monitor.js';
 
 const pause = () => new Promise((r) => setImmediate(r));
 
@@ -114,10 +115,21 @@ async function daily(name, hour, fn) {
   const started = Date.now();
   try {
     const r = await fn();
-    console.log(`[jobs] ${name} done (${r ?? ''}) in ${Date.now() - started} ms`);
+    console.log(`[jobs] ${name} done (${typeof r === 'object' ? '' : r ?? ''}) in ${Date.now() - started} ms`);
   } catch (e) {
     console.error(`[jobs] ${name} failed`, e);
+    recordError(e, { kind: 'job', path: `job:${name}` });
   }
+}
+
+/** Old links and half-finished logins go away (they are checked for their date anyway; this keeps the tables small). */
+export function cleanPlatform() {
+  const now = nowIso();
+  pdb.prepare('DELETE FROM email_verifications WHERE expires_at < ?').run(now);
+  pdb.prepare('DELETE FROM login_tickets WHERE expires_at < ?').run(now);
+  pdb.prepare('DELETE FROM oauth_states WHERE expires_at < ?').run(now);
+  pdb.prepare('DELETE FROM password_resets WHERE expires_at < ?').run(now);
+  pdb.prepare('DELETE FROM sessions WHERE expires_at < ?').run(now);
 }
 
 let busy = false;
@@ -128,6 +140,8 @@ async function hourly() {
     await daily('backup', 3, backupAll);
     await daily('storage', 3, measureStorage);
     await daily('archive', 4, runArchiving);
+    await daily('disk', 4, checkDisk);
+    await daily('clean', 4, cleanPlatform);
     await daily('schedules', 5, refreshAllSchedules);
     const mails = await sendDigests(); // every round: each company gets it at 7 by its own clock
     if (mails) console.log(`[jobs] digest sent to ${mails} companies`);

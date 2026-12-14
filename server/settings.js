@@ -48,6 +48,14 @@ export const DEFAULT_SETTINGS = {
     // Legal basis printed on invoices without VAT; '' = the country's usual one (Germany: § 19 UStG).
     smallBusinessRef: '',
   },
+  // Booking file for the accountant (DATEV, Germany): chart of accounts, the accountant's numbers, and other
+  // standard accounts for the three expense folders when the usual ones do not fit ('' = the usual one).
+  datev: {
+    skr: '03', // 03 | 04
+    consultant: '',
+    client: '',
+    accounts: { purchase: '', subscription: '', other: '' },
+  },
   invoice: {
     template: 'modern', // modern | classic | minimal
     accentColor: '#0063f1',

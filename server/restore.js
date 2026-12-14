@@ -11,6 +11,7 @@ import { db, reopenDb, dbPath, filesDir, invoicesDir, backupsDir, currentTenantI
 import { HttpError, wrap, audit } from './util.js';
 import { pdb } from './platform.js';
 import { dirSize } from './jobs.js';
+import { heavy } from './queue.js';
 
 export const restoreRouter = Router();
 
@@ -153,7 +154,7 @@ function currentCounts() {
   };
 }
 
-restoreRouter.post('/backup/restore/inspect', wrap(async (req, res) => {
+restoreRouter.post('/backup/restore/inspect', heavy(), wrap(async (req, res) => {
   const id = String(req.body?.id || '');
   const u = uploads.get(id);
   if (!u || u.tenant !== currentTenantId()) throw new HttpError(400, 'ارفع الملف أول');
@@ -189,7 +190,7 @@ restoreRouter.post('/backup/restore/inspect', wrap(async (req, res) => {
   });
 }));
 
-restoreRouter.post('/backup/restore/apply', wrap(async (req, res) => {
+restoreRouter.post('/backup/restore/apply', heavy(), wrap(async (req, res) => {
   const id = String(req.body?.id || '');
   const u = uploads.get(id);
   if (!u || !u.checked || u.tenant !== currentTenantId()) throw new HttpError(400, 'افحص الملف أول');

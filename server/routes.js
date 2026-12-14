@@ -12,6 +12,9 @@ import { COUNTRIES, CURRENCIES, INVOICE_LANGS, countryInfo, countryOf, currencyO
 import { TEXT_KEYS, MAIL_KEYS, suffix, textFor } from './pdf/invoice-i18n.js';
 import { invoicesBetween, entriesBetween, periodFigures, loanOverview, registerOf } from './ledger.js';
 import { HttpError, wrap, str, toCents, assertDate, assertYm, monthRange, todayLocal, addDays, audit, intOrNull, validIban, sendStoredFile } from './util.js';
+import { can, canFolder, allowedFolders, assertFolder, isOwner } from './permissions.js';
+import { attachEInvoiceData } from './einvoice-import.js';
+import { bankCheck } from './bank.js';
 
 export const router = Router();
 
@@ -197,6 +200,8 @@ function entryFields(body, existing = {}) {
     if (!loan || loan.id === existing.id) related = null;
   }
   const reg = folder === 'register' ? registerFields(body, existing, getSettings()) : null;
+  // a service from abroad where the company owes the VAT itself: the receipt has no VAT in it
+  const reverse = EXPENSE_FOLDERS.includes(folder) ? pick('reverse_charge', (v) => (['eu', 'non_eu'].includes(v) ? v : null)) : null;
   return {
     folder,
     date,
@@ -206,11 +211,15 @@ function entryFields(body, existing = {}) {
     payment_method: reg ? reg.payment_method : METHODS.includes(body.payment_method) ? body.payment_method : existing.payment_method || (['loan', 'bank'].includes(folder) ? 'bank' : 'card'),
     notes: body.notes !== undefined ? str(body.notes, 2000) : existing.notes || '',
     subscription_id: ['subscription', 'other'].includes(folder) ? subId : null,
-    vat_rate: reg ? reg.vat_rate : ['bank', 'loan'].includes(folder) ? null : vat,
+    vat_rate: reg ? reg.vat_rate : ['bank', 'loan'].includes(folder) || reverse ? null : vat,
+    reverse_charge: reverse,
     due_date: due,
     loan_kind: loanKind,
     related_id: related,
     register_json: reg ? JSON.stringify(reg.json) : null,
+    // the supplier's invoice number, and the booking account when the folder's standard one does not fit
+    doc_number: body.doc_number !== undefined ? str(body.doc_number, 60) : existing.doc_number || '',
+    account: body.account !== undefined ? (/^\d{4,8}$/.test(String(body.account).trim()) ? String(body.account).trim() : null) : existing.account ?? null,
   };
 }
 
@@ -231,7 +240,11 @@ router.get('/entries', (req, res) => {
     where.push('date BETWEEN ? AND ?');
     params.push(start, end);
   }
-  if (FOLDERS.includes(req.query.folder)) { where.push('folder = ?'); params.push(req.query.folder); }
+  if (FOLDERS.includes(req.query.folder)) { assertFolder(req, req.query.folder); where.push('folder = ?'); params.push(req.query.folder); }
+  // a team member sees the folders the owner opened for them
+  const folders = allowedFolders(req);
+  where.push(`folder IN (${folders.map(() => '?').join(',') || "''"})`);
+  params.push(...folders);
   if (req.query.q) {
     where.push('(vendor LIKE ? OR description LIKE ? OR notes LIKE ?)');
     const q = `%${String(req.query.q).slice(0, 80)}%`;
@@ -241,19 +254,29 @@ router.get('/entries', (req, res) => {
   res.json(withFiles(rows));
 });
 
-router.get('/vendors', (_req, res) => {
+router.get('/vendors', (req, res) => {
   // Most recent folder / method per vendor → used for autocomplete and smart defaults
+  const folders = allowedFolders(req);
   res.json(db.prepare(`SELECT vendor, folder, payment_method, MAX(date) AS last, COUNT(*) AS n FROM entries
-    WHERE deleted_at IS NULL AND vendor != '' GROUP BY vendor COLLATE NOCASE ORDER BY n DESC, last DESC LIMIT 300`).all());
+    WHERE deleted_at IS NULL AND vendor != '' AND folder IN (${folders.map(() => '?').join(',') || "''"})
+    GROUP BY vendor COLLATE NOCASE ORDER BY n DESC, last DESC LIMIT 300`).all(...folders));
 });
 
-router.get('/entries/:id', (req, res) => res.json(getEntry(req.params.id)));
+/** The receipt, if this person may see its folder (team members: only the areas the owner opened). */
+function entryFor(req, id, includeDeleted = false) {
+  const e = getEntry(id, includeDeleted);
+  assertFolder(req, e.folder);
+  return e;
+}
+
+router.get('/entries/:id', wrap((req, res) => res.json(entryFor(req, req.params.id))));
 
 router.post('/entries', upload.array('files', 12), wrap(async (req, res) => {
   try {
     const f = entryFields(req.body);
-    const info = db.prepare(`INSERT INTO entries (folder, date, vendor, description, amount_cents, payment_method, notes, subscription_id, vat_rate, due_date, loan_kind, related_id, register_json)
-      VALUES (@folder, @date, @vendor, @description, @amount_cents, @payment_method, @notes, @subscription_id, @vat_rate, @due_date, @loan_kind, @related_id, @register_json)`).run(f);
+    assertFolder(req, f.folder);
+    const info = db.prepare(`INSERT INTO entries (folder, date, vendor, description, amount_cents, payment_method, notes, subscription_id, vat_rate, due_date, loan_kind, related_id, register_json, doc_number, account, reverse_charge)
+      VALUES (@folder, @date, @vendor, @description, @amount_cents, @payment_method, @notes, @subscription_id, @vat_rate, @due_date, @loan_kind, @related_id, @register_json, @doc_number, @account, @reverse_charge)`).run(f);
     const id = Number(info.lastInsertRowid);
     let result;
     try {
@@ -262,6 +285,8 @@ router.post('/entries', upload.array('files', 12), wrap(async (req, res) => {
       db.prepare('DELETE FROM entries WHERE id = ?').run(id);
       throw e;
     }
+    // a PDF that carries an e-invoice (ZUGFeRD): its exact data goes with the receipt
+    if (result.stored.length) await attachEInvoiceData(id).catch(() => false);
     audit(req, 'create', 'entry', id, { folder: f.folder, amount: f.amount_cents, files: result.stored.length });
     res.json({ entry: getEntry(id), duplicates: result.duplicates });
   } finally {
@@ -270,19 +295,21 @@ router.post('/entries', upload.array('files', 12), wrap(async (req, res) => {
 }));
 
 router.put('/entries/:id', wrap((req, res) => {
-  const existing = getEntry(req.params.id);
+  const existing = entryFor(req, req.params.id);
   const f = entryFields(req.body, existing);
+  assertFolder(req, f.folder);
   db.prepare(`UPDATE entries SET folder=@folder, date=@date, vendor=@vendor, description=@description, amount_cents=@amount_cents,
     payment_method=@payment_method, notes=@notes, subscription_id=@subscription_id, vat_rate=@vat_rate, due_date=@due_date,
-    loan_kind=@loan_kind, related_id=@related_id, register_json=@register_json, updated_at=datetime('now') WHERE id=@id`).run({ ...f, id: existing.id });
+    loan_kind=@loan_kind, related_id=@related_id, register_json=@register_json, doc_number=@doc_number, account=@account, reverse_charge=@reverse_charge, updated_at=datetime('now') WHERE id=@id`).run({ ...f, id: existing.id });
   audit(req, 'update', 'entry', existing.id, f);
   res.json(getEntry(existing.id));
 }));
 
 router.post('/entries/:id/files', upload.array('files', 12), wrap(async (req, res) => {
   try {
-    const existing = getEntry(req.params.id);
+    const existing = entryFor(req, req.params.id);
     const result = await storeUploadedFiles(existing.id, req.files);
+    if (result.stored.length) await attachEInvoiceData(existing.id).catch(() => false);
     db.prepare("UPDATE entries SET updated_at = datetime('now') WHERE id = ?").run(existing.id);
     audit(req, 'add_files', 'entry', existing.id, { files: result.stored.length });
     res.json({ entry: getEntry(existing.id), duplicates: result.duplicates });
@@ -292,7 +319,7 @@ router.post('/entries/:id/files', upload.array('files', 12), wrap(async (req, re
 }));
 
 router.delete('/entries/:id/files/:fileId', wrap((req, res) => {
-  const entry = getEntry(req.params.id);
+  const entry = entryFor(req, req.params.id);
   const file = db.prepare('SELECT * FROM files WHERE id = ? AND entry_id = ?').get(Number(req.params.fileId), entry.id);
   if (!file) throw new HttpError(404, 'الملف مو موجود');
   db.prepare('DELETE FROM files WHERE id = ?').run(file.id);
@@ -303,21 +330,27 @@ router.delete('/entries/:id/files/:fileId', wrap((req, res) => {
 }));
 
 router.delete('/entries/:id', wrap((req, res) => {
-  const entry = getEntry(req.params.id);
-  db.prepare("UPDATE entries SET deleted_at = datetime('now') WHERE id = ?").run(entry.id);
-  audit(req, 'trash', 'entry', entry.id);
+  const entry = entryFor(req, req.params.id);
+  // a statement file that was read: its bank lines go with it (they show income: the figures area decides)
+  const lines = entry.folder === 'bank' ? db.prepare('SELECT count(*) AS n FROM bank_transactions WHERE statement_entry_id = ?').get(entry.id).n : 0;
+  if (lines && !can(req, 'finance')) throw new HttpError(403, 'ما عندك صلاحية لهالقسم. اطلبها من صاحب الحساب');
+  tx(() => {
+    if (lines) db.prepare('DELETE FROM bank_transactions WHERE statement_entry_id = ?').run(entry.id);
+    db.prepare("UPDATE entries SET deleted_at = datetime('now') WHERE id = ?").run(entry.id);
+  });
+  audit(req, 'trash', 'entry', entry.id, lines ? { bankLines: lines } : '');
   res.json({ ok: true });
 }));
 
 router.post('/entries/:id/restore', wrap((req, res) => {
-  const entry = getEntry(req.params.id, true);
+  const entry = entryFor(req, req.params.id, true);
   db.prepare('UPDATE entries SET deleted_at = NULL WHERE id = ?').run(entry.id);
   audit(req, 'restore', 'entry', entry.id);
   res.json(getEntry(entry.id));
 }));
 
 router.delete('/entries/:id/permanent', wrap((req, res) => {
-  const entry = getEntry(req.params.id, true);
+  const entry = entryFor(req, req.params.id, true);
   if (!entry.deleted_at) throw new HttpError(400, 'لازم تنحذف لسلة المحذوفات أول');
   tx(() => {
     for (const f of entry.files) {
@@ -331,14 +364,15 @@ router.delete('/entries/:id/permanent', wrap((req, res) => {
   res.json({ ok: true });
 }));
 
-router.get('/trash', (_req, res) => {
+router.get('/trash', (req, res) => {
   const rows = db.prepare('SELECT * FROM entries WHERE deleted_at IS NOT NULL ORDER BY deleted_at DESC LIMIT 500').all();
-  res.json(withFiles(rows));
+  res.json(withFiles(rows.filter((e) => canFolder(req, e.folder))));
 });
 
 router.get('/files/:id', wrap((req, res) => {
   const file = db.prepare('SELECT * FROM files WHERE id = ?').get(Number(req.params.id));
   if (!file) throw new HttpError(404, 'الملف مو موجود');
+  assertFolder(req, db.prepare('SELECT folder FROM entries WHERE id = ?').get(file.entry_id)?.folder);
   sendStoredFile(res, storedPath(filesDir(), file.stored_name), { mime: file.mime, name: file.original_name, download: !!req.query.download });
 }));
 
@@ -358,10 +392,19 @@ function clientFields(b, existing = {}) {
     payment_days: b.payment_days !== undefined ? intOrNull(b.payment_days) : existing.payment_days ?? null,
     language: isInvoiceLang(b.language ?? existing.language) ? b.language ?? existing.language : getSettings().invoice.defaultLanguage || 'de',
     notes: pick('notes', 2000),
+    // public authorities give their suppliers a routing number for e-invoices (Leitweg-ID)
+    buyer_reference: pick('buyer_reference', 100),
   };
   if (!f.company && !f.contact) throw new HttpError(400, 'اكتب اسم الشركة أو اسم الشخص');
   if (f.payment_days !== null && (f.payment_days < 0 || f.payment_days > 365)) f.payment_days = null;
   return f;
+}
+
+/** What each customer bought is part of the customers area; with the invoices alone a member gets the address only. */
+function clientFor(req, row) {
+  if (can(req, 'clients')) return row;
+  const { invoice_count: _c, revenue_cents: _r, open_cents: _o, last_invoice: _l, notes: _n, ...rest } = row;
+  return rest;
 }
 
 const CLIENT_STATS = `
@@ -377,19 +420,19 @@ router.get('/clients', (req, res) => {
   const q = req.query.q ? `%${String(req.query.q).slice(0, 80)}%` : null;
   const rows = db.prepare(`${CLIENT_STATS} WHERE c.archived = ? ${q ? 'AND (c.company LIKE ? OR c.contact LIKE ? OR c.city LIKE ? OR c.email LIKE ?)' : ''}
     ORDER BY COALESCE(NULLIF(c.company,''), c.contact) COLLATE NOCASE`).all(...(q ? [archived, q, q, q, q] : [archived]));
-  res.json(rows);
+  res.json(rows.map((r) => clientFor(req, r)));
 });
 
 router.get('/clients/:id', wrap((req, res) => {
   const row = db.prepare(`${CLIENT_STATS} WHERE c.id = ?`).get(Number(req.params.id));
   if (!row) throw new HttpError(404, 'العميل مو موجود');
-  res.json(row);
+  res.json(clientFor(req, row));
 }));
 
 router.post('/clients', wrap((req, res) => {
   const f = clientFields(req.body);
-  const info = db.prepare(`INSERT INTO clients (company, contact, street, zip, city, country, email, phone, vat_id, payment_days, language, notes)
-    VALUES (@company, @contact, @street, @zip, @city, @country, @email, @phone, @vat_id, @payment_days, @language, @notes)`).run(f);
+  const info = db.prepare(`INSERT INTO clients (company, contact, street, zip, city, country, email, phone, vat_id, payment_days, language, notes, buyer_reference)
+    VALUES (@company, @contact, @street, @zip, @city, @country, @email, @phone, @vat_id, @payment_days, @language, @notes, @buyer_reference)`).run(f);
   audit(req, 'create', 'client', info.lastInsertRowid, f.company || f.contact);
   res.json({ id: Number(info.lastInsertRowid) });
 }));
@@ -400,7 +443,7 @@ router.put('/clients/:id', wrap((req, res) => {
   const f = clientFields(req.body, existing);
   const archived = req.body.archived !== undefined ? (req.body.archived ? 1 : 0) : existing.archived;
   db.prepare(`UPDATE clients SET company=@company, contact=@contact, street=@street, zip=@zip, city=@city, country=@country, email=@email,
-    phone=@phone, vat_id=@vat_id, payment_days=@payment_days, language=@language, notes=@notes, archived=@archived, updated_at=datetime('now') WHERE id=@id`)
+    phone=@phone, vat_id=@vat_id, payment_days=@payment_days, language=@language, notes=@notes, buyer_reference=@buyer_reference, archived=@archived, updated_at=datetime('now') WHERE id=@id`)
     .run({ ...f, archived, id: existing.id });
   audit(req, 'update', 'client', existing.id);
   res.json({ ok: true });
@@ -523,6 +566,7 @@ export function monthData(ym) {
       missingDays,
     };
   }
+  const bank = bankCheck(ym);
   return {
     ym,
     ...month,
@@ -538,11 +582,44 @@ export function monthData(ym) {
       drafts,
       missingFiles,
       missingSubs: subs.filter((s) => !s.entry_id || !s.has_file).length,
-      bankStatement: byFolder.bank.some((e) => e.files.length > 0),
+      bankStatement: byFolder.bank.some((e) => e.files.length > 0) || bank.lines > 0,
+      bank,
       register,
       // a loan that came in should come with its contract (or at least the transfer)
       loanContracts: byFolder.loan.filter((e) => e.loan_kind === 'received' && !e.files.length).length,
     },
+  };
+}
+
+/**
+ * The month as a team member may see it: folders, invoices and figures of areas the owner did not open are left out
+ * (empty lists, zero totals) and named in `hidden`, so the app can leave those parts off the page.
+ */
+function monthForMember(req, data) {
+  const hidden = { folders: FOLDERS.filter((f) => !canFolder(req, f)), totals: !can(req, 'finance'), invoices: !can(req, 'invoices'), export: !can(req, 'export') };
+  const entries = Object.fromEntries(FOLDERS.map((f) => [f, hidden.folders.includes(f) ? [] : data.entries[f]]));
+  const zero = Object.fromEntries(Object.keys(data.totals).map((k) => [k, 0]));
+  const receipts = can(req, 'receipts');
+  return {
+    ...data,
+    entries,
+    invoices: hidden.invoices ? [] : data.invoices,
+    openInvoices: hidden.invoices ? [] : data.openInvoices,
+    totals: hidden.totals ? zero : data.totals,
+    vat: hidden.totals ? { out: [], in: [] } : data.vat,
+    loans: can(req, 'finance') ? data.loans : [],
+    subscriptions: receipts ? data.subscriptions : [],
+    note: can(req, 'receipts') || can(req, 'export') ? data.note : '',
+    checks: {
+      drafts: hidden.invoices ? 0 : data.checks.drafts,
+      missingFiles: ['purchase', 'subscription', 'other', 'income'].filter((f) => canFolder(req, f)).flatMap((f) => data.entries[f]).filter((e) => !e.files.length).length,
+      missingSubs: receipts ? data.checks.missingSubs : 0,
+      bankStatement: receipts ? data.checks.bankStatement : true,
+      bank: can(req, 'finance') ? data.checks.bank : { lines: 0, missing: 0 },
+      register: can(req, 'income') ? data.checks.register : null,
+      loanContracts: can(req, 'finance') ? data.checks.loanContracts : 0,
+    },
+    hidden,
   };
 }
 
@@ -553,7 +630,8 @@ router.get('/months/:ym', (req, res) => {
   const open = db.prepare(`SELECT id, number, client_snapshot, issue_date, due_date, total_cents FROM invoices
     WHERE kind = 'invoice' AND status = 'issued' ORDER BY due_date`).all()
     .map((r) => ({ ...r, client: JSON.parse(r.client_snapshot || '{}'), client_snapshot: undefined, overdue: r.due_date && r.due_date < today }));
-  res.json({ ...data, openInvoices: open });
+  const full = { ...data, openInvoices: open };
+  res.json(isOwner(req) ? full : monthForMember(req, full));
 });
 
 router.post('/months/:ym/done', wrap((req, res) => {
@@ -582,11 +660,13 @@ router.get('/overview', (req, res) => {
     WHERE deleted_at IS NULL AND substr(date,1,4) = ? GROUP BY m, folder`).all(year);
   const months = db.prepare('SELECT * FROM months WHERE substr(ym,1,4) = ?').all(year);
   const out = [];
+  // team members without the figures: which months have something (of their folders), never the sums
+  const figures = can(req, 'finance');
   for (let i = 1; i <= 12; i++) {
     const m = String(i).padStart(2, '0');
-    const income = (inc.find((r) => r.m === m)?.s || 0) + (ent.find((r) => r.m === m && r.folder === 'income')?.s || 0);
-    const expenses = ent.filter((r) => r.m === m && ['purchase', 'subscription', 'other'].includes(r.folder)).reduce((s, r) => s + r.s, 0);
-    const count = ent.filter((r) => r.m === m).reduce((s, r) => s + r.c, 0);
+    const income = !figures ? 0 : (inc.find((r) => r.m === m)?.s || 0) + (ent.find((r) => r.m === m && r.folder === 'income')?.s || 0);
+    const expenses = !figures ? 0 : ent.filter((r) => r.m === m && ['purchase', 'subscription', 'other'].includes(r.folder)).reduce((s, r) => s + r.s, 0);
+    const count = ent.filter((r) => r.m === m && canFolder(req, r.folder)).reduce((s, r) => s + r.c, 0);
     const mm = months.find((x) => x.ym === `${year}-${m}`);
     out.push({ ym: `${year}-${m}`, income_cents: income, expenses_cents: expenses, entries: count, done_at: mm?.done_at || null, exported_at: mm?.exported_at || null });
   }
@@ -699,6 +779,33 @@ router.put('/settings', wrap((req, res) => {
       const v = String(b.email[k]).replace(/\r\n?/g, '\n').slice(0, k.includes('Subject') ? 250 : 4000);
       // emptied → back to the standard text of that language
       patch.email[k] = v.trim() ? v : DEFAULT_SETTINGS.email[k] ?? '';
+    }
+  }
+  if (b.datev && typeof b.datev === 'object') {
+    const d = b.datev;
+    patch.datev = {};
+    if (d.skr !== undefined) {
+      if (!['03', '04'].includes(String(d.skr))) throw new HttpError(400, 'دليل الحسابات لازم يكون SKR03 أو SKR04');
+      patch.datev.skr = String(d.skr);
+    }
+    if (d.consultant !== undefined) {
+      const v = String(d.consultant ?? '').replace(/\s/g, '');
+      if (v && !/^\d{4,7}$/.test(v)) throw new HttpError(400, 'رقم المحاسب (Beraternummer) من ٤ لـ ٧ أرقام');
+      patch.datev.consultant = v;
+    }
+    if (d.client !== undefined) {
+      const v = String(d.client ?? '').replace(/\s/g, '');
+      if (v && !/^\d{1,5}$/.test(v)) throw new HttpError(400, 'رقم الشركة عند المحاسب (Mandantennummer) لحد ٥ أرقام');
+      patch.datev.client = v;
+    }
+    if (d.accounts && typeof d.accounts === 'object') {
+      patch.datev.accounts = {};
+      for (const k of EXPENSE_FOLDERS) {
+        if (d.accounts[k] === undefined) continue;
+        const v = String(d.accounts[k] ?? '').replace(/\s/g, '');
+        if (v && !/^\d{4}$/.test(v)) throw new HttpError(400, 'رقم الحساب لازم يكون ٤ أرقام');
+        patch.datev.accounts[k] = v;
+      }
     }
   }
   if (b.register && typeof b.register === 'object') {

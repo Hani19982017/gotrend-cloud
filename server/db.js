@@ -36,8 +36,38 @@ CREATE TABLE IF NOT EXISTS ${name} (
   register_json TEXT,
   created_at TEXT NOT NULL DEFAULT (datetime('now')),
   updated_at TEXT NOT NULL DEFAULT (datetime('now')),
-  deleted_at TEXT
+  deleted_at TEXT,
+  doc_number TEXT NOT NULL DEFAULT '',
+  account TEXT,
+  einvoice_json TEXT,
+  reverse_charge TEXT
 );`;
+
+// Lines of uploaded bank statements (bank.js)
+const BANK_SCHEMA = `
+CREATE TABLE IF NOT EXISTS bank_transactions (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  booking_date TEXT NOT NULL,
+  value_date TEXT,
+  amount_cents INTEGER NOT NULL,
+  currency TEXT NOT NULL DEFAULT 'EUR',
+  counterparty TEXT NOT NULL DEFAULT '',
+  iban TEXT NOT NULL DEFAULT '',
+  purpose TEXT NOT NULL DEFAULT '',
+  reference TEXT NOT NULL DEFAULT '',
+  account_iban TEXT NOT NULL DEFAULT '',
+  hash TEXT NOT NULL UNIQUE,
+  source TEXT NOT NULL DEFAULT '',
+  statement_entry_id INTEGER REFERENCES entries(id) ON DELETE SET NULL,
+  invoice_id INTEGER REFERENCES invoices(id) ON DELETE SET NULL,
+  entry_id INTEGER REFERENCES entries(id) ON DELETE SET NULL,
+  matched_by TEXT,
+  ignored INTEGER NOT NULL DEFAULT 0,
+  note TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS bank_tx_date ON bank_transactions(booking_date);
+`;
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS users (
@@ -80,7 +110,8 @@ CREATE TABLE IF NOT EXISTS clients (
   notes TEXT NOT NULL DEFAULT '',
   archived INTEGER NOT NULL DEFAULT 0,
   created_at TEXT NOT NULL DEFAULT (datetime('now')),
-  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+  updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+  buyer_reference TEXT NOT NULL DEFAULT ''
 );
 CREATE TABLE IF NOT EXISTS invoices (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -112,7 +143,8 @@ CREATE TABLE IF NOT EXISTS invoices (
   pdf_file TEXT,
   issued_at TEXT,
   created_at TEXT NOT NULL DEFAULT (datetime('now')),
-  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+  updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+  xml_file TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_invoices_date ON invoices(issue_date);
 CREATE TABLE IF NOT EXISTS subscriptions (
@@ -315,12 +347,35 @@ function upgradeEntriesForRegister(d) {
   console.log(`[db] entries upgraded for the cash register (${before} rows)`);
 }
 
+/**
+ * Columns added later (plain ALTER TABLE, nothing is rebuilt):
+ *  clients.buyer_reference – routing number of a public authority for e-invoices (Leitweg-ID)
+ *  invoices.xml_file       – the e-invoice data frozen next to the PDF
+ *  entries.doc_number      – the supplier's invoice number (booking file: document field)
+ *  entries.account         – booking account chosen for this receipt (otherwise the folder's standard account)
+ *  entries.einvoice_json   – what was read from a supplier's e-invoice (XML)
+ *  entries.reverse_charge  – a service from abroad without VAT on the invoice, for which the company owes the VAT itself
+ *                            (§ 13b UStG): 'eu' = supplier in another EU country, 'non_eu' = supplier outside the EU
+ */
+function addColumns(d) {
+  const has = (table, col) => d.pragma(`table_info(${table})`).some((c) => c.name === col);
+  const add = (table, col, def) => { if (!has(table, col)) d.exec(`ALTER TABLE ${table} ADD COLUMN ${col} ${def}`); };
+  add('clients', 'buyer_reference', "TEXT NOT NULL DEFAULT ''");
+  add('invoices', 'xml_file', 'TEXT');
+  add('entries', 'doc_number', "TEXT NOT NULL DEFAULT ''");
+  add('entries', 'account', 'TEXT');
+  add('entries', 'einvoice_json', 'TEXT');
+  add('entries', 'reverse_charge', 'TEXT');
+}
+
 /** Creates missing tables and upgrades old databases. Safe to run on every open and after a restore. */
 export function migrate(d) {
   d.exec(SCHEMA);
   upgradeEntries(d);
   upgradeEntriesForRegister(d);
   d.exec(SCHEMA); // indexes of rebuilt tables
+  addColumns(d);
+  d.exec(BANK_SCHEMA);
   return d;
 }
 

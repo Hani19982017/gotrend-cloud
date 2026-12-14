@@ -17,12 +17,15 @@ import { getInvoicePdf, invoicePdfName, parseInvoice } from './invoices.js';
 import { storeBufferFile, getEntry } from './routes.js';
 import { ENTRY_FOLDERS } from './db.js';
 import { HttpError, wrap, str, audit, fmtEur, fmtDate, todayLocal, assertDate, toCents, companyZone } from './util.js';
+import { can, assertFolder } from './permissions.js';
+import { readEInvoiceFile, importEInvoice } from './einvoice-import.js';
 
 export const mailRouter = Router();
 
 const MESSAGES = {
   notConfigured: 'الإيميل مو مربوط لسا. اربطه من الإعدادات ← الإيميل',
   auth: 'الإيميل أو كلمة السر غلط. Gmail و Yahoo و iCloud بدهم «كلمة سر للتطبيقات» مش كلمة السر العادية',
+  reconnect: 'انتهى ربط الإيميل مع مايكروسوفت. اربطه من جديد من الإعدادات ← الإيميل',
   network: 'ما قدرت اتصل بخادم الإيميل. جرّب بعد شوي',
   notFound: 'الرسالة مو موجودة (يمكن انحذفت أو انتقلت)',
   tooLarge: 'الرسالة كبيرة كتير',
@@ -113,9 +116,10 @@ mailRouter.post('/mail/test-send', mw(async (req, res) => {
 }));
 
 // ───────────── Mailbox ─────────────
-mailRouter.get('/mail/unread', wrap(async (_req, res) => {
+mailRouter.get('/mail/unread', wrap(async (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
-  res.json({ count: await inboxUnread() });
+  // team members without the mailbox: no number (the menu asks on every page)
+  res.json({ count: can(req, 'mail') ? await inboxUnread() : null });
 }));
 
 mailRouter.get('/mail/folders', mw(async (_req, res) => res.json(await listFolders())));
@@ -211,8 +215,20 @@ mailRouter.post('/mail/send', upload.array('files', 10), mw(async (req, res) => 
 mailRouter.post('/mail/attachment-to-entry', mw(async (req, res) => {
   const b = req.body || {};
   const folder = ENTRY_FOLDERS.includes(b.entryFolder) ? b.entryFolder : 'purchase';
+  assertFolder(req, folder);
   const date = b.date ? assertDate(b.date) : todayLocal();
   const a = await readAttachment(folderOf(b.folder), uidOf(b.uid), Number(b.index) || 0);
+  // An e-invoice in the mail (XRechnung XML or a ZUGFeRD PDF): supplier, number, amounts and VAT come from its data;
+  // what the person typed in the form wins.
+  const einvoice = await readEInvoiceFile(a.content).catch(() => null);
+  if (einvoice) {
+    const r = await importEInvoice(a.content, safeFilename(a.filename, 'rechnung'), {
+      folder, read: einvoice,
+      fields: { vendor: str(b.vendor, 150), description: str(b.description, 500), amount_cents: b.amount ? Math.abs(toCents(b.amount)) : undefined, date: b.date ? date : undefined, notes: str(b.notes, 2000) },
+    });
+    audit(req, 'create', 'entry', r.entry.id, { from: 'mail', folder, file: a.filename, einvoice: r.einvoice.number });
+    return res.json({ entry: r.entry, einvoice: true });
+  }
   const id = tx(() => Number(db.prepare(`INSERT INTO entries (folder, date, vendor, description, amount_cents, payment_method, notes, loan_kind)
     VALUES (?, ?, ?, ?, ?, 'bank', ?, ?)`).run(folder, date, str(b.vendor, 150), str(b.description, 500), Math.abs(toCents(b.amount || 0)), str(b.notes, 2000),
     folder === 'loan' ? 'received' : null).lastInsertRowid));

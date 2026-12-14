@@ -1,6 +1,7 @@
 import PDFDocument from 'pdfkit';
 import QRCode from 'qrcode';
-import { registerFonts, tint, safeHex, pdfToBuffer } from './common.js';
+import { registerFonts, tint, safeHex, pdfToBuffer, DEFAULT_FONT_FILE } from './common.js';
+import { FACTURX_XMP } from '../einvoice.js';
 import { computeTotals } from '../calc.js';
 import { fmtEur, fmtDate, fmtRate, fmtQty } from '../util.js';
 import { i18n } from './invoice-i18n.js';
@@ -29,7 +30,9 @@ function epcPayload({ bic, name, iban, cents, ref }) {
  * @param {object} inv  invoice row with parsed `items` and `client` (snapshot)
  * @param {object} settings
  * @param {Buffer|null} logo
- * @param {object} [opts] { draft: boolean, related: {number, issue_date} }
+ * @param {object} [opts] { draft: boolean, related: {number, issue_date}, xml: string }
+ *   xml: the invoice as EN 16931 data (einvoice.js). With it the PDF becomes a ZUGFeRD / Factur-X e-invoice:
+ *   an archive PDF (PDF/A-3) that carries the XML inside as "factur-x.xml".
  */
 export async function renderInvoicePdf(inv, settings, logo, opts = {}) {
   const lang = isInvoiceLang(inv.language) ? inv.language : 'de';
@@ -58,17 +61,31 @@ export async function renderInvoicePdf(inv, settings, logo, opts = {}) {
   const light = '#9ca3af';
   const line = '#e5e7eb';
 
+  const einvoice = !opts.draft && typeof opts.xml === 'string' && opts.xml.length > 0;
+  // the PDF library writes title and author into the file's XML description as they are: no & < > there
+  const plain = (v) => (einvoice ? String(v || '').replace(/&/g, '+').replace(/[<>]/g, '') : v);
   const doc = new PDFDocument({
     size: 'A4',
     margins: { top: 40, bottom: 20, left: M.l, right: M.r },
     bufferPages: true,
+    // archive format with every font inside the file (the standard for hybrid e-invoices)
+    ...(einvoice ? { pdfVersion: '1.7', subset: 'PDF/A-3b', tagged: false, font: DEFAULT_FONT_FILE } : {}),
     info: {
-      Title: `${t[kind]} ${inv.number || ''}`.trim(),
-      Author: company.name,
+      Title: plain(`${t[kind]} ${inv.number || ''}`.trim()),
+      Author: plain(company.name),
       Creator: 'NIVO SMART',
+      ...(einvoice ? { Subject: 'ZUGFeRD / Factur-X (EN 16931)' } : {}),
     },
   });
   registerFonts(doc, design.font);
+  if (einvoice) {
+    const now = new Date();
+    doc.appendXML(FACTURX_XMP);
+    doc.file(Buffer.from(opts.xml, 'utf8'), {
+      name: 'factur-x.xml', type: 'text/xml', description: 'Factur-X/ZUGFeRD invoice (EN 16931)', relationship: 'Alternative',
+      creationDate: now, modifiedDate: now,
+    });
+  }
 
   const text = (s, x, y, o = {}) => {
     doc.font(o.font || 'R').fontSize(o.size || 9).fillColor(o.color || dark);

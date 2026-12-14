@@ -181,3 +181,13 @@ export function validIban(iban) {
   }
   return rem === 1;
 }
+
+/**
+ * One cell. A text that starts like a formula (= + - @, as a supplier name could) gets a ' in front, so Excel shows it
+ * as text instead of running it (CSV injection); numbers like "-12,50" stay numbers.
+ */
+export function csvEscape(v) {
+  let s = String(v ?? '');
+  if (/^[=+\-@\t\r]/.test(s) && !/^-?[\d.]*\d(,\d+)?$/.test(s)) s = `'${s}`;
+  return /[;"\n\r\t]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+}

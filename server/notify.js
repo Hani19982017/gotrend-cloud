@@ -1,9 +1,11 @@
 import crypto from 'node:crypto';
+import fs from 'node:fs';
 // Getting a message to a person: web push (browser / installed web app) and e-mail. The phone apps schedule their own
 // alarms from the reminder list (see client/src/lib/native.ts), so they ring even without a connection.
 import nodemailer from 'nodemailer';
 import { generateVAPIDKeys, sendNotification, setVapidDetails } from 'web-push';
 import { pdb, kvGet, kvSet } from './platform.js';
+import { permissionsOf } from './permissions.js';
 
 export const APP_URL = (process.env.APP_URL || 'http://localhost:3000').replace(/\/+$/, '');
 // The product's name. An APP_NAME still set to the old name (Go.Trend, before NIVO SMART) does not count.
@@ -79,9 +81,13 @@ export function removePushSubscription(user, endpoint) {
   pdb.prepare('DELETE FROM push_subscriptions WHERE endpoint = ? AND user_id = ?').run(String(endpoint || ''), user.id);
 }
 
-/** Sends to every browser of every user of the company, all at once and never longer than 10 s. Returns how many got it. */
-export async function pushToTenant(tenantId, payload) {
-  const subs = pdb.prepare('SELECT * FROM push_subscriptions WHERE tenant_id = ?').all(tenantId).filter((s) => isPushEndpoint(s.endpoint));
+/**
+ * Sends to every browser of every user of the company, all at once and never longer than 10 s. Returns how many got it.
+ * `permission`: only to people who may see that area (a member without the invoices never gets "invoice due").
+ */
+export async function pushToTenant(tenantId, payload, { permission = null } = {}) {
+  const subs = pdb.prepare(`SELECT p.*, u.role, u.permissions FROM push_subscriptions p JOIN users u ON u.id = p.user_id WHERE p.tenant_id = ?`).all(tenantId)
+    .filter((s) => isPushEndpoint(s.endpoint) && (!permission || permissionsOf(s).includes(permission)));
   if (!subs.length) return 0;
   vapidKeys();
   const results = await Promise.allSettled(subs.map((s) => sendNotification(
@@ -101,7 +107,8 @@ export async function pushToTenant(tenantId, payload) {
 // ───────────── E-mail from the platform (not the company's own mailbox) ─────────────
 
 let transport = null;
-export const platformMailReady = () => Boolean(process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASS);
+// MAIL_OUTBOX_FILE (tests, trying things locally): e-mails are written to that file instead of being sent.
+export const platformMailReady = () => Boolean(process.env.MAIL_OUTBOX_FILE || (process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASS));
 
 function mailer() {
   if (transport) return transport;
@@ -122,6 +129,15 @@ export async function sendPlatformMail({ to, subject, text }) {
   }
   const from = process.env.MAIL_FROM || `${APP_NAME} <${process.env.SMTP_USER}>`;
   const signed = `${text.replace(/\s+$/, '')}\n\n—\n${APP_NAME}\n${SLOGAN.ar}\n${SLOGAN.de}\n${APP_URL}\n`;
+  if (process.env.MAIL_OUTBOX_FILE) {
+    try {
+      fs.appendFileSync(process.env.MAIL_OUTBOX_FILE, `${JSON.stringify({ at: new Date().toISOString(), to, subject, text: signed })}\n`);
+      return true;
+    } catch (e) {
+      console.error('[mail] outbox', e.message);
+      return false;
+    }
+  }
   try {
     await mailer().sendMail({ from, to, subject, text: signed });
     return true;

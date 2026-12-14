@@ -11,12 +11,13 @@ import sanitizeHtml from 'sanitize-html';
 import { db, currentTenantId } from './db.js';
 import { encrypt, decrypt } from './secret.js';
 import { getSettings } from './settings.js';
+import { microsoftAccessToken, forgetMicrosoftToken } from './mail-oauth.js';
 import {
   folderRole, ROLE_ORDER, pageRange, parseMailSettings, mailboxReady, validEmail, validHost, validPort, withSignature,
 } from './mail-rules.js';
 
 export class MailError extends Error {
-  /** code: notConfigured | auth | network | notFound | tooLarge | invalid | send */
+  /** code: notConfigured | auth | reconnect | network | notFound | tooLarge | invalid | send */
   constructor(code, message = code) {
     super(message);
     this.code = code;
@@ -70,11 +71,26 @@ export async function resolveMailServer(host, port, kind) {
 function active() {
   const s = loadMailSettings();
   if (!mailboxReady(s)) throw new MailError('notConfigured');
+  if (s.oauth === 'microsoft') return { ...s, password: '' };
   try {
     return { ...s, password: decrypt(s.password) };
   } catch {
     throw new MailError('notConfigured');
   }
+}
+
+/** How to log in: the mailbox password, or for a Microsoft mailbox a fresh access token (XOAUTH2). */
+async function loginOf(s) {
+  if (s.oauth !== 'microsoft') return { imap: { user: s.user, pass: s.password }, smtp: { user: s.user, pass: s.password } };
+  let token;
+  try {
+    token = await microsoftAccessToken(currentTenantId(), s);
+  } catch (e) {
+    // the owner took the permission back, changed the password at Microsoft, or 90 days without use: sign in again
+    if (e?.oauth) throw new MailError('reconnect', String(e.oauth));
+    throw new MailError('network', String(e?.message || 'token'));
+  }
+  return { imap: { user: s.user, accessToken: token }, smtp: { type: 'OAuth2', user: s.user, accessToken: token } };
 }
 
 export const mailConfigured = () => {
@@ -87,7 +103,7 @@ export function publicMailSettings() {
   return {
     configured: mailboxReady(s),
     user: s.user, imapHost: s.imapHost, imapPort: s.imapPort, smtpHost: s.smtpHost, smtpPort: s.smtpPort,
-    fromName: s.fromName, signature: s.signature, hasPassword: Boolean(s.password),
+    fromName: s.fromName, signature: s.signature, hasPassword: Boolean(s.password), oauth: s.oauth || null,
   };
 }
 
@@ -98,6 +114,7 @@ export function saveMailSettings(input) {
     const next = { fromName: before.fromName, signature: before.signature };
     db.prepare("INSERT INTO settings (key, value) VALUES ('mail', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(JSON.stringify(next));
     forgetUnread();
+    forgetMicrosoftToken(currentTenantId());
     return { ok: true };
   }
   const imapHost = String(input.imapHost || '').trim().toLowerCase();
@@ -110,10 +127,14 @@ export function saveMailSettings(input) {
   if (!validHost(smtpHost)) return { problem: 'smtpHost' };
   if (!validPort(imapPort) || !validPort(smtpPort)) return { problem: 'port' };
   const typed = String(input.password || '');
+  // a mailbox connected through Microsoft's sign-in keeps that access when only name or signature change
+  const keepOauth = !typed && before.oauth === 'microsoft' && before.user === user && before.refresh;
   const password = typed ? encrypt(typed.slice(0, 300)) : before.user === user ? before.password : '';
-  if (!password) return { problem: 'password' };
+  if (!password && !keepOauth) return { problem: 'password' };
+  if (!keepOauth) forgetMicrosoftToken(currentTenantId());
   const next = {
     imapHost, imapPort, smtpHost, smtpPort, user, password,
+    ...(keepOauth ? { oauth: 'microsoft', refresh: before.refresh, imapHost: before.imapHost, imapPort: before.imapPort, smtpHost: before.smtpHost, smtpPort: before.smtpPort } : {}),
     fromName: String(input.fromName ?? before.fromName ?? '').trim().slice(0, 80),
     signature: String(input.signature ?? before.signature ?? '').replace(/\r\n?/g, '\n').slice(0, 2000),
   };
@@ -135,8 +156,9 @@ function classify(e) {
 async function withImap(fn, settings) {
   const s = settings ?? active();
   const target = await resolveMailServer(s.imapHost, s.imapPort, 'imap');
+  const login = await loginOf(s);
   const c = new ImapFlow({
-    host: target.address, servername: target.servername, port: s.imapPort, secure: s.imapPort === 993, auth: { user: s.user, pass: s.password },
+    host: target.address, servername: target.servername, port: s.imapPort, secure: s.imapPort === 993, auth: login.imap,
     tls: { servername: target.servername },
     logger: false, disableAutoIdle: true, socketTimeout: 60_000, greetingTimeout: 15_000, connectionTimeout: 15_000,
     clientInfo: { name: 'NIVO SMART', version: '2' },
@@ -404,7 +426,7 @@ export async function sendMail(input) {
   };
   const smtpTarget = await resolveMailServer(s.smtpHost, s.smtpPort, 'smtp');
   const transport = nodemailer.createTransport({
-    host: smtpTarget.address, port: s.smtpPort, secure: s.smtpPort === 465, auth: { user: s.user, pass: s.password },
+    host: smtpTarget.address, port: s.smtpPort, secure: s.smtpPort === 465, auth: (await loginOf(s)).smtp,
     requireTLS: s.smtpPort !== 465 && process.env.MAIL_ALLOW_PRIVATE !== '1', // 587: STARTTLS before the password
     tls: { servername: smtpTarget.servername }, name: undefined,
     connectionTimeout: 20_000, greetingTimeout: 15_000, socketTimeout: 60_000,
@@ -455,7 +477,7 @@ export async function testMailbox() {
     const st = await withImap((c) => c.status('INBOX', { messages: true, unseen: true }), s);
     const smtpTarget = await resolveMailServer(s.smtpHost, s.smtpPort, 'smtp');
     const transport = nodemailer.createTransport({
-      host: smtpTarget.address, port: s.smtpPort, secure: s.smtpPort === 465, auth: { user: s.user, pass: s.password },
+      host: smtpTarget.address, port: s.smtpPort, secure: s.smtpPort === 465, auth: (await loginOf(s)).smtp,
       requireTLS: s.smtpPort !== 465 && process.env.MAIL_ALLOW_PRIVATE !== '1',
       tls: { servername: smtpTarget.servername },
       connectionTimeout: 20_000, greetingTimeout: 15_000,

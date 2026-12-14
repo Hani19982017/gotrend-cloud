@@ -14,6 +14,29 @@ export function vatPart(grossCents, rate) {
   return Math.round((grossCents * r) / (100 + r));
 }
 
+/**
+ * VAT inside an expense receipt, per rate: [{ rate, base_cents, tax_cents }].
+ * A receipt that came as an e-invoice carries the exact amounts per rate (also several rates on one invoice);
+ * they count as long as the receipt still shows the invoice's total and nobody chose another rate by hand.
+ * Every other receipt: the VAT contained in its gross amount at its one rate.
+ */
+export function expenseVatLines(e, currency = null) {
+  if (e?.einvoice_json) {
+    try {
+      const d = typeof e.einvoice_json === 'string' ? JSON.parse(e.einvoice_json) : e.einvoice_json;
+      const taxed = (d.taxes || []).filter((t) => t.category === 'S' && Number(t.rate) > 0);
+      const untouched = taxed.length === 1 ? Number(e.vat_rate) === Number(taxed[0].rate) : e.vat_rate === null || e.vat_rate === undefined;
+      if (taxed.length && untouched && Math.abs(d.total_cents) === e.amount_cents && (!currency || !d.currency || d.currency === currency)) {
+        return taxed.map((t) => ({ rate: Number(t.rate), base_cents: Math.abs(t.base_cents), tax_cents: Math.abs(t.tax_cents) }));
+      }
+    } catch { /* unreadable data: the receipt's own rate counts */ }
+  }
+  const rate = Number(e?.vat_rate) || 0;
+  if (!rate || !e.amount_cents) return [];
+  const tax = vatPart(e.amount_cents, rate);
+  return [{ rate, base_cents: e.amount_cents - tax, tax_cents: tax }];
+}
+
 /** Date from which the company charges VAT (Regelbesteuerung); null = Kleinunternehmer the whole time. */
 export function standardSince(settings = getSettings()) {
   if (settings.tax.mode !== 'standard') return null;
@@ -65,7 +88,8 @@ const vatOfEntry = (e) => vatLinesOf(e).reduce((s, l) => s + vatPart(l.gross_cen
  */
 export function periodFigures(start, end, { invoices = invoicesBetween(start, end), entries = entriesBetween(start, end), settings = getSettings() } = {}) {
   const since = standardSince(settings);
-  const deductible = (e) => since !== null && e.date >= since && Number(e.vat_rate) > 0;
+  const deductible = (e) => since !== null && e.date >= since;
+  const currency = settings.region?.currency || null;
   const byFolder = {};
   for (const e of entries) (byFolder[e.folder] ||= []).push(e);
   const list = (f) => byFolder[f] || [];
@@ -96,15 +120,14 @@ export function periodFigures(start, end, { invoices = invoicesBetween(start, en
   const vin = {};
   let vatInNotDeductible = 0;
   for (const e of EXPENSE_FOLDERS.flatMap(list)) {
-    const rate = Number(e.vat_rate) || 0;
-    if (!rate) continue;
-    const tax = vatPart(e.amount_cents, rate);
-    if (deductible(e)) {
-      vin[rate] ||= { rate, base_cents: 0, tax_cents: 0 };
-      vin[rate].base_cents += e.amount_cents - tax;
-      vin[rate].tax_cents += tax;
-    } else {
-      vatInNotDeductible += tax;
+    for (const l of expenseVatLines(e, currency)) {
+      if (deductible(e)) {
+        vin[l.rate] ||= { rate: l.rate, base_cents: 0, tax_cents: 0 };
+        vin[l.rate].base_cents += l.base_cents;
+        vin[l.rate].tax_cents += l.tax_cents;
+      } else {
+        vatInNotDeductible += l.tax_cents;
+      }
     }
   }
 
