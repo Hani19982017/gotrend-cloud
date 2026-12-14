@@ -1,16 +1,18 @@
 # Render Blueprint — the cloud version for many companies.
-# NOW: free plan, for trying the web version. The free plan has no disk: all accounts and files are DELETED when the
-# service sleeps (after 15 minutes without visitors) or is deployed again, and the first visit after sleeping takes
-# about a minute.
-# FOR REAL CUSTOMERS: plan starter or standard, DATA_DIR=/var/data and the disk block at the end (remove the #).
-# Then every company has its own database and folder under /var/data/tenants (archived ones under /var/data/archive).
+# SET UP FOR REAL CUSTOMERS: a paid instance with a disk. Every company has its own database and folder under
+# /var/data/tenants (archived ones under /var/data/archive); nothing is lost when the service restarts or is deployed.
+# COST (render.com/pricing, checked December 2026): Starter 7 $ a month + disk 0.25 $ per GB a month (10 GB = 2.50 $).
+# The free plan must not be used with customers: it has no disk, so ALL accounts and files are deleted whenever the
+# service sleeps (after 15 minutes without visitors) or is deployed again. Only to try things: plan free, and put a #
+# before DATA_DIR and the disk block.
 # Secrets marked sync: false are typed in once in the Render dashboard (Environment).
 services:
   - type: web
     name: gotrend-cloud
     runtime: node
     region: frankfurt
-    plan: free # real customers: standard (1 CPU / 2 GB, enough for ~1,000 companies) + the disk below
+    plan: starter # 0.5 CPU / 512 MB (new plan ID: 0.5c-512mb), enough to start. From about 50 active companies, or when
+    #               the admin page shows memory above 80 %: standard (1 CPU / 2 GB, new ID 1c-2g, ~1,000 companies)
     buildCommand: npm ci --include=dev && npm run build
     startCommand: npm start
     healthCheckPath: /api/health
@@ -19,8 +21,8 @@ services:
         value: "22"
       - key: NODE_ENV
         value: production
-      # - key: DATA_DIR          # with the disk (paid plans only)
-      #   value: /var/data
+      - key: DATA_DIR
+        value: /var/data
       - key: APP_URL
         sync: false # e.g. https://app.go-trend-marketing.de (no slash at the end)
       - key: APP_NAME
@@ -30,6 +32,26 @@ services:
       - key: ADMIN_EMAILS
         sync: false # e-mails of the people who see the admin page, comma separated
       - key: SUPPORT_EMAIL
+        sync: false
+      - key: ALERT_EMAILS
+        sync: false # optional: who gets the e-mail when the server reports a fault; empty = the ADMIN_EMAILS
+      # Accounts and safety (the values shown are the defaults; change them here if needed)
+      - key: MAX_USERS_PER_COMPANY
+        value: "3" # the owner plus two employees
+      - key: STORAGE_LIMIT_GB
+        value: "2" # per company
+      - key: SESSION_DAYS
+        value: "30" # a sign-in ends after this many days at the latest …
+      - key: SESSION_IDLE_DAYS
+        value: "14" # … or after this many days without a visit
+      - key: HEAVY_CONCURRENCY
+        value: "1" # big exports at the same time (waiting line); 2 on the standard plan
+      # New accounts confirm their e-mail address by a link as soon as SMTP is set (REQUIRE_EMAIL_VERIFICATION=0 turns it off)
+      # Microsoft mailboxes (Outlook, Hotmail, Microsoft 365) — optional, from an app registration at portal.azure.com
+      # with the redirect address  APP_URL/api/oauth/microsoft/callback  (steps in docs/LAUNCH.md)
+      - key: MS_CLIENT_ID
+        sync: false
+      - key: MS_CLIENT_SECRET
         sync: false
       # Stripe (Dashboard → Developers → API keys / Webhooks; product 99 € monthly → its price ID)
       - key: STRIPE_SECRET_KEY
@@ -75,7 +97,7 @@ services:
         sync: false
       - key: LEGAL_VAT_ID
         sync: false
-    # disk:                     # paid plans only; can be made bigger later, never smaller
-    #   name: gotrend-cloud-data
-    #   mountPath: /var/data
-    #   sizeGB: 20
+    disk: # can be made bigger later, never smaller
+      name: gotrend-cloud-data
+      mountPath: /var/data
+      sizeGB: 10

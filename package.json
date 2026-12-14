@@ -10,7 +10,7 @@
     "dev": "concurrently -k \"node --watch server/index.js\" \"vite --config client/vite.config.ts\"",
     "build": "vite build --config client/vite.config.ts",
     "start": "node server/index.js",
-    "test": "node --test --test-concurrency=1 test/api.test.js test/features.test.js test/saas.test.js test/docscan.test.js test/countries.test.js"
+    "test": "node --test --test-concurrency=1 test/api.test.js test/features.test.js test/saas.test.js test/docscan.test.js test/countries.test.js test/security.test.js test/einvoice.test.js test/accountant.test.js test/mail-oauth.test.js test/landing.test.js test/bank.test.js test/attack.test.js"
   },
   "dependencies": {
     "archiver": "^8.0.0",
@@ -19,12 +19,14 @@
     "compression": "^1.8.2",
     "express": "^5.3.0",
     "express-rate-limit": "^8.7.1",
+    "fast-xml-parser": "^5.12.1",
     "file-type": "^22.2.0",
     "helmet": "^8.3.0",
     "imapflow": "^2.10.0",
     "mailparser": "^3.14.1",
     "multer": "^2.5.0",
     "nodemailer": "^10.6.1",
+    "pdfjs-dist": "^6.4.299",
     "pdfkit": "^0.20.2",
     "qrcode": "^1.5.4",
     "sanitize-html": "^2.18.1",
@@ -46,12 +48,14 @@
     "concurrently": "^10.0.6",
     "jszip": "^3.10.2",
     "lucide-react": "^1.61.0",
-    "pdfjs-dist": "^6.4.299",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "react-router-dom": "^7.18.4",
+    "react-router-dom": "^7.18.7",
     "tailwindcss": "^4.3.3",
     "typescript": "^7.0.2",
     "vite": "^8.3.5"
+  },
+  "overrides": {
+    "minimatch": "^11.0.13"
   }
 }
