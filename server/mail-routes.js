@@ -243,9 +243,9 @@ mailRouter.post('/mail/attachment-to-entry', mw(async (req, res) => {
 }));
 
 // ───────────── Invoices by e-mail ─────────────
-function invoiceMailDefaults(inv) {
+export function invoiceMailDefaults(inv) {
   const settings = getSettings();
-  const kind = inv.kind === 'quote' ? 'quote' : inv.kind === 'storno' ? 'storno' : 'invoice';
+  const kind = ['quote', 'storno', 'order', 'delivery'].includes(inv.kind) ? inv.kind : 'invoice';
   const tpl = settings.email || {};
   let related = '';
   if (inv.related_id) related = db.prepare('SELECT number FROM invoices WHERE id = ?').get(inv.related_id)?.number || '';

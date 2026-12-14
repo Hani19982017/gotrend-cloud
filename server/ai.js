@@ -356,6 +356,51 @@ export async function readClosing(block, req) {
   return cleanClosing(use.input, rates);
 }
 
+// ───────────── 5. A payslip (Lohnabrechnung / Gehaltsabrechnung) ─────────────
+const PAYSLIP_TOOL = {
+  name: 'save_payslip',
+  description: 'Save the figures of a payslip for the employer.',
+  input_schema: {
+    type: 'object',
+    properties: {
+      month: { type: ['string', 'null'], description: 'The month the pay is for, YYYY-MM (Abrechnungsmonat), null if not printed' },
+      employee: { type: 'string', description: 'Name of the employee as printed' },
+      gross: { type: ['number', 'null'], description: 'Gross pay of the month (Gesamtbrutto / Bruttoentgelt)' },
+      net: { type: ['number', 'null'], description: 'Amount paid out (Auszahlungsbetrag / Überweisung), else net pay (Nettoentgelt)' },
+      employer_cost: { type: ['number', 'null'], description: "Total cost for the employer (Gesamtkosten Arbeitgeber / AG-Belastung / Arbeitgeberanteile plus gross), null if not printed" },
+    },
+    required: ['employee'],
+  },
+};
+const money = (v) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 && v < 1e7 ? Math.round(v * 100) : null);
+
+/** Cleans what the model read from a payslip: amounts in cents or null, the month as YYYY-MM or null. */
+export function cleanPayslip(x = {}) {
+  const ym = typeof x.month === 'string' && /^\d{4}-(0[1-9]|1[0-2])$/.test(x.month) ? x.month : null;
+  const gross = money(x.gross);
+  let cost = money(x.employer_cost);
+  if (cost !== null && gross !== null && cost < gross) cost = null; // a part only (employer's share), not the total
+  return { ym, employee: str(x.employee, 120), gross_cents: gross, net_cents: money(x.net), employer_cost_cents: cost };
+}
+
+export async function readPayslip(block, req) {
+  const m = moneyContext();
+  const json = await callClaude({
+    feature: 'payslip',
+    model: MODEL,
+    req,
+    max_tokens: 400,
+    system: `You read a payslip of an employee of a small company in ${countryName(m.country, 'en')}; amounts are in ${m.currency}. `
+      + 'Take the numbers exactly as printed. Never guess: use null when a figure is not on the payslip.',
+    tools: [PAYSLIP_TOOL],
+    tool_choice: { type: 'tool', name: 'save_payslip' },
+    messages: [{ role: 'user', content: [block, { type: 'text', text: 'Read this payslip and save its figures with the tool.' }] }],
+  });
+  const use = (json.content || []).find((c) => c.type === 'tool_use' && c.name === 'save_payslip');
+  if (!use) throw new HttpError(502, 'ما قدر الذكاء الاصطناعي يقرا ورقة الراتب');
+  return cleanPayslip(use.input);
+}
+
 export const aiRouter = Router();
 
 aiRouter.post('/ai/zbon', zbonUpload.single('file'), wrap(async (req, res) => {

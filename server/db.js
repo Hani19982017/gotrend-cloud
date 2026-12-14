@@ -43,6 +43,43 @@ CREATE TABLE IF NOT EXISTS ${name} (
   reverse_charge TEXT
 );`;
 
+// Documents written to customers: invoices, quotes, cancellations, order confirmations, delivery notes
+export const INVOICE_KINDS = ['invoice', 'quote', 'storno', 'order', 'delivery'];
+const INVOICES_TABLE = (name) => `
+CREATE TABLE IF NOT EXISTS ${name} (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  kind TEXT NOT NULL CHECK (kind IN (${INVOICE_KINDS.map((k) => `'${k}'`).join(',')})),
+  number TEXT UNIQUE,
+  status TEXT NOT NULL,
+  client_id INTEGER REFERENCES clients(id) ON DELETE SET NULL,
+  client_snapshot TEXT NOT NULL DEFAULT '{}',
+  issue_date TEXT NOT NULL,
+  service_from TEXT,
+  service_to TEXT,
+  due_date TEXT,
+  language TEXT NOT NULL DEFAULT 'de',
+  tax_treatment TEXT NOT NULL DEFAULT 'auto',
+  title TEXT NOT NULL DEFAULT '',
+  items TEXT NOT NULL DEFAULT '[]',
+  intro_text TEXT NOT NULL DEFAULT '',
+  outro_text TEXT NOT NULL DEFAULT '',
+  internal_note TEXT NOT NULL DEFAULT '',
+  net_cents INTEGER NOT NULL DEFAULT 0,
+  tax_cents INTEGER NOT NULL DEFAULT 0,
+  total_cents INTEGER NOT NULL DEFAULT 0,
+  tax_mode TEXT NOT NULL DEFAULT 'kleinunternehmer',
+  related_id INTEGER REFERENCES invoices(id),
+  cancelled_by_id INTEGER REFERENCES invoices(id),
+  converted_to_id INTEGER REFERENCES invoices(id),
+  cancel_reason TEXT NOT NULL DEFAULT '',
+  paid_date TEXT,
+  pdf_file TEXT,
+  issued_at TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+  xml_file TEXT
+);`;
+
 // Lines of uploaded bank statements (bank.js)
 const BANK_SCHEMA = `
 CREATE TABLE IF NOT EXISTS bank_transactions (
@@ -67,6 +104,146 @@ CREATE TABLE IF NOT EXISTS bank_transactions (
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 CREATE INDEX IF NOT EXISTS bank_tx_date ON bank_transactions(booking_date);
+`;
+
+// Added with the business features: payment reminders, recurring invoices, cash book, staff
+const BUSINESS_SCHEMA = `
+-- Payment reminders and dunning letters of an invoice (level 1 = reminder, 2 = first dunning, 3 = second dunning)
+CREATE TABLE IF NOT EXISTS dunnings (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  invoice_id INTEGER NOT NULL REFERENCES invoices(id),
+  level INTEGER NOT NULL CHECK (level IN (1,2,3)),
+  letter_date TEXT NOT NULL,
+  deadline TEXT NOT NULL,
+  open_cents INTEGER NOT NULL,
+  fee_cents INTEGER NOT NULL DEFAULT 0,
+  interest_cents INTEGER NOT NULL DEFAULT 0,
+  flat_cents INTEGER NOT NULL DEFAULT 0,
+  interest_rate REAL NOT NULL DEFAULT 0,
+  interest_days INTEGER NOT NULL DEFAULT 0,
+  business INTEGER NOT NULL DEFAULT 0,
+  language TEXT NOT NULL DEFAULT 'de',
+  intro_text TEXT NOT NULL DEFAULT '',
+  outro_text TEXT NOT NULL DEFAULT '',
+  pdf_file TEXT,
+  sent_at TEXT,
+  sent_to TEXT NOT NULL DEFAULT '',
+  user_name TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_dunnings_invoice ON dunnings(invoice_id);
+-- Invoices that repeat (subscription, rent, maintenance): written once, issued and sent on their date by the server
+CREATE TABLE IF NOT EXISTS recurring_invoices (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  client_id INTEGER REFERENCES clients(id) ON DELETE SET NULL,
+  title TEXT NOT NULL DEFAULT '',
+  items TEXT NOT NULL DEFAULT '[]',
+  intro_text TEXT NOT NULL DEFAULT '',
+  outro_text TEXT NOT NULL DEFAULT '',
+  language TEXT NOT NULL DEFAULT 'de',
+  tax_treatment TEXT NOT NULL DEFAULT 'auto',
+  interval TEXT NOT NULL DEFAULT 'monthly',
+  next_date TEXT NOT NULL,
+  anchor_day INTEGER,
+  end_date TEXT,
+  service_period INTEGER NOT NULL DEFAULT 1,
+  auto_send INTEGER NOT NULL DEFAULT 1,
+  active INTEGER NOT NULL DEFAULT 1,
+  last_invoice_id INTEGER REFERENCES invoices(id) ON DELETE SET NULL,
+  last_run_at TEXT,
+  last_error TEXT NOT NULL DEFAULT '',
+  runs INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+-- The cash book: every euro of cash in and out, numbered without gaps, never changed afterwards (a mistake is
+-- undone by a counter-entry). A closed day takes no new lines.
+CREATE TABLE IF NOT EXISTS cash_entries (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  number INTEGER NOT NULL UNIQUE,
+  date TEXT NOT NULL,
+  kind TEXT NOT NULL CHECK (kind IN ('opening','in','out','reversal')),
+  amount_cents INTEGER NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
+  counterparty TEXT NOT NULL DEFAULT '',
+  category TEXT NOT NULL DEFAULT 'other',
+  vat_rate REAL,
+  receipt_no TEXT NOT NULL DEFAULT '',
+  entry_id INTEGER REFERENCES entries(id) ON DELETE SET NULL,
+  reverses_id INTEGER REFERENCES cash_entries(id),
+  reversed_by_id INTEGER REFERENCES cash_entries(id),
+  reason TEXT NOT NULL DEFAULT '',
+  user_name TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_cash_date ON cash_entries(date);
+CREATE TABLE IF NOT EXISTS cash_days (
+  date TEXT PRIMARY KEY,
+  closing_cents INTEGER NOT NULL,
+  counted_cents INTEGER,
+  closed_at TEXT NOT NULL DEFAULT (datetime('now')),
+  user_name TEXT
+);
+-- Staff: the employee file, their papers (contract, payslips, sick notes) and each month's hours and absences
+CREATE TABLE IF NOT EXISTS employees (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  first_name TEXT NOT NULL DEFAULT '',
+  last_name TEXT NOT NULL DEFAULT '',
+  position TEXT NOT NULL DEFAULT '',
+  employment TEXT NOT NULL DEFAULT 'fulltime',
+  start_date TEXT,
+  probation_end TEXT,
+  end_date TEXT,
+  weekly_hours REAL,
+  salary_cents INTEGER,
+  hourly_cents INTEGER,
+  vacation_days REAL,
+  tax_class TEXT NOT NULL DEFAULT '',
+  tax_id TEXT NOT NULL DEFAULT '',
+  social_security_no TEXT NOT NULL DEFAULT '',
+  health_insurance TEXT NOT NULL DEFAULT '',
+  birth_date TEXT,
+  email TEXT NOT NULL DEFAULT '',
+  phone TEXT NOT NULL DEFAULT '',
+  address TEXT NOT NULL DEFAULT '',
+  iban TEXT NOT NULL DEFAULT '',
+  notes TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+  deleted_at TEXT
+);
+CREATE TABLE IF NOT EXISTS employee_files (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  employee_id INTEGER NOT NULL REFERENCES employees(id),
+  kind TEXT NOT NULL DEFAULT 'other' CHECK (kind IN ('contract','payslip','sick_note','certificate','other')),
+  ym TEXT,
+  title TEXT NOT NULL DEFAULT '',
+  original_name TEXT NOT NULL DEFAULT '',
+  stored_name TEXT NOT NULL,
+  mime TEXT NOT NULL,
+  size INTEGER NOT NULL DEFAULT 0,
+  sha256 TEXT NOT NULL DEFAULT '',
+  gross_cents INTEGER,
+  net_cents INTEGER,
+  employer_cost_cents INTEGER,
+  entry_id INTEGER REFERENCES entries(id) ON DELETE SET NULL,
+  ai_status TEXT NOT NULL DEFAULT 'none',
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  deleted_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_employee_files_emp ON employee_files(employee_id);
+CREATE TABLE IF NOT EXISTS employee_months (
+  employee_id INTEGER NOT NULL REFERENCES employees(id),
+  ym TEXT NOT NULL,
+  hours REAL,
+  overtime REAL,
+  vacation_days REAL,
+  sick_days REAL,
+  bonus_cents INTEGER,
+  notes TEXT NOT NULL DEFAULT '',
+  updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+  PRIMARY KEY (employee_id, ym)
+);
 `;
 
 const SCHEMA = `
@@ -113,39 +290,7 @@ CREATE TABLE IF NOT EXISTS clients (
   updated_at TEXT NOT NULL DEFAULT (datetime('now')),
   buyer_reference TEXT NOT NULL DEFAULT ''
 );
-CREATE TABLE IF NOT EXISTS invoices (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  kind TEXT NOT NULL CHECK (kind IN ('invoice','quote','storno')),
-  number TEXT UNIQUE,
-  status TEXT NOT NULL,
-  client_id INTEGER REFERENCES clients(id) ON DELETE SET NULL,
-  client_snapshot TEXT NOT NULL DEFAULT '{}',
-  issue_date TEXT NOT NULL,
-  service_from TEXT,
-  service_to TEXT,
-  due_date TEXT,
-  language TEXT NOT NULL DEFAULT 'de',
-  tax_treatment TEXT NOT NULL DEFAULT 'auto',
-  title TEXT NOT NULL DEFAULT '',
-  items TEXT NOT NULL DEFAULT '[]',
-  intro_text TEXT NOT NULL DEFAULT '',
-  outro_text TEXT NOT NULL DEFAULT '',
-  internal_note TEXT NOT NULL DEFAULT '',
-  net_cents INTEGER NOT NULL DEFAULT 0,
-  tax_cents INTEGER NOT NULL DEFAULT 0,
-  total_cents INTEGER NOT NULL DEFAULT 0,
-  tax_mode TEXT NOT NULL DEFAULT 'kleinunternehmer',
-  related_id INTEGER REFERENCES invoices(id),
-  cancelled_by_id INTEGER REFERENCES invoices(id),
-  converted_to_id INTEGER REFERENCES invoices(id),
-  cancel_reason TEXT NOT NULL DEFAULT '',
-  paid_date TEXT,
-  pdf_file TEXT,
-  issued_at TEXT,
-  created_at TEXT NOT NULL DEFAULT (datetime('now')),
-  updated_at TEXT NOT NULL DEFAULT (datetime('now')),
-  xml_file TEXT
-);
+${INVOICES_TABLE('invoices')}
 CREATE INDEX IF NOT EXISTS idx_invoices_date ON invoices(issue_date);
 CREATE TABLE IF NOT EXISTS subscriptions (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -348,6 +493,38 @@ function upgradeEntriesForRegister(d) {
 }
 
 /**
+ * Order confirmations and delivery notes are documents of the invoices table (own numbers, own PDFs, never income).
+ * Same documented rebuild as for entries: the CHECK of `kind` cannot be changed in place.
+ */
+function upgradeInvoicesForDocs(d) {
+  const sql = tableSql(d, 'invoices');
+  if (!sql || sql.includes("'delivery'")) return;
+  safetyCopy(d, 'vor_lieferschein');
+  const count = (t) => d.prepare(`SELECT COUNT(*) AS c FROM ${t}`).get().c;
+  const before = count('invoices');
+  const mailsBefore = count('invoice_emails');
+  d.pragma('foreign_keys = OFF');
+  try {
+    d.transaction(() => {
+      d.exec('DROP TABLE IF EXISTS invoices_new');
+      d.exec(INVOICES_TABLE('invoices_new'));
+      const newCols = new Set(d.pragma('table_info(invoices_new)').map((c) => c.name));
+      const cols = d.pragma('table_info(invoices)').map((c) => c.name).filter((c) => newCols.has(c)).join(', ');
+      d.exec(`INSERT INTO invoices_new (${cols}) SELECT ${cols} FROM invoices`);
+      d.exec('DROP TABLE invoices');
+      d.exec('ALTER TABLE invoices_new RENAME TO invoices');
+      d.exec('CREATE INDEX IF NOT EXISTS idx_invoices_date ON invoices(issue_date)');
+      if (count('invoices') !== before || count('invoice_emails') !== mailsBefore) throw new Error('invoices upgrade count mismatch');
+      const broken = [...d.pragma('foreign_key_check(invoices)'), ...d.pragma('foreign_key_check(invoice_emails)')];
+      if (broken.length) throw new Error(`invoices upgrade foreign key check failed: ${JSON.stringify(broken.slice(0, 3))}`);
+    })();
+  } finally {
+    d.pragma('foreign_keys = ON');
+  }
+  console.log(`[db] invoices upgraded for order confirmations and delivery notes (${before} rows)`);
+}
+
+/**
  * Columns added later (plain ALTER TABLE, nothing is rebuilt):
  *  clients.buyer_reference – routing number of a public authority for e-invoices (Leitweg-ID)
  *  invoices.xml_file       – the e-invoice data frozen next to the PDF
@@ -366,6 +543,10 @@ function addColumns(d) {
   add('entries', 'account', 'TEXT');
   add('entries', 'einvoice_json', 'TEXT');
   add('entries', 'reverse_charge', 'TEXT');
+  // invoices made by a recurring invoice, and the delivery date printed on order confirmations and delivery notes
+  add('invoices', 'recurring_id', 'INTEGER');
+  // a booked salary (from a payslip): counts as an expense, the accountant's payroll books it, not the booking file
+  add('entries', 'payroll', 'INTEGER NOT NULL DEFAULT 0');
 }
 
 /** Creates missing tables and upgrades old databases. Safe to run on every open and after a restore. */
@@ -374,8 +555,10 @@ export function migrate(d) {
   upgradeEntries(d);
   upgradeEntriesForRegister(d);
   d.exec(SCHEMA); // indexes of rebuilt tables
+  upgradeInvoicesForDocs(d);
   addColumns(d);
   d.exec(BANK_SCHEMA);
+  d.exec(BUSINESS_SCHEMA);
   return d;
 }
 

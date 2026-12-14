@@ -228,7 +228,10 @@ export function buildDatev(start, end, { settings = getSettings(), invoices = in
   const bookings = [];
   for (const inv of invoices) bookings.push(...invoiceBookings(inv, A, 'DE'));
   let loans = 0;
+  let payroll = 0;
   for (const e of entries) {
+    // salaries booked from a payslip: the payroll office books them (with the social security), not this file
+    if (e.payroll) { payroll++; continue; }
     const taxed = since !== null && e.date >= since;
     if (EXPENSE_FOLDERS.includes(e.folder)) bookings.push(...expenseBookings(e, A, cfg.skr, cfg.accounts, taxed, currency));
     else if (e.folder === 'income' || e.folder === 'register') bookings.push(...incomeBookings(e, A, taxed));
@@ -253,7 +256,7 @@ export function buildDatev(start, end, { settings = getSettings(), invoices = in
     skr: cfg.skr,
     accounts: used,
     numbers: { consultant: !!cfg.consultant, client: !!cfg.client },
-    skipped: { loans },
+    skipped: { loans, payroll },
   };
 }
 
@@ -286,6 +289,8 @@ export function datevReadme(result, settings = getSettings()) {
     '- Zahlungen (Bank, PayPal, Karte): bitte wie gewohnt vom Kontoauszug buchen, die Auszüge liegen im Ordner 05_Kontoauszug.',
     '- Darlehen (Ordner 06_Darlehen) und Privatvorgänge.',
     result.skipped.loans ? `  In diesem Zeitraum: ${result.skipped.loans} Darlehensbuchung(en), siehe Buchungsliste.` : '',
+    '- Löhne und Gehälter aus den Lohnabrechnungen (Ordner 09_Personal): bitte aus der Lohnbuchhaltung buchen.',
+    result.skipped.payroll ? `  In diesem Zeitraum: ${result.skipped.payroll} Lohnabrechnung(en), siehe Buchungsliste.` : '',
     '',
     `Unternehmen: ${settings.company?.name || ''}${settings.company?.taxNumber ? ` · Steuernummer ${settings.company.taxNumber}` : ''}`,
     '',

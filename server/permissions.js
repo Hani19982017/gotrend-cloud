@@ -16,10 +16,17 @@ import { logSecurity } from './security-log.js';
  * reminders – reminders and appointments
  * mail      – the company's mailbox
  * settings  – company data, tax, invoice design, mailbox connection
+ * cashbook  – the cash book (cash in and out, closing the day)
+ * employees – the staff: their files, payslips, hours and absences (salaries: sensitive)
  */
-export const PERMISSIONS = ['receipts', 'invoices', 'clients', 'income', 'finance', 'export', 'documents', 'reminders', 'mail', 'settings'];
+export const PERMISSIONS = ['receipts', 'invoices', 'clients', 'income', 'finance', 'export', 'documents', 'reminders', 'mail', 'settings', 'cashbook', 'employees'];
 /** What a new team member starts with when the owner changes nothing: day-to-day work, no figures. */
-export const DEFAULT_MEMBER_PERMISSIONS = ['receipts', 'invoices', 'clients', 'documents', 'reminders'];
+export const DEFAULT_MEMBER_PERMISSIONS = ['receipts', 'invoices', 'clients', 'documents', 'reminders', 'cashbook'];
+/**
+ * The accountant reads and downloads everything the books are made of: never the mailbox, the contracts archive,
+ * the reminders or the settings, and never changes anything (see permissionGuard).
+ */
+export const ACCOUNTANT_PERMISSIONS = ['receipts', 'invoices', 'clients', 'income', 'finance', 'export', 'cashbook', 'employees'];
 
 export const FOLDER_PERMISSION = {
   purchase: 'receipts', subscription: 'receipts', other: 'receipts', bank: 'receipts',
@@ -41,11 +48,13 @@ export function cleanPermissions(input) {
  */
 export function permissionsOf(user) {
   if (!user) return [];
+  if (user.role === 'accountant') return [...ACCOUNTANT_PERMISSIONS];
   if (user.role === 'owner' || user.permissions === null || user.permissions === undefined) return [...PERMISSIONS];
   return cleanPermissions(user.permissions);
 }
 
 export const isOwner = (req) => req.user?.role === 'owner';
+export const isAccountant = (req) => req.user?.role === 'accountant';
 export const can = (req, perm) => isOwner(req) || !!req.user?.perms?.has(perm);
 export const canAny = (req, ...perms) => perms.some((p) => can(req, p));
 export const canFolder = (req, folder) => can(req, FOLDER_PERMISSION[folder] || 'receipts');
@@ -76,6 +85,10 @@ const all = (...p) => ({ all: p });
  */
 const RULES = [
   ['*', /^\/invoices(\/|$)/, 'invoices'],
+  ['*', /^\/recurring(\/|$)/, 'invoices'],
+  ['*', /^\/dunning(\/|$)/, 'invoices'],
+  ['*', /^\/cashbook(\/|$)/, 'cashbook'],
+  ['*', /^\/employees(\/|$)/, 'employees'],
   ['*', /^\/einvoice(\/|$)/, 'receipts'],
   // bank lines show the money that came in: the figures area
   ['*', /^\/bank(\/|$)/, 'finance'],
@@ -118,9 +131,17 @@ export function ruleFor(method, path) {
   return OPEN;
 }
 
+// What an accountant may still send: logging out and the phone's notification switch (everything else only reads)
+const ACCOUNTANT_WRITES = [/^\/push\/(subscribe|unsubscribe)$/];
+const READ_ONLY = 'المحاسب بيقدر يشوف وينزّل بس، ما بيقدر يغيّر شي';
+
 /** Express middleware under /api, after the user and the company are known. */
 export function permissionGuard(req, _res, next) {
   if (!req.user || isOwner(req)) return next();
+  if (isAccountant(req) && !['GET', 'HEAD'].includes(req.method) && !ACCOUNTANT_WRITES.some((re) => re.test(req.path))) {
+    logSecurity('denied', { email: req.user.email, ip: req.ip, userId: req.user.id, tenantId: req.user.tenantId, detail: `accountant ${req.method} ${req.path}`.slice(0, 200) });
+    return next(new HttpError(403, READ_ONLY));
+  }
   const rule = ruleFor(req.method, req.path);
   if (rule === OPEN) return next();
   if (rule === OWNER) return next(new HttpError(403, 'بس صاحب الحساب فيه يعمل هالشي'));
@@ -136,5 +157,8 @@ export function permissionOfScheduleKey(key) {
   if (k.startsWith('doc-')) return 'documents';
   if (k.startsWith('loan:')) return 'finance';
   if (k.startsWith('reg:')) return 'income';
+  if (k.startsWith('emp')) return 'employees';
+  if (k.startsWith('cash')) return 'cashbook';
+  if (k.startsWith('rec:')) return 'invoices';
   return 'reminders';
 }

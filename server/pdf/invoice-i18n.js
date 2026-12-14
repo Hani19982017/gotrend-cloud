@@ -1,3 +1,5 @@
+import { docText } from './docs-i18n.js';
+
 // Invoices, quotes and cancellations in the 24 official EU languages: the words on the PDF, the legal notes, the
 // standard texts above and below the items, and the e-mail that carries the PDF.
 // Notes take the company's country (DE keeps its long-standing German wording with § 19 / § 13b UStG).
@@ -770,6 +772,9 @@ export const I18N = {
 
 export const TEXT_KEYS = ['intro', 'outro', 'quoteIntro', 'quoteOutro'];
 export const MAIL_KEYS = ['invoiceSubject', 'invoiceBody', 'quoteSubject', 'quoteBody', 'stornoSubject', 'stornoBody'];
+// order confirmations and delivery notes (their standard texts: docs-i18n.js)
+export const ALL_TEXT_KEYS = [...TEXT_KEYS, 'orderIntro', 'orderOutro', 'deliveryIntro', 'deliveryOutro'];
+export const ALL_MAIL_KEYS = [...MAIL_KEYS, 'orderSubject', 'orderBody', 'deliverySubject', 'deliveryBody'];
 /** "nl" → "Nl": settings keep each language's texts as introNl, invoiceBodyNl, … (introDe/introEn as before). */
 export const suffix = (lang) => lang.charAt(0).toUpperCase() + lang.slice(1);
 export const i18n = (lang) => I18N[lang] || I18N.de;
@@ -777,7 +782,9 @@ export const i18n = (lang) => I18N[lang] || I18N.de;
 /** A text of the company in a language: its own version if it wrote one, otherwise the standard text. */
 export function textFor(group, key, lang) {
   const v = group?.[`${key}${suffix(lang)}`];
-  return typeof v === 'string' && v.trim() ? v : i18n(lang).texts[key];
+  if (typeof v === 'string' && v.trim()) return v;
+  // order confirmations and delivery notes came later: their texts live in docs-i18n.js
+  return i18n(lang).texts[key] ?? docText(lang, key);
 }
 
 export function greetingFor(lang, contact) {

@@ -14,6 +14,8 @@ import { countryOf, currencyOf, countryInfo, countryName, smallRefOf, formatVatI
 import { heavy, breathe } from './queue.js';
 import { buildDatev, datevReadme } from './datev.js';
 import { bankCsv } from './bank.js';
+import { cashCsv, cashPdf } from './cashbook.js';
+import { staffCsv, staffPdf, payslipsOf } from './employees.js';
 
 export const exportRouter = Router();
 
@@ -421,6 +423,11 @@ exportRouter.get('/months/:ym/export', heavy(), wrap(async (req, res) => {
     await breathe(); // other requests get their turn between two invoices
   }
 
+  const cash = cashCsv(ym);
+  const cashPdfBuf = cash ? await cashPdf(ym) : null;
+  const staff = staffCsv(ym);
+  const staffPdfBuf = staff ? await staffPdf(ym) : null;
+
   res.setHeader('Content-Type', 'application/zip');
   res.setHeader('Content-Disposition', `attachment; filename="${root}.zip"`);
   res.setHeader('Cache-Control', 'no-store');
@@ -435,6 +442,25 @@ exportRouter.get('/months/:ym/export', heavy(), wrap(async (req, res) => {
   if (datev?.count) {
     zip.append(datev.buffer, { name: `${root}/00_DATEV/${datev.name}` });
     zip.append(Buffer.from(`\ufeff${datevReadme(datev, settings)}`, 'utf8'), { name: `${root}/00_DATEV/LIESMICH.txt` });
+  }
+  // the cash book of the month (PDF and CSV), when the company keeps one
+  if (cash) {
+    zip.append(Buffer.from(cash, 'utf8'), { name: `${root}/08_Kassenbuch/Kassenbuch_${ym}.csv` });
+    zip.append(cashPdfBuf, { name: `${root}/08_Kassenbuch/Kassenbuch_${ym}.pdf` });
+  }
+  // staff: hours and absences for the payroll, and the month's payslips
+  if (staff) {
+    zip.append(Buffer.from(staff, 'utf8'), { name: `${root}/09_Personal/Stundenliste_${ym}.csv` });
+    zip.append(staffPdfBuf, { name: `${root}/09_Personal/Stundenliste_${ym}.pdf` });
+    const seen = new Set();
+    for (const f of payslipsOf(ym)) {
+      const p = storedPath(filesDir(), f.stored_name);
+      if (!p || !fs.existsSync(p)) continue;
+      let name = `Lohnabrechnung_${safeFileName(`${f.last_name}_${f.first_name}`, 40)}_${ym}.${extOf(f.mime, f.original_name)}`;
+      for (let i = 2; seen.has(name); i++) name = name.replace(/(_\d+)?(\.[a-z0-9]+)$/i, `_${i}$2`);
+      seen.add(name);
+      zip.file(p, { name: `${root}/09_Personal/${name}` });
+    }
   }
   // the whole structure, also folders without files this month (the accountant sees nothing is missing)
   const dirs = ['01_Ausgangsrechnungen', '02_Einkaeufe', '03_Abonnements_Fixkosten', '04_Sonstige_Ausgaben', '05_Kontoauszug', '06_Darlehen'];

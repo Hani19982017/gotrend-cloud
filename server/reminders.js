@@ -67,6 +67,34 @@ function addInterval(local, repeat) {
 }
 
 const at9 = (date) => `${date}T09:00`;
+
+// German bank working days (social security contributions are due on the third-to-last one of each month, § 23 SGB IV):
+// Monday to Friday, without the TARGET holidays and 24 / 31 December.
+function easter(year) {
+  const a = year % 19; const b = Math.floor(year / 100); const c = year % 100; const d = Math.floor(b / 4); const e = b % 4;
+  const f = Math.floor((b + 8) / 25); const g = Math.floor((b - f + 1) / 3); const h = (19 * a + b - d - g + 15) % 30;
+  const i = Math.floor(c / 4); const k = c % 4; const l = (32 + 2 * e + 2 * i - h - k) % 7; const m = Math.floor((a + 11 * h + 22 * l) / 451);
+  const month = Math.floor((h + l - 7 * m + 114) / 31); const day = ((h + l - 7 * m + 114) % 31) + 1;
+  return `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+}
+export function isBankDay(date) {
+  const wd = new Date(`${date}T12:00:00Z`).getUTCDay();
+  if (wd === 0 || wd === 6) return false;
+  const y = Number(date.slice(0, 4));
+  const e = easter(y);
+  const md = date.slice(5);
+  return !['01-01', '05-01', '12-24', '12-25', '12-26', '12-31'].includes(md) && date !== addDays(e, -2) && date !== addDays(e, 1);
+}
+/** The third-to-last bank working day of a month (YYYY-MM). */
+export function socialSecurityDue(ym) {
+  const [y, m] = ym.split('-').map(Number);
+  let d = new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10);
+  let n = 0;
+  for (;;) {
+    if (isBankDay(d) && ++n === 3) return d;
+    d = addDays(d, -1);
+  }
+}
 const fmtDe = (date) => date.split('-').reverse().join('.');
 const euro = (cents) => new Intl.NumberFormat('de-DE', { style: 'currency', currency: 'EUR' }).format((cents || 0) / 100);
 
@@ -120,16 +148,72 @@ export function upcoming({ days = HORIZON_DAYS, includeOverdue = true, lang = 'a
       url: `/invoices/${i.id}`,
       ref: { type: 'invoice', id: i.id },
     });
-    const late = addDays(i.due_date, 7);
-    if (late <= until) {
+    // the next payment reminder: a week after the due date, then after each letter's deadline (dunning.js)
+    const last = db.prepare('SELECT level, deadline FROM dunnings WHERE invoice_id = ? ORDER BY id DESC LIMIT 1').get(i.id);
+    const level = last ? last.level + 1 : 1;
+    const wait = getSettings().dunning?.waitDays ?? 7;
+    const ready = last ? addDays(last.deadline, 1) : addDays(i.due_date, wait);
+    if (level <= 3 && ready <= until) {
+      const what = { 1: L('رسالة التذكير', 'Zahlungserinnerung'), 2: L('الإنذار الأول', '1. Mahnung'), 3: L('الإنذار التاني', '2. Mahnung') }[level];
       push({
-        key: `inv7:${i.id}:${i.due_date}`,
+        key: `inv${level === 1 ? '7' : `d${level}`}:${i.id}:${ready}`,
         kind: 'invoice',
-        title: L(`فاتورة ${i.number} متأخرة أسبوع`, `Rechnung ${i.number} seit 1 Woche überfällig`),
+        title: L(`فاتورة ${i.number} ما اندفعت: ${what} جاهزة`, `Rechnung ${i.number} unbezahlt: ${what} bereit`),
         body: `${client} · ${euro(i.total_cents)}`,
-        at: at9(late),
-        url: `/invoices/${i.id}`,
+        at: at9(ready),
+        url: `/invoices/${i.id}?dunning=1`,
         ref: { type: 'invoice', id: i.id },
+      });
+    }
+  }
+
+  // 2b. Staff: end of the probation period and of the contract, and the day the social security contributions are due
+  const staff = db.prepare(`SELECT id, first_name, last_name, probation_end, end_date FROM employees WHERE deleted_at IS NULL
+    AND (end_date IS NULL OR end_date >= ?)`).all(today);
+  for (const e of staff) {
+    const name = `${e.first_name} ${e.last_name}`.trim();
+    if (e.probation_end && e.probation_end >= today) {
+      const day = addDays(e.probation_end, -14) < today ? e.probation_end : addDays(e.probation_end, -14);
+      if (day <= until) {
+        push({
+          key: `emp-prob:${e.id}:${e.probation_end}`,
+          kind: 'other',
+          title: L(`فترة التجربة لـ${name} بتخلص ${fmtDe(e.probation_end)}`, `Probezeit von ${name} endet am ${fmtDe(e.probation_end)}`),
+          body: L('قرّر إذا بدك تكمل معه، الإلغاء بفترة التجربة إلو مهلة أقصر', 'Entscheiden, ob das Arbeitsverhältnis weitergeht (kürzere Kündigungsfrist in der Probezeit)'),
+          at: at9(day),
+          url: `/employees/${e.id}`,
+          ref: { type: 'employee', id: e.id },
+        });
+      }
+    }
+    if (e.end_date) {
+      const day = addDays(e.end_date, -30) < today ? e.end_date : addDays(e.end_date, -30);
+      if (day <= until) {
+        push({
+          key: `emp-end:${e.id}:${e.end_date}`,
+          kind: 'other',
+          title: L(`عقد ${name} بيخلص ${fmtDe(e.end_date)}`, `Vertrag von ${name} endet am ${fmtDe(e.end_date)}`),
+          body: L('خبّر المحاسب، وجهّز الأوراق الأخيرة', 'Steuerberatung informieren, Abschlusspapiere vorbereiten'),
+          at: at9(day),
+          url: `/employees/${e.id}`,
+          ref: { type: 'employee', id: e.id },
+        });
+      }
+    }
+  }
+  if (staff.length) {
+    for (const ym of [today.slice(0, 7), addDays(`${today.slice(0, 7)}-28`, 7).slice(0, 7)]) {
+      const due = socialSecurityDue(ym);
+      const day = addDays(due, -2);
+      if (due < today || day > until) continue;
+      push({
+        key: `emp-sv:${ym}:${due}`,
+        kind: 'payment',
+        title: L(`التأمينات الاجتماعية بتنسحب ${fmtDe(due)}`, `Sozialversicherungsbeiträge fällig am ${fmtDe(due)}`),
+        body: L('تأكّد إنو في رصيد كافي بحساب البنك', 'Für ausreichende Deckung auf dem Konto sorgen'),
+        at: at9(day < today ? today : day),
+        url: '/employees',
+        ref: { type: 'employees', ym },
       });
     }
   }
@@ -246,7 +330,7 @@ export function upcoming({ days = HORIZON_DAYS, includeOverdue = true, lang = 'a
 export function refreshTenantSchedule(tenantId) {
   if (pdb.prepare('SELECT status FROM tenants WHERE id = ?').get(tenantId)?.status !== 'active') return 0;
   if (!tenantExistsOnDisk(tenantId)) return 0;
-  const owner = pdb.prepare("SELECT lang FROM users WHERE tenant_id = ? ORDER BY role = 'owner' DESC, id LIMIT 1").get(tenantId);
+  const owner = pdb.prepare("SELECT lang FROM users WHERE tenant_id = ? AND role != 'accountant' ORDER BY role = 'owner' DESC, id LIMIT 1").get(tenantId);
   const items = runInTenant(tenantId, () => upcoming({ lang: owner?.lang === 'de' ? 'de' : 'ar', alarms: true }));
   const oldest = new Date(Date.now() - 24 * 3600_000).toISOString();
   const rows = items.filter((i) => i.notifyAt >= oldest);
@@ -335,6 +419,8 @@ remindersRouter.get('/reminders', (req, res) => {
 
 /** Everything coming up (reminders, invoices, contracts, bills, loans) — for the start page and the phone alarms. */
 remindersRouter.get('/reminders/upcoming', (req, res) => {
+  // the accountant gets no alarms of the company's own deadlines
+  if (req.user.role === 'accountant') return res.json([]);
   const days = Math.min(365, Math.max(1, Number(req.query.days) || HORIZON_DAYS));
   const lang = req.query.lang === 'de' ? 'de' : 'ar';
   // Notifications follow the language the person uses the app in

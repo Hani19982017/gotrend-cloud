@@ -139,6 +139,16 @@ CREATE TABLE IF NOT EXISTS error_log (
   mailed_at TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_error_log_last ON error_log(last_at);
+-- The company's accountant (tax advisor): one login that may open several client companies, read only.
+-- users.tenant_id of an accountant is the company they have open right now; this table says which ones they may open.
+CREATE TABLE IF NOT EXISTS accountant_access (
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  tenant_id INTEGER NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  invited_by INTEGER,
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  PRIMARY KEY (user_id, tenant_id)
+);
+CREATE INDEX IF NOT EXISTS idx_accountant_access_tenant ON accountant_access(tenant_id);
 -- "Sign in with Microsoft" for a company's mailbox: the state of a login that is under way (ten minutes).
 CREATE TABLE IF NOT EXISTS oauth_states (
   state TEXT PRIMARY KEY,
@@ -195,6 +205,37 @@ export function kvGet(key) {
 }
 export function kvSet(key, value) {
   pdb.prepare('INSERT INTO kv (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').run(key, JSON.stringify(value));
+}
+
+/** The companies an accountant may open (active, not deleted), by name. */
+export function accountantCompanies(userId) {
+  return pdb.prepare(`SELECT t.id, t.name FROM accountant_access a JOIN tenants t ON t.id = a.tenant_id
+    WHERE a.user_id = ? AND t.deleted_at IS NULL AND t.status != 'deleted' ORDER BY t.name COLLATE NOCASE`).all(userId);
+}
+
+/**
+ * Takes a company away from an accountant. When it was the one they had open, another of their companies opens;
+ * an accountant without any company left is removed (with their logins). Runs inside the caller's transaction.
+ */
+export function removeAccountantAccess(userId, tenantId) {
+  pdb.prepare('DELETE FROM accountant_access WHERE user_id = ? AND tenant_id = ?').run(userId, tenantId);
+  pdb.prepare('DELETE FROM push_subscriptions WHERE user_id = ? AND tenant_id = ?').run(userId, tenantId);
+  const user = pdb.prepare("SELECT id, tenant_id FROM users WHERE id = ? AND role = 'accountant'").get(userId);
+  if (!user) return;
+  const left = accountantCompanies(userId);
+  if (!left.length) {
+    pdb.prepare('DELETE FROM sessions WHERE user_id = ?').run(userId);
+    pdb.prepare('DELETE FROM users WHERE id = ?').run(userId);
+  } else if (user.tenant_id === tenantId) {
+    pdb.prepare('UPDATE users SET tenant_id = ? WHERE id = ?').run(left[0].id, userId);
+  }
+}
+
+/** Before a company is deleted: its accountants keep their other companies (see removeAccountantAccess). */
+export function detachAccountantsFrom(tenantId) {
+  const ids = pdb.prepare('SELECT user_id FROM accountant_access WHERE tenant_id = ?').all(tenantId).map((r) => r.user_id);
+  const stray = pdb.prepare("SELECT id FROM users WHERE tenant_id = ? AND role = 'accountant'").all(tenantId).map((r) => r.id);
+  for (const id of new Set([...ids, ...stray])) removeAccountantAccess(id, tenantId);
 }
 
 export function getTenant(id) {

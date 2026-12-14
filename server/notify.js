@@ -86,7 +86,7 @@ export function removePushSubscription(user, endpoint) {
  * `permission`: only to people who may see that area (a member without the invoices never gets "invoice due").
  */
 export async function pushToTenant(tenantId, payload, { permission = null } = {}) {
-  const subs = pdb.prepare(`SELECT p.*, u.role, u.permissions FROM push_subscriptions p JOIN users u ON u.id = p.user_id WHERE p.tenant_id = ?`).all(tenantId)
+  const subs = pdb.prepare(`SELECT p.*, u.role, u.permissions FROM push_subscriptions p JOIN users u ON u.id = p.user_id WHERE p.tenant_id = ? AND u.role != 'accountant'`).all(tenantId)
     .filter((s) => isPushEndpoint(s.endpoint) && (!permission || permissionsOf(s).includes(permission)));
   if (!subs.length) return 0;
   vapidKeys();
@@ -149,5 +149,5 @@ export async function sendPlatformMail({ to, subject, text }) {
 
 /** The e-mail addresses of a company's users. */
 export function tenantEmails(tenantId) {
-  return pdb.prepare('SELECT email FROM users WHERE tenant_id = ? ORDER BY role = \'owner\' DESC, id').all(tenantId).map((r) => r.email);
+  return pdb.prepare("SELECT email FROM users WHERE tenant_id = ? AND role != 'accountant' ORDER BY role = 'owner' DESC, id").all(tenantId).map((r) => r.email);
 }

@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { Router } from 'express';
-import { db, tx, invoicesDir, filesDir, storedPath } from './db.js';
+import { db, tx, invoicesDir, filesDir, storedPath, INVOICE_KINDS } from './db.js';
 import { scheduleRefresh } from './reminders.js';
 import { getSettings } from './settings.js';
 import { normaliseItems, computeTotals } from './calc.js';
@@ -10,6 +10,12 @@ import { textFor } from './pdf/invoice-i18n.js';
 import { ratesOf, isInvoiceLang } from './countries.js';
 import { HttpError, wrap, str, assertDate, isDate, addDays, todayLocal, audit, safeFileName } from './util.js';
 import { buildInvoiceXml, eInvoiceProblems, toXRechnung } from './einvoice.js';
+
+/** The reminders already written for an invoice (newest last). */
+function dunningsOf(inv) {
+  if (inv.kind !== 'invoice') return [];
+  return db.prepare('SELECT id, level, letter_date, deadline, open_cents, fee_cents, interest_cents, flat_cents, sent_at, sent_to FROM dunnings WHERE invoice_id = ? ORDER BY id').all(inv.id);
+}
 
 export const invoicesRouter = Router();
 
@@ -22,7 +28,11 @@ invoicesRouter.use((req, res, next) => {
   next();
 });
 
-const KINDS = ['invoice', 'quote', 'storno'];
+const KINDS = INVOICE_KINDS;
+/** Documents that are no bill: no due date, no payment, never income (order confirmation, delivery note). */
+const PAPER_KINDS = ['order', 'delivery'];
+/** What a document can become, and what it becomes by default. */
+const CONVERT = { quote: ['invoice', 'order'], order: ['invoice', 'delivery'], delivery: ['invoice'] };
 const TREATMENTS = ['auto', 'reverse_charge', 'export'];
 
 export function getLogo(settings = getSettings()) {
@@ -71,7 +81,7 @@ export function clientSnapshot(clientId) {
 }
 
 // Build a clean invoice record from request body (used for create, update and preview)
-function buildFromBody(body, existing, settings) {
+export function buildFromBody(body, existing, settings) {
   const kind = existing?.kind || (KINDS.includes(body.kind) ? body.kind : 'invoice');
   if (kind === 'storno' && !existing) throw new HttpError(400, 'نوع غير مسموح');
   const taxMode = settings.tax.mode;
@@ -81,7 +91,8 @@ function buildFromBody(body, existing, settings) {
   const treatment = taxMode === 'standard' && TREATMENTS.includes(body.tax_treatment) ? body.tax_treatment : 'auto';
   const totals = computeTotals(items, taxMode, treatment);
   let due_date = body.due_date && isDate(body.due_date) ? body.due_date : null;
-  if (!due_date) {
+  if (PAPER_KINDS.includes(kind)) due_date = null;
+  else if (!due_date) {
     const c = client_id ? db.prepare('SELECT payment_days FROM clients WHERE id = ?').get(client_id) : null;
     const days = kind === 'quote' ? settings.invoice.quoteValidDays : c?.payment_days ?? settings.invoice.paymentDays;
     due_date = addDays(issue_date, days);
@@ -130,7 +141,8 @@ function eInvoiceXml(inv, settings = getSettings()) {
 
 function nextNumber(kind, year) {
   const settings = getSettings();
-  const prefix = { invoice: settings.numbering.invoicePrefix, quote: settings.numbering.quotePrefix, storno: settings.numbering.stornoPrefix }[kind];
+  const nb = settings.numbering;
+  const prefix = { invoice: nb.invoicePrefix, quote: nb.quotePrefix, storno: nb.stornoPrefix, order: nb.orderPrefix || 'AB', delivery: nb.deliveryPrefix || 'LS' }[kind];
   const digits = Math.min(Math.max(Number(settings.numbering.digits) || 4, 3), 6);
   let row = db.prepare('SELECT next FROM counters WHERE kind = ? AND year = ?').get(kind, year);
   let n = row ? row.next : 1;
@@ -188,7 +200,7 @@ export function invoicePdfName(inv) {
   return `${safeFileName(base)}${cl ? '_' + safeFileName(cl, 40) : ''}.pdf`;
 }
 
-function insertInvoice(data, extra = {}) {
+export function insertInvoice(data, extra = {}) {
   const r = { ...data, ...extra };
   const info = db.prepare(`INSERT INTO invoices
     (kind, number, status, client_id, client_snapshot, issue_date, service_from, service_to, due_date, language, tax_treatment,
@@ -232,8 +244,10 @@ invoicesRouter.get('/:id', (req, res) => {
   const inv = parseInvoice(getRow(req.params.id));
   const related = inv.related_id ? db.prepare('SELECT id, kind, number, issue_date FROM invoices WHERE id = ?').get(inv.related_id) : null;
   const cancelledBy = inv.cancelled_by_id ? db.prepare('SELECT id, number, issue_date FROM invoices WHERE id = ?').get(inv.cancelled_by_id) : null;
-  const convertedTo = inv.converted_to_id ? db.prepare('SELECT id, number, status FROM invoices WHERE id = ?').get(inv.converted_to_id) : null;
-  res.json({ ...inv, related, cancelledBy, convertedTo, einvoice: eInvoiceInfo(inv) });
+  const convertedTo = inv.converted_to_id ? db.prepare('SELECT id, kind, number, status FROM invoices WHERE id = ?').get(inv.converted_to_id) : null;
+  // every document made from this one (an order confirmation can have a delivery note and an invoice)
+  const children = db.prepare('SELECT id, kind, number, status, issue_date FROM invoices WHERE related_id = ? AND kind != \'storno\' ORDER BY id').all(inv.id);
+  res.json({ ...inv, related, cancelledBy, convertedTo, children, dunnings: dunningsOf(inv), einvoice: eInvoiceInfo(inv) });
 });
 
 /**
@@ -324,8 +338,12 @@ invoicesRouter.get('/:id/pdf', wrap(async (req, res) => {
   res.send(buf);
 }));
 
-invoicesRouter.post('/:id/issue', wrap(async (req, res) => {
-  const row = getRow(req.params.id);
+/**
+ * Issues a draft: the next number, the customer's data and the tax rules of today frozen into it, the PDF (and for
+ * invoices the e-invoice data) written once. Also used by recurring invoices (req = null: the server itself).
+ */
+export async function issueDraft(id, req = null) {
+  const row = getRow(id);
   if (row.status !== 'draft') throw new HttpError(400, 'هي الفاتورة صادرة من قبل');
   const items = JSON.parse(row.items);
   if (!row.client_id) throw new HttpError(400, 'اختار العميل أول');
@@ -345,7 +363,11 @@ invoicesRouter.post('/:id/issue', wrap(async (req, res) => {
     audit(req, 'issue', row.kind, row.id, number);
   });
   await freezePdf(row.id);
-  res.json(parseInvoice(getRow(row.id)));
+  return parseInvoice(getRow(row.id));
+}
+
+invoicesRouter.post('/:id/issue', wrap(async (req, res) => {
+  res.json(await issueDraft(req.params.id, req));
 }));
 
 invoicesRouter.post('/:id/paid', wrap((req, res) => {
@@ -407,6 +429,14 @@ invoicesRouter.post('/:id/cancel', wrap(async (req, res) => {
     audit(req, 'decline', 'quote', row.id, reason);
     return res.json({ ok: true });
   }
+  // an order confirmation or delivery note is no bill: it is marked cancelled, nothing is booked against it
+  if (PAPER_KINDS.includes(row.kind)) {
+    if (row.status === 'draft') throw new HttpError(400, 'احذف المسودة بدل الإلغاء');
+    if (row.status === 'cancelled') throw new HttpError(400, 'هالمستند ملغى من قبل');
+    db.prepare("UPDATE invoices SET status = 'cancelled', cancel_reason = ?, updated_at = datetime('now') WHERE id = ?").run(reason, row.id);
+    audit(req, 'cancel', row.kind, row.id, reason);
+    return res.json({ ok: true });
+  }
   if (row.kind !== 'invoice' || !['issued', 'paid'].includes(row.status)) throw new HttpError(400, 'ما فيك تلغي هي الفاتورة');
   if (!reason) throw new HttpError(400, 'اكتب سبب الإلغاء');
   const stornoId = tx(() => createStorno(req, row, reason));
@@ -463,7 +493,10 @@ invoicesRouter.post('/:id/quote-status', wrap((req, res) => {
   res.json({ ok: true });
 }));
 
-// Quote → invoice draft, or duplicate anything into a new draft
+// Quote → order confirmation / invoice, order confirmation → delivery note / invoice, delivery note → invoice;
+// or duplicate anything into a new draft
+const FROM_NOTE = { quote: 'Angebot', order: 'Auftragsbestätigung', delivery: 'Lieferschein' };
+const TEXT_BASE = { invoice: ['intro', 'outro'], quote: ['quoteIntro', 'quoteOutro'], order: ['orderIntro', 'orderOutro'], delivery: ['deliveryIntro', 'deliveryOutro'] };
 function copyToDraft(req, row, kind) {
   const settings = getSettings();
   const issue = todayLocal();
@@ -471,36 +504,42 @@ function copyToDraft(req, row, kind) {
   const totals = computeTotals(items, settings.tax.mode, row.tax_treatment);
   const c = row.client_id ? db.prepare('SELECT payment_days FROM clients WHERE id = ?').get(row.client_id) : null;
   const days = kind === 'quote' ? settings.invoice.quoteValidDays : c?.payment_days ?? settings.invoice.paymentDays;
-  const fromQuote = row.kind === 'quote' && kind === 'invoice';
+  const converted = row.kind !== kind && !!CONVERT[row.kind]?.includes(kind);
+  const [introKey, outroKey] = TEXT_BASE[kind] || TEXT_BASE.invoice;
   return insertInvoice({
     kind,
     client_id: row.client_id,
     client: row.client_id ? clientSnapshot(row.client_id) : JSON.parse(row.client_snapshot),
     issue_date: issue,
-    service_from: null,
-    service_to: null,
-    due_date: addDays(issue, days),
+    // a delivery note and the invoice after it keep the delivery date of the order
+    service_from: converted ? row.service_from : null,
+    service_to: converted ? row.service_to : null,
+    due_date: PAPER_KINDS.includes(kind) ? null : addDays(issue, days),
     language: row.language,
     tax_treatment: row.tax_treatment,
     tax_mode: settings.tax.mode,
     title: row.title,
     items,
-    intro_text: fromQuote ? textFor(settings.invoice, 'intro', row.language) : row.intro_text,
-    outro_text: fromQuote ? textFor(settings.invoice, 'outro', row.language) : row.outro_text,
-    internal_note: fromQuote ? `Aus Angebot ${row.number || ''}`.trim() : '',
+    intro_text: converted ? textFor(settings.invoice, introKey, row.language) : row.intro_text,
+    outro_text: converted ? textFor(settings.invoice, outroKey, row.language) : row.outro_text,
+    internal_note: converted ? `Aus ${FROM_NOTE[row.kind]} ${row.number || ''}`.trim() : '',
     ...totals,
-    related_id: fromQuote ? row.id : null,
+    related_id: converted ? row.id : null,
   });
 }
 
 invoicesRouter.post('/:id/convert', wrap((req, res) => {
   const row = getRow(req.params.id);
-  if (row.kind !== 'quote') throw new HttpError(400, 'بس عرض السعر بيتحوّل لفاتورة');
+  const targets = CONVERT[row.kind];
+  if (!targets) throw new HttpError(400, 'بس عرض السعر بيتحوّل لفاتورة');
+  const to = targets.includes(req.body?.to) ? req.body.to : 'invoice';
+  if (row.status === 'draft' && row.kind !== 'quote') throw new HttpError(400, 'أصدر المستند أول، بعدين حوّله');
+  if (['cancelled', 'declined'].includes(row.status)) throw new HttpError(400, 'هالمستند ملغى');
   const id = tx(() => {
-    const newId = copyToDraft(req, row, 'invoice');
-    db.prepare("UPDATE invoices SET converted_to_id = ?, status = CASE WHEN status IN ('issued','draft') THEN 'accepted' ELSE status END, updated_at = datetime('now') WHERE id = ?")
+    const newId = copyToDraft(req, row, to);
+    db.prepare("UPDATE invoices SET converted_to_id = ?, status = CASE WHEN kind = 'quote' AND status IN ('issued','draft') THEN 'accepted' ELSE status END, updated_at = datetime('now') WHERE id = ?")
       .run(newId, row.id);
-    audit(req, 'convert', 'quote', row.id, { invoice: newId });
+    audit(req, 'convert', row.kind, row.id, { [to]: newId });
     return newId;
   });
   res.json({ id });

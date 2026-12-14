@@ -11,6 +11,7 @@ import { runArchiving } from './archive.js';
 import { sendPlatformMail, platformMailReady, tenantEmails, APP_URL, APP_NAME } from './notify.js';
 import { todayLocal, addDays } from './util.js';
 import { checkDisk, recordError } from './monitor.js';
+import { runRecurringAll } from './recurring.js';
 
 const pause = () => new Promise((r) => setImmediate(r));
 
@@ -143,6 +144,8 @@ async function hourly() {
     await daily('disk', 4, checkDisk);
     await daily('clean', 4, cleanPlatform);
     await daily('schedules', 5, refreshAllSchedules);
+    // recurring invoices go out in the morning (6 o'clock), before the customer's working day starts
+    await daily('recurring', 6, runRecurringAll);
     const mails = await sendDigests(); // every round: each company gets it at 7 by its own clock
     if (mails) console.log(`[jobs] digest sent to ${mails} companies`);
   } finally {

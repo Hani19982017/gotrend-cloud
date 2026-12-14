@@ -9,7 +9,7 @@ import { compressStoredImage } from './compress.js';
 import { getSettings, saveSettings, EMAIL_TEMPLATE_KEYS, INVOICE_TEXT_KEYS, DEFAULT_SETTINGS } from './settings.js';
 import { scheduleRefresh } from './reminders.js';
 import { COUNTRIES, CURRENCIES, INVOICE_LANGS, countryInfo, countryOf, currencyOf, ratesOf, mainLangOf, isInvoiceLang, cleanVatId, zonesOf, zoneOf } from './countries.js';
-import { TEXT_KEYS, MAIL_KEYS, suffix, textFor } from './pdf/invoice-i18n.js';
+import { ALL_TEXT_KEYS, ALL_MAIL_KEYS, suffix, textFor } from './pdf/invoice-i18n.js';
 import { invoicesBetween, entriesBetween, periodFigures, loanOverview, registerOf } from './ledger.js';
 import { HttpError, wrap, str, toCents, assertDate, assertYm, monthRange, todayLocal, addDays, audit, intOrNull, validIban, sendStoredFile } from './util.js';
 import { can, canFolder, allowedFolders, assertFolder, isOwner } from './permissions.js';
@@ -412,7 +412,7 @@ const CLIENT_STATS = `
     (SELECT COUNT(*) FROM invoices i WHERE i.client_id = c.id AND i.kind = 'invoice' AND i.status != 'draft') AS invoice_count,
     (SELECT COALESCE(SUM(total_cents),0) FROM invoices i WHERE i.client_id = c.id AND i.kind IN ('invoice','storno') AND i.status != 'draft') AS revenue_cents,
     (SELECT COALESCE(SUM(total_cents),0) FROM invoices i WHERE i.client_id = c.id AND i.kind = 'invoice' AND i.status = 'issued') AS open_cents,
-    (SELECT MAX(issue_date) FROM invoices i WHERE i.client_id = c.id AND i.status != 'draft') AS last_invoice
+    (SELECT MAX(issue_date) FROM invoices i WHERE i.client_id = c.id AND i.kind IN ('invoice','storno') AND i.status != 'draft') AS last_invoice
   FROM clients c`;
 
 router.get('/clients', (req, res) => {
@@ -682,8 +682,8 @@ function settingsForApp(s) {
   const invoice = { ...s.invoice };
   const email = { ...s.email };
   for (const l of INVOICE_LANGS) {
-    for (const k of TEXT_KEYS) invoice[`${k}${suffix(l)}`] = textFor(s.invoice, k, l);
-    for (const k of MAIL_KEYS) email[`${k}${suffix(l)}`] = textFor(s.email, k, l);
+    for (const k of ALL_TEXT_KEYS) invoice[`${k}${suffix(l)}`] = textFor(s.invoice, k, l);
+    for (const k of ALL_MAIL_KEYS) email[`${k}${suffix(l)}`] = textFor(s.email, k, l);
   }
   const meta = {
     country: code, currency: currencyOf(s), rates: info.rates, langs: INVOICE_LANGS, countryLangs: info.langs,
@@ -701,7 +701,7 @@ function settingsForApp(s) {
 router.get('/settings', (_req, res) => {
   const year = Number(todayLocal().slice(0, 4));
   const counters = {};
-  for (const kind of ['invoice', 'quote', 'storno']) {
+  for (const kind of ['invoice', 'quote', 'storno', 'order', 'delivery']) {
     const row = db.prepare('SELECT next FROM counters WHERE kind = ? AND year = ?').get(kind, year);
     counters[kind] = row ? row.next : 1;
   }
@@ -835,7 +835,7 @@ router.put('/settings', wrap((req, res) => {
     if (['inter', 'manrope', 'serif'].includes(i.font)) patch.invoice.font = i.font;
     if (['left', 'right', 'center'].includes(i.logoPosition)) patch.invoice.logoPosition = i.logoPosition;
     if (i.logoSize !== undefined) patch.invoice.logoSize = Math.max(60, Math.min(240, Number(i.logoSize) || 150));
-    for (const k of ['showQr', 'showBank']) if (i[k] !== undefined) patch.invoice[k] = !!i[k];
+    for (const k of ['showQr', 'showBank', 'deliveryPrices']) if (i[k] !== undefined) patch.invoice[k] = !!i[k];
     for (const k of ['paymentDays', 'quoteValidDays']) if (i[k] !== undefined) patch.invoice[k] = Math.max(0, Math.min(365, parseInt(i[k], 10) || 0));
     if (isInvoiceLang(i.defaultLanguage)) patch.invoice.defaultLanguage = i.defaultLanguage;
     for (const k of [...INVOICE_TEXT_KEYS, 'footerNote']) {
@@ -844,7 +844,7 @@ router.put('/settings', wrap((req, res) => {
   }
   if (b.numbering) {
     patch.numbering = {};
-    for (const k of ['invoicePrefix', 'quotePrefix', 'stornoPrefix']) {
+    for (const k of ['invoicePrefix', 'quotePrefix', 'stornoPrefix', 'orderPrefix', 'deliveryPrefix']) {
       if (b.numbering[k] !== undefined) {
         const v = str(b.numbering[k], 10).toUpperCase().replace(/[^A-Z0-9]/g, '');
         if (!v) throw new HttpError(400, 'البادئة لازم تكون حروف أو أرقام');
@@ -854,6 +854,19 @@ router.put('/settings', wrap((req, res) => {
     if (b.numbering.digits !== undefined) patch.numbering.digits = Math.min(6, Math.max(3, parseInt(b.numbering.digits, 10) || 4));
   }
   if (Array.isArray(b.units)) patch.units = b.units.map((u) => str(u, 20)).filter(Boolean).slice(0, 20);
+  if (b.dunning) {
+    const dn = b.dunning;
+    patch.dunning = {};
+    if (Array.isArray(dn.fees)) patch.dunning.fees = [0, 1, 2].map((i) => Math.max(0, Math.min(10_000, Math.round(Number(dn.fees[i]) || 0))));
+    for (const k of ['interest', 'flatFee']) if (dn[k] !== undefined) patch.dunning[k] = !!dn[k];
+    if (dn.baseRate !== undefined) {
+      const r = Number(String(dn.baseRate).replace(',', '.'));
+      if (!Number.isFinite(r) || r < -10 || r > 20) throw new HttpError(400, 'سعر الفائدة الأساسي مو صحيح');
+      patch.dunning.baseRate = Math.round(r * 100) / 100;
+    }
+    if (dn.deadlineDays !== undefined) patch.dunning.deadlineDays = Math.max(1, Math.min(60, parseInt(dn.deadlineDays, 10) || 10));
+    if (dn.waitDays !== undefined) patch.dunning.waitDays = Math.max(1, Math.min(60, parseInt(dn.waitDays, 10) || 7));
+  }
   const saved = saveSettings(patch);
   audit(req, 'update', 'settings', null, Object.keys(patch).join(','));
   if (patch.register || patch.region) scheduleRefresh(req.tenant.id); // the register reminder and the company's clock follow at once
@@ -861,7 +874,7 @@ router.put('/settings', wrap((req, res) => {
 }));
 
 router.put('/settings/counter', wrap((req, res) => {
-  const kind = ['invoice', 'quote', 'storno'].includes(req.body.kind) ? req.body.kind : null;
+  const kind = ['invoice', 'quote', 'storno', 'order', 'delivery'].includes(req.body.kind) ? req.body.kind : null;
   const year = parseInt(req.body.year, 10);
   const next = parseInt(req.body.next, 10);
   if (!kind || !year || !next || next < 1) throw new HttpError(400, 'قيمة غير صحيحة');

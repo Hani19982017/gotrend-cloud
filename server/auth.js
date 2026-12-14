@@ -8,6 +8,7 @@ import { Router } from 'express';
 import rateLimit from 'express-rate-limit';
 import {
   pdb, createTenant, getTenant, touchTenant, tenantSummary, adminEmails, isPlatformAdmin, dropOrphanPush, nowIso,
+  accountantCompanies, removeAccountantAccess, detachAccountantsFrom,
 } from './platform.js';
 import { tenantPaths, closeTenantDb } from './db.js';
 import { seedSettings, keepLegacySettings } from './settings.js';
@@ -30,6 +31,9 @@ const RESET_MINUTES = 30; // a password link works half an hour, once
 const SESSION_DAYS = Math.max(1, Number(process.env.SESSION_DAYS || 30));
 const SESSION_IDLE_DAYS = Math.max(1, Number(process.env.SESSION_IDLE_DAYS || 14));
 const MAX_USERS = () => Math.max(1, Number(process.env.MAX_USERS_PER_COMPANY || 3));
+// The accountant is free and not one of the users above
+const MAX_ACCOUNTANTS = () => Math.max(1, Number(process.env.MAX_ACCOUNTANTS_PER_COMPANY || 2));
+const INVITE_DAYS = 7; // the accountant's invitation link works a week, once
 
 const hashToken = (t) => crypto.createHash('sha256').update(t).digest('hex');
 // bcryptjs in its async form works in small steps, so one login does not stop every other company's requests
@@ -88,7 +92,9 @@ export function loadUser(req, _res, next) {
       pdb.prepare('DELETE FROM push_subscriptions WHERE session_id = ?').run(sid);
     } else if (row && row.expires_at > nowIso()) {
       const tenant = getTenant(row.tenant_id);
-      if (tenant && !tenant.deleted_at) {
+      // an accountant whose access to this company was taken away meanwhile sees nothing of it
+      const allowed = row.role !== 'accountant' || !!pdb.prepare('SELECT 1 FROM accountant_access WHERE user_id = ? AND tenant_id = ?').get(row.id, row.tenant_id);
+      if (tenant && !tenant.deleted_at && allowed) {
         const isAdmin = isPlatformAdmin(row);
         const permissions = permissionsOf(row);
         req.user = {
@@ -178,6 +184,8 @@ authRouter.get('/state', wrap(async (req, res) => {
     user: req.user ? {
       id: req.user.id, name: req.user.name, email: req.user.email, role: req.user.role, isAdmin: req.user.isAdmin, adminPending: req.user.adminPending,
       permissions: req.user.permissions, needsVerify: req.user.verifyRequired, twoFactor: req.user.twoFactor,
+      readOnly: req.user.role === 'accountant',
+      ...(req.user.role === 'accountant' ? { companies: accountantCompanies(req.user.id), companyId: req.user.tenantId } : {}),
     } : null,
     tenant: req.tenant ? tenantSummary(req.tenant) : null,
     flags: {
@@ -532,9 +540,11 @@ authRouter.post('/accept-avv', requireAuth, requireOwner, wrap((req, res) => {
 
 // ───────────── Team: the owner adds up to two people and decides what each one sees ─────────────
 authRouter.get('/users', requireAuth, requireOwner, (req, res) => {
-  const rows = pdb.prepare('SELECT id, name, email, role, created_at, last_login_at, permissions, totp_enabled_at FROM users WHERE tenant_id = ? ORDER BY role = \'owner\' DESC, id').all(req.user.tenantId);
+  const rows = pdb.prepare("SELECT id, name, email, role, created_at, last_login_at, permissions, totp_enabled_at FROM users WHERE tenant_id = ? AND role != 'accountant' ORDER BY role = 'owner' DESC, id").all(req.user.tenantId);
   res.json({
     max: MAX_USERS(),
+    accountants: accountantsOf(req.user.tenantId),
+    maxAccountants: MAX_ACCOUNTANTS(),
     areas: PERMISSIONS,
     defaults: DEFAULT_MEMBER_PERMISSIONS,
     users: rows.map((u) => ({
@@ -550,7 +560,7 @@ authRouter.post('/users', requireAuth, requireOwner, wrap(async (req, res) => {
   if (!name) throw new HttpError(400, 'الاسم والإيميل مطلوبين');
   validatePassword(req.body.password);
   if (pdb.prepare('SELECT 1 FROM users WHERE email = ?').get(email)) throw new HttpError(400, 'هالإيميل مستعمل');
-  const count = pdb.prepare('SELECT COUNT(*) AS c FROM users WHERE tenant_id = ?').get(req.user.tenantId).c;
+  const count = pdb.prepare("SELECT COUNT(*) AS c FROM users WHERE tenant_id = ? AND role != 'accountant'").get(req.user.tenantId).c;
   if (count >= MAX_USERS()) throw new HttpError(400, 'وصلت للحد الأقصى من المستخدمين');
   // what the owner ticked; nothing sent = the everyday areas without the company's figures
   const permissions = req.body.permissions === undefined ? DEFAULT_MEMBER_PERMISSIONS : cleanPermissions(req.body.permissions);
@@ -565,7 +575,7 @@ authRouter.post('/users', requireAuth, requireOwner, wrap(async (req, res) => {
 /** Change a member: name, what they may see, or a new password (which signs them out everywhere). */
 authRouter.put('/users/:id', requireAuth, requireOwner, wrap(async (req, res) => {
   const id = Number(req.params.id);
-  const member = pdb.prepare("SELECT * FROM users WHERE id = ? AND tenant_id = ? AND role != 'owner'").get(id, req.user.tenantId);
+  const member = pdb.prepare("SELECT * FROM users WHERE id = ? AND tenant_id = ? AND role = 'member'").get(id, req.user.tenantId);
   if (!member) throw new HttpError(404, 'المستخدم مو موجود');
   if (req.body.name !== undefined) {
     const name = str(req.body.name, 80);
@@ -592,9 +602,90 @@ authRouter.put('/users/:id', requireAuth, requireOwner, wrap(async (req, res) =>
 authRouter.delete('/users/:id', requireAuth, requireOwner, wrap((req, res) => {
   const id = Number(req.params.id);
   if (id === req.user.id) throw new HttpError(400, 'ما فيك تحذف حسابك');
-  const r = pdb.prepare('DELETE FROM users WHERE id = ? AND tenant_id = ?').run(id, req.user.tenantId);
+  const r = pdb.prepare("DELETE FROM users WHERE id = ? AND tenant_id = ? AND role = 'member'").run(id, req.user.tenantId);
   if (!r.changes) throw new HttpError(404, 'المستخدم مو موجود');
   pdb.prepare('DELETE FROM push_subscriptions WHERE user_id = ?').run(id);
+  res.json({ ok: true });
+}));
+
+// ───────────── The accountant: invited by e-mail, free, reads and downloads, changes nothing ─────────────
+function accountantsOf(tenantId) {
+  return pdb.prepare(`SELECT u.id, u.name, u.email, u.last_login_at, u.email_verified_at, a.created_at FROM accountant_access a
+    JOIN users u ON u.id = a.user_id WHERE a.tenant_id = ? ORDER BY a.created_at`).all(tenantId)
+    .map((u) => ({ id: u.id, name: u.name, email: u.email, last_login_at: u.last_login_at, created_at: u.created_at, accepted: !!u.email_verified_at }));
+}
+
+/** The invitation: a link to set the password (or, for an accountant who already has one, a note about the new company). */
+async function sendAccountantInvite(user, tenant, owner, { newAccount }) {
+  let link = `${APP_URL}/login`;
+  if (newAccount) {
+    const token = crypto.randomBytes(32).toString('base64url');
+    pdb.prepare('DELETE FROM password_resets WHERE user_id = ?').run(user.id);
+    pdb.prepare('INSERT INTO password_resets (token_hash, user_id, expires_at) VALUES (?,?,?)')
+      .run(hashToken(token), user.id, new Date(Date.now() + INVITE_DAYS * 86400_000).toISOString());
+    link = `${APP_URL}/reset?token=${encodeURIComponent(token)}&invite=1`;
+  }
+  const de = newAccount
+    ? `Guten Tag ${user.name},\n\n${owner.name} von „${tenant.name}“ lädt Sie als Steuerberater/in in ${APP_NAME} ein. Sie sehen dort Belege, Rechnungen, Kassenbuch, Mitarbeiter und die Monatspakete (DATEV) und können alles herunterladen – kostenlos, nur lesend.\n\nÜber diesen Link legen Sie Ihr Passwort fest (${INVITE_DAYS} Tage gültig):\n${link}\n`
+    : `Guten Tag ${user.name},\n\n${owner.name} hat Ihnen Zugriff auf „${tenant.name}“ in ${APP_NAME} gegeben. Melden Sie sich wie gewohnt an und wählen Sie oben die Firma:\n${link}\n`;
+  const ar = newAccount
+    ? `أهلاً ${user.name}،\n\n${owner.name} من «${tenant.name}» عازمك كمحاسب على ${APP_NAME}. بتشوف الإيصالات والفواتير ودفتر الصندوق والموظفين وملفات الشهر وبتنزّلها، مجاناً وللقراءة بس.\n\nاعمل كلمة السر من هالرابط (صالح ${INVITE_DAYS} أيام):\n${link}\n`
+    : `أهلاً ${user.name}،\n\n${owner.name} عطاك دخول على «${tenant.name}». سجّل دخول عادي واختار الشركة من فوق:\n${link}\n`;
+  return sendPlatformMail({ to: user.email, subject: `${APP_NAME}: ${tenant.name} – Zugang für Steuerberater`, text: `${de}\n—\n\n${ar}` });
+}
+
+authRouter.post('/accountants', requireAuth, requireOwner, accountLimiter, wrap(async (req, res) => {
+  const name = str(req.body.name, 80);
+  const email = validEmail(req.body.email);
+  if (name.length < 2) throw new HttpError(400, 'اكتب اسم المحاسب أو المكتب');
+  const tenant = getTenant(req.user.tenantId);
+  const have = accountantsOf(tenant.id);
+  if (have.some((a) => a.email.toLowerCase() === email)) throw new HttpError(400, 'هالمحاسب عندو دخول من قبل');
+  if (have.length >= MAX_ACCOUNTANTS()) throw new HttpError(400, 'وصلت للحد الأقصى من المحاسبين');
+  const existing = pdb.prepare('SELECT * FROM users WHERE email = ?').get(email);
+  if (existing && existing.role !== 'accountant') throw new HttpError(400, 'هالإيميل مستعمل لحساب عادي. استعمل إيميل تاني للمحاسب');
+  let user = existing;
+  if (!user) {
+    // no password yet: an unguessable one, replaced through the invitation link
+    const hash = await hashPassword(crypto.randomBytes(32).toString('hex'));
+    if (pdb.prepare('SELECT 1 FROM users WHERE email = ?').get(email)) throw new HttpError(400, 'هالإيميل مستعمل');
+    const id = pdb.transaction(() => {
+      const info = pdb.prepare("INSERT INTO users (tenant_id, name, email, password_hash, role, lang) VALUES (?,?,?,?,'accountant','de')").run(tenant.id, name, email, hash);
+      const uid = Number(info.lastInsertRowid);
+      pdb.prepare('INSERT INTO accountant_access (user_id, tenant_id, invited_by) VALUES (?,?,?)').run(uid, tenant.id, req.user.id);
+      return uid;
+    })();
+    user = pdb.prepare('SELECT * FROM users WHERE id = ?').get(id);
+  } else {
+    pdb.prepare('INSERT OR IGNORE INTO accountant_access (user_id, tenant_id, invited_by) VALUES (?,?,?)').run(user.id, tenant.id, req.user.id);
+  }
+  const sent = await sendAccountantInvite(user, tenant, req.user, { newAccount: !existing });
+  res.json({ ok: true, sent, accountants: accountantsOf(tenant.id) });
+}));
+
+authRouter.post('/accountants/:id/resend', requireAuth, requireOwner, accountLimiter, wrap(async (req, res) => {
+  const user = pdb.prepare(`SELECT u.* FROM users u JOIN accountant_access a ON a.user_id = u.id WHERE u.id = ? AND a.tenant_id = ?`).get(Number(req.params.id), req.user.tenantId);
+  if (!user) throw new HttpError(404, 'المحاسب مو موجود');
+  // a new link only while the accountant has never set a password; afterwards the note is enough
+  const sent = await sendAccountantInvite(user, getTenant(req.user.tenantId), req.user, { newAccount: !user.email_verified_at });
+  res.json({ ok: true, sent });
+}));
+
+authRouter.delete('/accountants/:id', requireAuth, requireOwner, wrap((req, res) => {
+  const id = Number(req.params.id);
+  const row = pdb.prepare('SELECT 1 FROM accountant_access WHERE user_id = ? AND tenant_id = ?').get(id, req.user.tenantId);
+  if (!row) throw new HttpError(404, 'المحاسب مو موجود');
+  pdb.transaction(() => removeAccountantAccess(id, req.user.tenantId))();
+  dropOrphanPush();
+  res.json({ ok: true, accountants: accountantsOf(req.user.tenantId) });
+}));
+
+/** An accountant with several client companies opens another one. */
+authRouter.post('/switch-company', requireAuth, wrap((req, res) => {
+  if (req.user.role !== 'accountant') throw new HttpError(400, 'طلب غير صحيح');
+  const id = Number(req.body.tenantId);
+  if (!accountantCompanies(req.user.id).some((c) => c.id === id)) throw new HttpError(404, 'الشركة مو موجودة');
+  pdb.prepare('UPDATE users SET tenant_id = ? WHERE id = ?').run(id, req.user.id);
   res.json({ ok: true });
 }));
 
@@ -624,8 +715,9 @@ authRouter.post('/delete-account', requireAuth, requireOwner, accountLimiter, wr
   const tenant = getTenant(req.tenant.id);
   // Stripe first: if the subscription cannot be stopped, nothing is deleted (otherwise Stripe keeps charging)
   await cancelSubscriptionNow(tenant);
-  const emails = pdb.prepare('SELECT email FROM users WHERE tenant_id = ?').all(tenant.id).map((r) => r.email);
+  const emails = pdb.prepare("SELECT email FROM users WHERE tenant_id = ? AND role != 'accountant'").all(tenant.id).map((r) => r.email);
   pdb.transaction(() => {
+    detachAccountantsFrom(tenant.id);
     pdb.prepare('DELETE FROM sessions WHERE user_id IN (SELECT id FROM users WHERE tenant_id = ?)').run(tenant.id);
     pdb.prepare('DELETE FROM push_subscriptions WHERE tenant_id = ?').run(tenant.id);
     pdb.prepare('DELETE FROM schedule WHERE tenant_id = ?').run(tenant.id);

@@ -5,6 +5,7 @@ import { FACTURX_XMP } from '../einvoice.js';
 import { computeTotals } from '../calc.js';
 import { fmtEur, fmtDate, fmtRate, fmtQty } from '../util.js';
 import { i18n } from './invoice-i18n.js';
+import { withDocWords } from './docs-i18n.js';
 import { isInvoiceLang, countryOf, currencyOf, countryInfo, countryName, namesOf, smallRefOf, formatVatId } from '../countries.js';
 
 const PAGE = { w: 595.28, h: 841.89 };
@@ -30,13 +31,14 @@ function epcPayload({ bic, name, iban, cents, ref }) {
  * @param {object} inv  invoice row with parsed `items` and `client` (snapshot)
  * @param {object} settings
  * @param {Buffer|null} logo
- * @param {object} [opts] { draft: boolean, related: {number, issue_date}, xml: string }
+ * @param {object} [opts] { draft: boolean, related: {number, issue_date}, xml: string, dunning: {...} }
+ *   dunning: a payment reminder for the invoice `inv` (see dunning.js): { title, metaRows, items, openLabel, intro, outro }.
  *   xml: the invoice as EN 16931 data (einvoice.js). With it the PDF becomes a ZUGFeRD / Factur-X e-invoice:
  *   an archive PDF (PDF/A-3) that carries the XML inside as "factur-x.xml".
  */
 export async function renderInvoicePdf(inv, settings, logo, opts = {}) {
   const lang = isInvoiceLang(inv.language) ? inv.language : 'de';
-  const t = i18n(lang);
+  const t = withDocWords(i18n(lang), lang);
   // The company's country decides money, number style and the legal notes; the invoice language the words.
   const home = countryOf(settings);
   const country = countryInfo(home);
@@ -46,15 +48,20 @@ export async function renderInvoicePdf(inv, settings, logo, opts = {}) {
   const vatWord = country.vatWord?.[lang];
   const homeNames = namesOf(home);
   const isHome = (c) => homeNames.has(String(c || '').trim().toLowerCase());
-  const kind = inv.kind || 'invoice';
+  const dun = opts.dunning || null;
+  const kind = dun ? 'dunning' : inv.kind || 'invoice';
   const design = settings.invoice;
+  // a delivery note shows what is delivered; prices only when the company wants them on it
+  const noPrices = kind === 'delivery' && !design.deliveryPrices;
   const company = settings.company;
   const accent = safeHex(design.accentColor);
   const template = ['modern', 'classic', 'minimal'].includes(design.template) ? design.template : 'modern';
   const taxMode = inv.tax_mode || settings.tax.mode;
   const treatment = taxMode === 'standard' ? inv.tax_treatment || 'auto' : 'auto';
-  const showVatCol = taxMode === 'standard' && treatment === 'auto';
-  const totals = computeTotals(inv.items, taxMode, treatment);
+  const showVatCol = taxMode === 'standard' && treatment === 'auto' && !dun && !noPrices;
+  const totals = dun ? { net_cents: 0, tax_cents: 0, taxLines: [], total_cents: dun.items.reduce((a, it) => a + it.total_cents, 0) }
+    : computeTotals(inv.items, taxMode, treatment);
+  const docTitle = dun ? dun.title : t[kind];
   const client = inv.client || {};
   const dark = '#111827';
   const mid = '#4b5563';
@@ -71,7 +78,7 @@ export async function renderInvoicePdf(inv, settings, logo, opts = {}) {
     // archive format with every font inside the file (the standard for hybrid e-invoices)
     ...(einvoice ? { pdfVersion: '1.7', subset: 'PDF/A-3b', tagged: false, font: DEFAULT_FONT_FILE } : {}),
     info: {
-      Title: plain(`${t[kind]} ${inv.number || ''}`.trim()),
+      Title: plain(dun ? `${dun.title} ${inv.number || ''}`.trim() : `${t[kind]} ${inv.number || ''}`.trim()),
       Author: plain(company.name),
       Creator: 'NIVO SMART',
       ...(einvoice ? { Subject: 'ZUGFeRD / Factur-X (EN 16931)' } : {}),
@@ -173,9 +180,17 @@ export async function renderInvoicePdf(inv, settings, logo, opts = {}) {
 
   // Meta table on the right
   const metaRows = [];
+  if (dun) metaRows.push(...dun.metaRows);
+  else {
   metaRows.push([t.number[kind], inv.number || t.draftNo]);
   metaRows.push([t.date[kind], date(inv.issue_date)]);
-  if (kind !== 'storno') {
+  }
+  if (kind === 'order' || kind === 'delivery') {
+    // the delivery date: the service period if one is set, a delivery note otherwise its own date
+    if (inv.service_from && inv.service_to && inv.service_from !== inv.service_to) metaRows.push([t.service, `${date(inv.service_from)} – ${date(inv.service_to)}`]);
+    else if (inv.service_from || inv.service_to) metaRows.push([t.deliveryDate, date(inv.service_from || inv.service_to)]);
+    else if (kind === 'delivery') metaRows.push([t.deliveryDate, date(inv.issue_date)]);
+  } else if (kind !== 'storno' && kind !== 'dunning') {
     if (inv.service_from && inv.service_to && inv.service_from !== inv.service_to) {
       metaRows.push([t.service, `${date(inv.service_from)} – ${date(inv.service_to)}`]);
     } else if (inv.service_from || inv.service_to) {
@@ -187,7 +202,7 @@ export async function renderInvoicePdf(inv, settings, logo, opts = {}) {
   if (kind === 'invoice' && inv.due_date) metaRows.push([t.due, date(inv.due_date)]);
   if (kind === 'quote' && inv.due_date) metaRows.push([t.valid, date(inv.due_date)]);
   if (client.customer_no) metaRows.push([t.customerNo, client.customer_no]);
-  if (client.vat_id) metaRows.push([t.customerVat, client.vat_id]);
+  if (client.vat_id && !dun) metaRows.push([t.customerVat, client.vat_id]);
 
   const metaW = 210;
   const metaX = PAGE.w - M.r - metaW;
@@ -206,7 +221,7 @@ export async function renderInvoicePdf(inv, settings, logo, opts = {}) {
 
   // ───────────── Title ─────────────
   let y = Math.max(addrBottom, my) + 30;
-  const titleText = `${t[kind]}${inv.number ? ' ' + inv.number : ''}`;
+  const titleText = dun ? docTitle : `${t[kind]}${inv.number ? ' ' + inv.number : ''}`;
   text(titleText, M.l, y, { font: 'B', size: template === 'minimal' ? 18 : 20, color: template === 'classic' ? dark : accent, width: CONTENT_W });
   y = doc.y + 3;
   if (inv.title) {
@@ -228,14 +243,23 @@ export async function renderInvoicePdf(inv, settings, logo, opts = {}) {
     .replace(/\{valid\}/g, date(inv.due_date))
     .replace(/\{number\}/g, inv.number || '');
 
-  const intro = kind === 'storno' ? t.stornoText : fill(inv.intro_text);
+  const intro = dun ? dun.intro : kind === 'storno' ? t.stornoText : fill(inv.intro_text);
   if (intro) {
     text(intro, M.l, y, { size: 9.3, width: CONTENT_W, lineGap: 2.5, color: '#1f2937' });
     y = doc.y + 14;
   }
 
   // ───────────── Items table ─────────────
-  const cols = [
+  const rows = dun ? dun.items : inv.items;
+  const cols = dun ? [
+    { key: 'pos', w: 28, align: 'left' },
+    { key: 'desc', w: 0, align: 'left' },
+    { key: 'amount', w: 96, align: 'right' },
+  ] : noPrices ? [
+    { key: 'pos', w: 28, align: 'left' },
+    { key: 'desc', w: 0, align: 'left' },
+    { key: 'qty', w: 110, align: 'right' },
+  ] : [
     { key: 'pos', w: 28, align: 'left' },
     { key: 'desc', w: 0, align: 'left' },
     { key: 'qty', w: 74, align: 'right' },
@@ -274,12 +298,12 @@ export async function renderInvoicePdf(inv, settings, logo, opts = {}) {
 
   const newPage = () => {
     doc.addPage();
-    text(`${t[kind]} ${inv.number || ''}`.trim(), M.l, 34, { size: 8, color: light, width: CONTENT_W });
+    text(`${docTitle} ${inv.number || ''}`.trim(), M.l, 34, { size: 8, color: light, width: CONTENT_W });
     y = 56;
   };
 
   drawTableHeader();
-  inv.items.forEach((it, idx) => {
+  rows.forEach((it, idx) => {
     const lines = String(it.description || '').split('\n');
     const first = lines[0] || '';
     const rest = lines.slice(1).join('\n');
@@ -295,7 +319,7 @@ export async function renderInvoicePdf(inv, settings, logo, opts = {}) {
     const unit = t.units[it.unit] || it.unit || '';
     const vals = {
       pos: String(idx + 1),
-      qty: `${fmtQty(it.qty, lang, money)}${unit ? ' ' + unit : ''}`,
+      qty: it.qty === undefined ? '' : `${fmtQty(it.qty, lang, money)}${unit ? ' ' + unit : ''}`,
       price: eur(it.price_cents),
       vat: fmtRate(it.tax_rate, lang, money),
       amount: eur(it.total_cents),
@@ -316,22 +340,26 @@ export async function renderInvoicePdf(inv, settings, logo, opts = {}) {
   const totW = 250;
   const totX = PAGE.w - M.r - totW;
   const totRows = [];
-  if (showVatCol) {
+  const showTotals = !noPrices;
+  if (dun) {
+    /* a reminder has one line: what is open */
+  } else if (showVatCol) {
     totRows.push([t.subtotal, eur(totals.net_cents)]);
     for (const tl of totals.taxLines) totRows.push([t.vatOn(fmtRate(tl.rate, lang, money), eur(tl.base_cents), vatWord), eur(tl.tax_cents)]);
   } else if (taxMode === 'standard') {
     totRows.push([t.subtotal, eur(totals.net_cents)]);
     totRows.push([`${vatWord || t.vat} ${fmtRate(0, lang, money)}`, eur(0)]);
   }
-  const needed = totRows.length * 16 + 40;
+  const needed = showTotals ? totRows.length * 16 + 40 : 0;
   if (y + needed > BOTTOM_LIMIT) newPage();
+  if (showTotals) {
   y += 8;
   for (const [k, v] of totRows) {
     text(k, totX, y, { size: 8.8, color: mid, width: totW - 90 });
     text(v, totX + totW - 100, y, { size: 8.8, width: 94, align: 'right' });
     y += 16;
   }
-  const grandLabel = taxMode === 'standard' ? (treatment === 'auto' ? t.totalGross : t.netTotal) : t.total;
+  const grandLabel = dun ? dun.openLabel : taxMode === 'standard' ? (treatment === 'auto' ? t.totalGross : t.netTotal) : t.total;
   y += 2;
   if (template === 'modern') {
     doc.save().roundedRect(totX - 8, y - 6, totW + 8, 30, 5).fill(accent).restore();
@@ -349,10 +377,14 @@ export async function renderInvoicePdf(inv, settings, logo, opts = {}) {
     }
     y += 10;
   }
+  } else {
+    y += 10;
+  }
 
-  // Tax note
+  // Tax note (none on a reminder, none on a delivery note without prices)
   let taxNote = '';
-  if (taxMode === 'kleinunternehmer') taxNote = country.notRegistered && t.notRegistered ? t.notRegistered : t.small(smallRefOf(settings), home);
+  if (dun || noPrices) taxNote = '';
+  else if (taxMode === 'kleinunternehmer') taxNote = country.notRegistered && t.notRegistered ? t.notRegistered : t.small(smallRefOf(settings), home);
   else if (treatment === 'reverse_charge') taxNote = t.reverseCharge(home);
   else if (treatment === 'export') taxNote = t.export(home);
   if (taxNote) {
@@ -363,7 +395,7 @@ export async function renderInvoicePdf(inv, settings, logo, opts = {}) {
   }
 
   // Outro
-  const outro = kind === 'storno' ? '' : fill(inv.outro_text);
+  const outro = dun ? dun.outro : kind === 'storno' ? '' : fill(inv.outro_text);
   if (outro) {
     const h = height(outro, CONTENT_W, { size: 9.3, lineGap: 2.5 });
     if (y + h + 10 > BOTTOM_LIMIT) newPage();
@@ -371,8 +403,20 @@ export async function renderInvoicePdf(inv, settings, logo, opts = {}) {
     y = doc.y + 6;
   }
 
+  // ───────────── Delivery note: the customer signs for the goods ─────────────
+  if (kind === 'delivery') {
+    const boxH = 70;
+    if (y + boxH + 20 > BOTTOM_LIMIT) newPage();
+    y += 22;
+    text(t.received, M.l, y, { size: 9.3, color: '#1f2937', width: CONTENT_W });
+    const sy = y + 46;
+    hline(sy, M.l, M.l + 220, dark, 0.7);
+    text(t.signature, M.l, sy + 4, { size: 8, color: mid, width: 220 });
+    y = sy + 20;
+  }
+
   // ───────────── Payment box ─────────────
-  const wantsPayment = kind === 'invoice' && design.showBank && company.iban && totals.total_cents > 0;
+  const wantsPayment = (kind === 'invoice' || kind === 'dunning') && design.showBank && company.iban && totals.total_cents > 0;
   if (wantsPayment) {
     const boxH = 92;
     if (y + boxH + 14 > BOTTOM_LIMIT) newPage();

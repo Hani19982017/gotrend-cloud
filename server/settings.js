@@ -1,7 +1,7 @@
 import { todayLocal } from './util.js';
 import { db, currentContext } from './db.js';
 import { COUNTRIES, INVOICE_LANGS, countryInfo, countryName, mainLangOf, zonesOf } from './countries.js';
-import { MAIL_KEYS, TEXT_KEYS, suffix } from './pdf/invoice-i18n.js';
+import { ALL_MAIL_KEYS, ALL_TEXT_KEYS, suffix } from './pdf/invoice-i18n.js';
 
 export const DEFAULT_SETTINGS = {
   // Every company fills these in itself (sign-up pre-fills the name, owner and e-mail).
@@ -77,12 +77,27 @@ export const DEFAULT_SETTINGS = {
     quoteIntroEn: 'Thank you for your inquiry. We are pleased to offer the following:',
     quoteOutroEn: 'This offer is valid until {valid}. We look forward to your order!',
     footerNote: '',
+    // delivery notes: with or without prices (most show quantities only)
+    deliveryPrices: false,
   },
   numbering: {
     invoicePrefix: 'RE',
     quotePrefix: 'AN',
     stornoPrefix: 'ST',
+    orderPrefix: 'AB',
+    deliveryPrefix: 'LS',
     digits: 4,
+  },
+  // Payment reminders: level 1 = friendly reminder, 2 = first dunning letter, 3 = second dunning letter.
+  // Fees in cents per level; default interest (Germany: § 288 BGB, base rate + 5 points for consumers, + 9 for
+  // businesses) only on the last level; the 40 € flat fee for business customers (§ 288 Abs. 5 BGB) only when switched on.
+  dunning: {
+    fees: [0, 500, 500],
+    interest: true,
+    baseRate: 1.52, // Deutsche Bundesbank, from 1 July 2026; the company corrects it when it changes (1 January / 1 July)
+    flatFee: false,
+    deadlineDays: 10, // pay within … days of the letter
+    waitDays: 7, // days after the due date (or the last letter) before the next level is suggested
   },
   units: ['Stk.', 'Std.', 'Pauschal', 'Monat', 'Tag'],
   // Texts of the e-mail that carries an invoice / quote. Placeholders: {greeting} {number} {date} {total} {due} {valid}
@@ -104,8 +119,8 @@ export const DEFAULT_SETTINGS = {
 };
 
 // Texts every company can change, per invoice language (introDe, introNl, invoiceBodyFr, …).
-export const EMAIL_TEMPLATE_KEYS = INVOICE_LANGS.flatMap((l) => MAIL_KEYS.map((k) => `${k}${suffix(l)}`));
-export const INVOICE_TEXT_KEYS = INVOICE_LANGS.flatMap((l) => TEXT_KEYS.map((k) => `${k}${suffix(l)}`));
+export const EMAIL_TEMPLATE_KEYS = INVOICE_LANGS.flatMap((l) => ALL_MAIL_KEYS.map((k) => `${k}${suffix(l)}`));
+export const INVOICE_TEXT_KEYS = INVOICE_LANGS.flatMap((l) => ALL_TEXT_KEYS.map((k) => `${k}${suffix(l)}`));
 
 function deepMerge(base, over) {
   if (Array.isArray(base)) return Array.isArray(over) ? over : base;
