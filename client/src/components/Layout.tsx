@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
-import { CalendarDays, FileText, Plus, Users, Settings as SettingsIcon, Camera, Paperclip, PenLine, Receipt, FileSignature, LogOut, BarChart3, Mail, Menu, HandCoins, Bell, ScanSearch, Shield, Sparkles, AlertTriangle, Calculator } from 'lucide-react';
+import { Landmark, CalendarDays, FileText, Plus, Users, Settings as SettingsIcon, Camera, Paperclip, PenLine, Receipt, FileSignature, LogOut, BarChart3, Mail, Menu, HandCoins, Bell, ScanSearch, Shield, Sparkles, AlertTriangle, Calculator, FileCode2, ScrollText } from 'lucide-react';
 import { cx, Sheet, releaseIdleScrollLock } from './ui';
 import { BrandLogo } from './Brand';
 import AlarmOverlay from './AlarmOverlay';
@@ -9,24 +9,28 @@ import { currentYm, defaultDateFor, setCurrency, setTimeZone, todayIso } from '.
 import { api } from '../lib/api';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { tr } from '../lib/i18n';
-import type { AuthState, Settings } from '../lib/types';
+import type { AuthState, Permission, Settings } from '../lib/types';
+import { can as canDo, isOwner } from '../lib/perm';
+import { Link } from 'react-router-dom';
+import { Button, useAsync } from './ui';
 import { canPurchase } from '../lib/native';
 import { logout as signOut } from '../lib/session';
 import { useCamera } from '../lib/camera';
 import { useUpcoming } from '../pages/Reminders';
 
-const NAV = [
+// `area`: a team member sees the page only when the owner opened that area for them
+const NAV: { to: string; label: string; icon: React.ComponentType<{ className?: string }>; area?: Permission }[] = [
   { to: '/month', label: tr('الشهر'), icon: CalendarDays },
-  { to: '/reminders', label: tr('التذكيرات'), icon: Bell },
-  { to: '/documents', label: tr('المستندات'), icon: ScanSearch },
-  { to: '/invoices', label: tr('الفواتير'), icon: FileText },
-  { to: '/reports', label: tr('التقارير'), icon: BarChart3 },
-  { to: '/mail', label: tr('الإيميل'), icon: Mail },
-  { to: '/clients', label: tr('العملاء'), icon: Users },
+  { to: '/reminders', label: tr('التذكيرات'), icon: Bell, area: 'reminders' },
+  { to: '/documents', label: tr('المستندات'), icon: ScanSearch, area: 'documents' },
+  { to: '/invoices', label: tr('الفواتير'), icon: FileText, area: 'invoices' },
+  { to: '/reports', label: tr('التقارير'), icon: BarChart3, area: 'finance' },
+  { to: '/mail', label: tr('الإيميل'), icon: Mail, area: 'mail' },
+  { to: '/clients', label: tr('العملاء'), icon: Users, area: 'clients' },
   { to: '/settings', label: tr('الإعدادات'), icon: SettingsIcon },
 ];
-// Phone: four places + the big plus; the rest sits behind "More"
-const MOBILE_MORE = ['/documents', '/mail', '/reports', '/clients', '/settings', '/admin'];
+// Phone: three places + the big plus + "More"; these three when the person may use them, otherwise the next ones
+const MOBILE_FIRST = ['/month', '/reminders', '/invoices', '/documents', '/clients', '/mail', '/reports', '/settings'];
 
 export function useMailUnread() {
   const q = useQuery<{ count: number | null }>({ queryKey: ['mail-unread'], queryFn: () => api('/mail/unread'), refetchInterval: 60_000, staleTime: 30_000, retry: false });
@@ -78,8 +82,14 @@ export default function Layout() {
   setCurrency(settings.data?.meta?.currency);
   setTimeZone(settings.data?.meta?.timezone);
   const isAdmin = !!auth.data?.user?.isAdmin;
-  const nav2 = NAV.filter((n) => n.to !== '/admin' || isAdmin);
+  const me = auth.data?.user;
+  const may = (a?: Permission) => !a || canDo(me, a);
+  const nav2 = NAV.filter((n) => may(n.area));
   const navItems = isAdmin ? [...nav2, { to: '/admin', label: tr('الإدارة'), icon: Shield }] : nav2;
+  const bottom = MOBILE_FIRST.map((to) => nav2.find((n) => n.to === to)).filter((n): n is (typeof NAV)[number] => !!n).slice(0, 3);
+  const moreItems = navItems.filter((n) => !bottom.includes(n));
+  const third = bottom[2] || null;
+  const inMore = moreItems.some((n) => loc.pathname.startsWith(n.to));
   const upcoming = useUpcoming(90);
   const dueNow = (upcoming.data || []).filter((i) => i.overdue || i.at.slice(0, 10) === todayIso()).length;
 
@@ -112,22 +122,46 @@ export default function Layout() {
     });
   };
 
-  const actions = [
-    { label: tr('صوّر إيصال'), sub: tr('بالكاميرا فوراً'), icon: Camera, color: 'bg-brand-600 text-white', onClick: takePhoto },
-    ...(settings.data?.register?.enabled ? [{ label: tr('إقفال الكاسة'), sub: tr('مبيعات اليوم'), icon: Calculator, color: 'bg-fuchsia-100 text-fuchsia-700', onClick: () => go(`/entry/new?folder=register&date=${defaultDateFor(capture.viewedYm())}`) }] : []),
-    { label: tr('ارفع ملف'), sub: tr('صورة أو PDF'), icon: Paperclip, color: 'bg-sky-100 text-sky-700', htmlFor: 'gt-file' },
-    { label: tr('مصروف بدون ملف'), sub: tr('إدخال يدوي'), icon: PenLine, color: 'bg-amber-100 text-amber-700', onClick: () => go(`/entry/new?date=${defaultDateFor(capture.viewedYm())}`) },
-    { label: tr('فاتورة جديدة'), sub: tr('لعميل'), icon: Receipt, color: 'bg-emerald-100 text-emerald-700', onClick: () => go('/invoices/new') },
-    { label: tr('عرض سعر'), sub: 'Angebot', icon: FileSignature, color: 'bg-violet-100 text-violet-700', onClick: () => go('/invoices/new?kind=quote') },
-    { label: tr('قرض أو تمويل'), sub: tr('مو دخل ولا مصروف'), icon: HandCoins, color: 'bg-teal-100 text-teal-700', onClick: () => go(`/entry/new?folder=loan&date=${defaultDateFor(capture.viewedYm())}`) },
-    { label: tr('تذكير أو موعد'), sub: tr('التلفون بيرن بوقتو'), icon: Bell, color: 'bg-rose-100 text-rose-700', onClick: () => go('/reminders?new=1') },
-    { label: tr('عقد أو رسالة'), sub: tr('الذكاء الاصطناعي بيقراه'), icon: ScanSearch, color: 'bg-brand-100 text-brand-700', onClick: () => go('/documents') },
+  const allActions: { label: string; sub: string; icon: React.ComponentType<{ className?: string }>; color: string; onClick?: () => void; htmlFor?: string; area?: Permission }[] = [
+    { label: tr('صوّر إيصال'), sub: tr('بالكاميرا فوراً'), icon: Camera, color: 'bg-brand-600 text-white', onClick: takePhoto, area: 'receipts' },
+    ...(settings.data?.register?.enabled ? [{ label: tr('إقفال الكاسة'), sub: tr('مبيعات اليوم'), icon: Calculator, color: 'bg-fuchsia-100 text-fuchsia-700', area: 'income' as Permission, onClick: () => go(`/entry/new?folder=register&date=${defaultDateFor(capture.viewedYm())}`) }] : []),
+    { label: tr('ارفع ملف'), sub: tr('صورة أو PDF'), icon: Paperclip, color: 'bg-sky-100 text-sky-700', htmlFor: 'gt-file', area: 'receipts' },
+    { label: tr('فاتورة إلكترونية'), sub: tr('من مورّد: XML أو PDF'), icon: FileCode2, color: 'bg-indigo-100 text-indigo-700', htmlFor: 'gt-einvoice', area: 'receipts' },
+    { label: tr('كشف البنك'), sub: tr('ملف CSV أو CAMT من البنك'), icon: Landmark, color: 'bg-slate-100 text-slate-700', area: 'finance', onClick: () => go(`/bank?month=${capture.viewedYm()}`) },
+    { label: tr('مصروف بدون ملف'), sub: tr('إدخال يدوي'), icon: PenLine, color: 'bg-amber-100 text-amber-700', area: 'receipts', onClick: () => go(`/entry/new?date=${defaultDateFor(capture.viewedYm())}`) },
+    { label: tr('فاتورة جديدة'), sub: tr('لعميل'), icon: Receipt, color: 'bg-emerald-100 text-emerald-700', area: 'invoices', onClick: () => go('/invoices/new') },
+    { label: tr('عرض سعر'), sub: 'Angebot', icon: FileSignature, color: 'bg-violet-100 text-violet-700', area: 'invoices', onClick: () => go('/invoices/new?kind=quote') },
+    { label: tr('قرض أو تمويل'), sub: tr('مو دخل ولا مصروف'), icon: HandCoins, color: 'bg-teal-100 text-teal-700', area: 'finance', onClick: () => go(`/entry/new?folder=loan&date=${defaultDateFor(capture.viewedYm())}`) },
+    { label: tr('تذكير أو موعد'), sub: tr('التلفون بيرن بوقتو'), icon: Bell, color: 'bg-rose-100 text-rose-700', area: 'reminders', onClick: () => go('/reminders?new=1') },
+    { label: tr('عقد أو رسالة'), sub: tr('الذكاء الاصطناعي بيقراه'), icon: ScanSearch, color: 'bg-brand-100 text-brand-700', area: 'documents', onClick: () => go('/documents') },
   ];
+  const actions = allActions.filter((a) => may(a.area));
+
+  // An e-invoice of a supplier (XRechnung XML or a ZUGFeRD PDF): the server reads supplier, number, amounts and VAT from
+  // the file itself and files it as a receipt; then the receipt opens to check it.
+  const einvRef = useRef<HTMLInputElement>(null);
+  const { run: runImport } = useAsync();
+  const onEInvoice = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files || []);
+    e.target.value = '';
+    setSheet(false);
+    if (!files.length) return;
+    runImport(async () => {
+      const form = new FormData();
+      for (const f of files) form.append('files', f, f.name);
+      const r = await api<{ imported: { entry: { id: number; date: string } }[]; skipped: string[] }>('/einvoice/import', { form });
+      qc.invalidateQueries();
+      if (r.imported.length === 1) nav(`/entry/${r.imported[0].entry.id}`);
+      else nav(`/month/${r.imported[0].entry.date.slice(0, 7)}/purchase`);
+      if (r.skipped.length) throw new Error(tr('{0} ملف مو فاتورة إلكترونية وما انحفظ', [r.skipped.length]));
+    }, files.length === 1 ? tr('انقرت الفاتورة الإلكترونية وانحفظت') : tr('انحفظت الفواتير الإلكترونية'));
+  };
 
   return (
     <div className="min-h-dvh overflow-x-clip lg:flex">
       <input id="gt-cam" ref={camRef} type="file" accept="image/*" capture="environment" className="hidden" onChange={onPick(true)} />
       <input id="gt-file" ref={fileRef} type="file" accept="image/*,application/pdf" multiple className="hidden" onChange={onPick(false)} />
+      <input id="gt-einvoice" ref={einvRef} type="file" accept=".xml,text/xml,application/xml,application/pdf" multiple className="hidden" onChange={onEInvoice} />
 
       {/* Desktop sidebar */}
       <aside className="sticky top-0 hidden h-dvh w-64 shrink-0 flex-col border-e border-gray-200/70 bg-white/70 px-4 py-6 backdrop-blur lg:flex">
@@ -155,6 +189,7 @@ export default function Layout() {
           <NavLink to="/month" className="mb-3 flex justify-center lg:hidden" aria-label="NIVO SMART"><BrandLogo className="w-[136px]" /></NavLink>
         )}
         <PlanBanner state={auth.data} />
+        <AvvPrompt state={auth.data} onDone={() => auth.refetch()} />
         <Outlet />
       </main>
 
@@ -164,17 +199,17 @@ export default function Layout() {
       {/* Mobile bottom nav */}
       <nav className="safe-bottom fixed inset-x-0 bottom-0 z-40 border-t border-gray-200/70 bg-white/90 backdrop-blur-lg lg:hidden">
         <div className="mx-auto grid max-w-lg grid-cols-5 items-end px-2 pt-1.5 pb-1">
-          {NAV.filter((n) => n.to === '/month').map((n) => <NavItem key={n.to} {...n} />)}
-          {NAV.filter((n) => n.to === '/reminders').map((n) => <NavItem key={n.to} {...n} badge={dueNow} />)}
+          {bottom.slice(0, 2).map((n) => <NavItem key={n.to} {...n} badge={n.to === '/reminders' ? dueNow : null} />)}
+          {bottom.length < 2 && <span />}
           <div className="flex justify-center">
             <button aria-label={tr('إضافة')} onClick={() => setSheet(true)} className="group -mt-7 flex size-15 items-center justify-center rounded-full bg-brand-600 text-white shadow-[0_10px_24px_-8px_rgb(0_99_241/0.8)] ring-4 ring-white transition active:scale-90">
               <Plus className="icon-pop size-7" strokeWidth={2.5} />
             </button>
           </div>
-          {NAV.filter((n) => n.to === '/invoices').map((n) => <NavItem key={n.to} {...n} />)}
+          {third ? <NavItem key={third.to} {...third} badge={third.to === '/reminders' ? dueNow : null} /> : <span />}
           <button type="button" onClick={() => setMore(true)}
-            className={cx('group flex flex-col items-center gap-0.5 rounded-xl py-1.5 text-[11px] font-semibold transition', MOBILE_MORE.some((p) => loc.pathname.startsWith(p)) ? 'text-brand-600' : 'text-gray-500')}>
-            <span className={cx('flex h-7 w-12 items-center justify-center rounded-full transition', MOBILE_MORE.some((p) => loc.pathname.startsWith(p)) && 'bg-brand-50')}><Menu className="icon-pop size-5.5" /></span>
+            className={cx('group flex flex-col items-center gap-0.5 rounded-xl py-1.5 text-[11px] font-semibold transition', inMore ? 'text-brand-600' : 'text-gray-500')}>
+            <span className={cx('flex h-7 w-12 items-center justify-center rounded-full transition', inMore && 'bg-brand-50')}><Menu className="icon-pop size-5.5" /></span>
             {tr('المزيد')}
           </button>
         </div>
@@ -182,7 +217,7 @@ export default function Layout() {
 
       <Sheet open={more} onClose={() => setMore(false)} title={tr('المزيد')}>
         <div className="grid grid-cols-3 gap-2.5 pt-1">
-          {navItems.filter((n) => MOBILE_MORE.includes(n.to)).map((n) => (
+          {moreItems.map((n) => (
             <button key={n.to} type="button" onClick={() => go(n.to)} className="group card card-hover relative flex flex-col items-center gap-2 p-4 text-center">
               <span className="icon-pop flex size-11 items-center justify-center rounded-2xl bg-brand-50 text-brand-700"><n.icon className="size-5.5" /></span>
               <span className="text-sm font-bold text-gray-900">{n.label}</span>
@@ -240,10 +275,27 @@ function NavItem({ to, label, icon: Icon, badge }: { to: string; label: string; 
   );
 }
 
+/** The owner of a company that signed up before the data-processing agreement existed (or before its current version): one tap to accept it. */
+function AvvPrompt({ state, onDone }: { state?: AuthState; onDone: () => void }) {
+  const { run, busy } = useAsync();
+  if (!state?.user || !state.tenant || !isOwner(state.user) || state.tenant.avvAccepted !== false) return null;
+  const accept = () => run(async () => { await api('/auth/accept-avv', { body: { accept: true } }); onDone(); }, tr('تمام، انحفظت موافقتك'));
+  return (
+    <div className="mb-4 flex flex-wrap items-center gap-3 rounded-2xl bg-white px-4 py-3 shadow-[0_8px_24px_-14px_rgb(17_24_39/0.35)] ring-1 ring-gray-200">
+      <span className="flex size-10 shrink-0 items-center justify-center rounded-2xl bg-brand-50 text-brand-600"><ScrollText className="size-5" /></span>
+      <span className="min-w-0 flex-1 text-sm">
+        <span className="block font-bold text-gray-900">{tr('اتفاقية معالجة البيانات')}</span>
+        <span className="block text-gray-500">{tr('القانون الأوروبي بيطلبها لأنك بتحفظ بيانات عملائك عنا.')} <Link to="/legal/avv" className="font-semibold text-brand-600 underline">{tr('اقراها')}</Link></span>
+      </span>
+      <Button size="sm" loading={busy} onClick={accept}>{tr('موافق')}</Button>
+    </div>
+  );
+}
+
 /** Trial days left / failed payment — on the website only (the phone apps never talk about buying). */
 function PlanBanner({ state }: { state?: AuthState }) {
   const t = state?.tenant;
-  if (!t || !canPurchase()) return null;
+  if (!t || !canPurchase() || !isOwner(state?.user)) return null;
   if (t.access === 'grace') {
     return (
       <NavLink to="/billing" className="mb-4 flex items-center gap-2.5 rounded-2xl bg-red-50 px-4 py-3 text-sm font-semibold text-red-800 ring-1 ring-red-200">

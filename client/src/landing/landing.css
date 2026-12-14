@@ -1,0 +1,90 @@
+/* Marketing page (shown at "/" to visitors who are not signed in). Clean surfaces, depth from crisp shapes and
+   motion: rings that turn slowly, the logo's little squares floating at different depths, phones that tilt. */
+@layer components {
+  .lp { background: #fff; color: #0b1220; overflow-x: clip; }
+  .lp h1, .lp h2, .lp h3 { letter-spacing: -0.01em; text-wrap: balance; }
+  .lp p { text-wrap: pretty; }
+  .lp section { scroll-margin-top: 5.5rem; }
+
+  /* things come in as they are scrolled to (an animation that lets go when it is over, so hover effects stay free) */
+  .lp-reveal, .lp-reveal-x { opacity: 0; }
+  .lp-reveal.lp-in { opacity: 1; animation: lp-rise 0.7s cubic-bezier(0.2, 0.8, 0.2, 1) backwards; animation-delay: var(--rd, 0ms); }
+  .lp-reveal-x.lp-in { opacity: 1; animation: lp-side 0.8s cubic-bezier(0.2, 0.8, 0.2, 1) backwards; }
+  @keyframes lp-rise { from { opacity: 0; transform: translateY(26px); } }
+  @keyframes lp-side { from { opacity: 0; transform: translateX(var(--from, 36px)); } }
+
+  /* cards: a shadow behind each, lifting a little on hover and breathing slowly on their own */
+  .lp-card { background: #fff; border: 1px solid rgb(11 18 32 / 0.06); border-radius: 1.5rem; box-shadow: 0 1px 2px rgb(11 18 32 / 0.04), 0 14px 34px -18px rgb(11 18 32 / 0.28); transition: transform 0.35s cubic-bezier(0.2, 0.8, 0.2, 1), box-shadow 0.35s ease, border-color 0.35s ease; }
+  .lp-card:hover { transform: translateY(-6px); box-shadow: 0 2px 4px rgb(11 18 32 / 0.05), 0 26px 48px -20px rgb(0 99 241 / 0.38); border-color: rgb(0 99 241 / 0.22); }
+  .lp-card:active { transform: translateY(-2px) scale(0.99); }
+  .lp-breathe { animation: lp-breathe 6s ease-in-out infinite; animation-delay: var(--d, 0s); }
+  @keyframes lp-breathe { 0%, 100% { translate: 0 0; } 50% { translate: 0 -5px; } }
+
+  /* icons: always a little alive, more so under the finger or the mouse */
+  .lp-icon { display: flex; align-items: center; justify-content: center; border-radius: 1rem; transition: transform 0.45s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.3s ease; animation: lp-icon 4.5s ease-in-out infinite; animation-delay: var(--d, 0s); }
+  .lp-icon svg { transition: transform 0.45s cubic-bezier(0.34, 1.56, 0.64, 1); }
+  .lp-card:hover .lp-icon, .lp-hover:hover .lp-icon { transform: scale(1.12) rotate(-8deg); box-shadow: 0 12px 22px -10px currentColor; animation-play-state: paused; }
+  .lp-card:hover .lp-icon svg, .lp-hover:hover .lp-icon svg { transform: scale(1.1) rotate(8deg); }
+  @keyframes lp-icon { 0%, 100% { rotate: 0deg; scale: 1; } 40% { rotate: -5deg; scale: 1.05; } 60% { rotate: 4deg; scale: 1.03; } }
+
+  /* buttons */
+  .lp-btn { position: relative; display: inline-flex; align-items: center; justify-content: center; gap: 0.5rem; border-radius: 1rem; font-weight: 700; transition: transform 0.2s ease, box-shadow 0.25s ease, background-color 0.2s ease; overflow: hidden; white-space: nowrap; }
+  .lp-btn:active { transform: scale(0.97); }
+  .lp-btn-primary { background: #0063f1; color: #fff; box-shadow: 0 14px 28px -12px rgb(0 99 241 / 0.75); }
+  .lp-btn-primary:hover { transform: translateY(-2px); box-shadow: 0 20px 34px -12px rgb(0 99 241 / 0.85); }
+  .lp-btn-primary::after { content: ''; position: absolute; inset: 0; background: linear-gradient(105deg, transparent 35%, rgb(255 255 255 / 0.35) 50%, transparent 65%); transform: translateX(-120%); animation: lp-shine 4.2s ease-in-out infinite; }
+  @keyframes lp-shine { 0%, 55% { transform: translateX(-120%); } 85%, 100% { transform: translateX(120%); } }
+  .lp-btn-ghost { background: #fff; color: #0b1220; border: 1px solid rgb(11 18 32 / 0.1); box-shadow: 0 8px 20px -14px rgb(11 18 32 / 0.4); }
+  .lp-btn-ghost:hover { transform: translateY(-2px); border-color: rgb(0 99 241 / 0.35); color: #0050c8; }
+  .lp-btn svg { transition: transform 0.3s cubic-bezier(0.34, 1.56, 0.64, 1); }
+  .lp-btn:hover svg { transform: translateX(var(--arrow, 4px)); }
+  [dir='rtl'] .lp-btn { --arrow: -4px; }
+  .lp-flip { scale: -1 1; }
+
+  /* the hero's depth: rings turning slowly, squares drifting, all crisp */
+  .lp-hero { position: relative; isolation: isolate; background: linear-gradient(180deg, #eef5ff 0%, #f7faff 46%, #fff 100%); }
+  .lp-rings { position: absolute; inset-inline-end: -18rem; top: -14rem; width: 62rem; height: 62rem; z-index: -1; pointer-events: none; animation: lp-spin 90s linear infinite; }
+  .lp-rings2 { position: absolute; inset-inline-start: -22rem; bottom: -30rem; width: 52rem; height: 52rem; z-index: -1; pointer-events: none; animation: lp-spin 120s linear infinite reverse; }
+  @keyframes lp-spin { to { rotate: 360deg; } }
+  .lp-sq { position: absolute; border-radius: 22%; background: #0063f1; z-index: -1; pointer-events: none; animation: lp-drift var(--t, 9s) ease-in-out infinite; animation-delay: var(--d, 0s); opacity: var(--o, 0.9); box-shadow: 0 14px 24px -12px rgb(0 99 241 / 0.6); }
+  @keyframes lp-drift { 0%, 100% { translate: 0 0; rotate: 0deg; } 50% { translate: var(--x, 10px) var(--y, -22px); rotate: var(--r, 14deg); } }
+
+  /* phones: real screenshots in a frame, standing in space */
+  .lp-stage { perspective: 1600px; }
+  .lp-phone { position: relative; border-radius: 2.4rem; padding: 0.55rem; background: linear-gradient(145deg, #1b2740, #060b17); box-shadow: 0 2px 0 1px rgb(255 255 255 / 0.08) inset, 0 40px 70px -30px rgb(2 17 45 / 0.6), 0 18px 30px -18px rgb(0 99 241 / 0.45); transform-style: preserve-3d; transition: transform 0.5s cubic-bezier(0.2, 0.8, 0.2, 1); will-change: transform; }
+  .lp-phone img { display: block; width: 100%; height: auto; border-radius: 1.9rem; background: #f5f6fa; }
+  .lp-float { animation: lp-float 7s ease-in-out infinite; animation-delay: var(--d, 0s); }
+  @keyframes lp-float { 0%, 100% { translate: 0 0; } 50% { translate: 0 -14px; } }
+  .lp-chip { position: absolute; display: flex; align-items: center; gap: 0.55rem; padding: 0.6rem 0.85rem; border-radius: 1rem; background: #fff; font-weight: 700; font-size: 0.82rem; box-shadow: 0 18px 34px -16px rgb(2 17 45 / 0.45); border: 1px solid rgb(11 18 32 / 0.06); animation: lp-float 6s ease-in-out infinite; animation-delay: var(--d, 0s); white-space: nowrap; z-index: 3; }
+
+  /* header */
+  .lp-header { position: sticky; top: 0; z-index: 40; transition: background-color 0.3s ease, box-shadow 0.3s ease; }
+  .lp-header.lp-stuck { background: rgb(255 255 255 / 0.97); box-shadow: 0 10px 30px -22px rgb(2 17 45 / 0.5); }
+  .lp-navlink { position: relative; padding: 0.4rem 0.2rem; font-weight: 600; color: #334155; transition: color 0.2s ease; white-space: nowrap; }
+  .lp-navlink::after { content: ''; position: absolute; inset-inline: 0; bottom: -2px; height: 2px; border-radius: 2px; background: #0063f1; transform: scaleX(0); transition: transform 0.3s cubic-bezier(0.2, 0.8, 0.2, 1); }
+  .lp-navlink:hover { color: #0063f1; }
+  .lp-navlink:hover::after { transform: scaleX(1); }
+
+  /* the line of dates, the countdown */
+  .lp-step-dot { animation: lp-pulse 2.6s ease-out infinite; animation-delay: var(--d, 0s); }
+  @keyframes lp-pulse { 0% { box-shadow: 0 0 0 0 rgb(0 99 241 / 0.45); } 70%, 100% { box-shadow: 0 0 0 14px rgb(0 99 241 / 0); } }
+  .lp-digit { font-variant-numeric: tabular-nums; direction: ltr; unicode-bidi: isolate; }
+  .lp-tick { animation: lp-tick 1s steps(1) infinite; }
+  @keyframes lp-tick { 50% { opacity: 0.35; } }
+
+  /* questions */
+  .lp-faq summary { list-style: none; cursor: pointer; }
+  .lp-faq summary::-webkit-details-marker { display: none; }
+  .lp-faq .lp-plus { transition: transform 0.35s cubic-bezier(0.34, 1.56, 0.64, 1), background-color 0.2s ease, color 0.2s ease; }
+  .lp-faq[open] .lp-plus { transform: rotate(135deg); background: #0063f1; color: #fff; }
+  .lp-faq[open] .lp-answer { animation: lp-open 0.4s cubic-bezier(0.2, 0.8, 0.2, 1); }
+  @keyframes lp-open { from { opacity: 0; transform: translateY(-8px); } to { opacity: 1; transform: none; } }
+
+  /* the dark band at the end: depth from lines, not from blur */
+  .lp-dark { position: relative; isolation: isolate; background: linear-gradient(135deg, #02112d 0%, #06224f 55%, #0050c8 130%); color: #fff; overflow: hidden; }
+  .lp-dark .lp-rings { opacity: 0.5; }
+
+  @media (prefers-reduced-motion: reduce) {
+    .lp-reveal, .lp-reveal-x { opacity: 1; animation: none; }
+  }
+}

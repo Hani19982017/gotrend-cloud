@@ -5,6 +5,7 @@ import { api } from '../lib/api';
 import { Button, Field, ErrorBox } from '../components/ui';
 import { AuthShell } from './Login';
 import { tr } from '../lib/i18n';
+import PasswordInput from '../components/PasswordInput';
 
 export function Forgot() {
   const [email, setEmail] = useState('');
@@ -51,6 +52,7 @@ export function Forgot() {
 
 export function Reset({ onDone }: { onDone: () => void }) {
   const [params] = useSearchParams();
+  const [changed, setChanged] = useState(false);
   const [pw, setPw] = useState({ password: '', password2: '' });
   const [err, setErr] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
@@ -60,23 +62,36 @@ export function Reset({ onDone }: { onDone: () => void }) {
     setBusy(true);
     setErr(null);
     try {
-      await api('/auth/reset', { body: { token: params.get('token') || '', password: pw.password } });
-      onDone();
+      const r = await api<{ login?: boolean }>('/auth/reset', { body: { token: params.get('token') || '', password: pw.password } });
+      // an account with the second login step is not signed in by the mail link alone: on to the login with the new password
+      if (r.login) setChanged(true); else onDone();
     } catch (e2) {
       setErr(e2);
     } finally {
       setBusy(false);
     }
   };
+  if (changed) {
+    return (
+      <AuthShell>
+        <div className="text-center">
+          <KeyRound className="mx-auto mb-3 size-10 text-emerald-500" />
+          <h1 className="text-lg font-bold">{tr('تغيرت كلمة السر')}</h1>
+          <p className="mt-1 text-sm text-gray-500">{tr('سجّل دخول بكلمة السر الجديدة والرمز من تطبيق المصادقة.')}</p>
+          <Link to="/login" className="mt-5 inline-block font-semibold text-brand-600">{tr('دخول')}</Link>
+        </div>
+      </AuthShell>
+    );
+  }
   return (
     <AuthShell>
       <form onSubmit={submit} className="space-y-3.5">
         <h1 className="text-xl font-bold">{tr('كلمة سر جديدة')}</h1>
         <Field label={tr('كلمة السر الجديدة')} hint={tr('٨ أحرف على الأقل')}>
-          <input className="field" type="password" dir="ltr" autoComplete="new-password" value={pw.password} onChange={(e) => setPw({ ...pw, password: e.target.value })} required minLength={8} />
+          <PasswordInput autoComplete="new-password" value={pw.password} onChange={(e) => setPw({ ...pw, password: e.target.value })} required minLength={8} />
         </Field>
         <Field label={tr('أعدها')}>
-          <input className="field" type="password" dir="ltr" autoComplete="new-password" value={pw.password2} onChange={(e) => setPw({ ...pw, password2: e.target.value })} required />
+          <PasswordInput autoComplete="new-password" value={pw.password2} onChange={(e) => setPw({ ...pw, password2: e.target.value })} required />
         </Field>
         {err ? <ErrorBox error={err} /> : null}
         <Button type="submit" block size="lg" loading={busy} icon={<KeyRound className="size-4.5" />}>{tr('حفظ ودخول')}</Button>

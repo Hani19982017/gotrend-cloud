@@ -1,0 +1,700 @@
+{
+ "de": {
+  "meta": {
+   "title": "NIVO SMART – Buchhaltung, Rechnungen & E-Rechnung für Selbstständige und kleine Unternehmen",
+   "description": "Rechnungen schreiben, Belege fotografieren, E-Rechnungen (ZUGFeRD, XRechnung) erstellen und empfangen, DATEV-Export für die Steuerberatung. Auf Deutsch und Arabisch. 14 Tage kostenlos testen."
+  },
+  "nav": {
+   "home": "Start",
+   "features": "Funktionen",
+   "einvoice": "E-Rechnung",
+   "security": "Sicherheit",
+   "pricing": "Preis",
+   "faq": "Fragen",
+   "login": "Anmelden",
+   "cta": "Kostenlos testen"
+  },
+  "hero": {
+   "badge": "E-Rechnung · DATEV · Deutsch und Arabisch",
+   "title": "Buchhaltung, Rechnungen und Belege – endlich an einem Ort",
+   "sub": "NIVO SMART ist die Buchhaltungssoftware für Selbstständige und kleine Unternehmen: Rechnungen schreiben, Belege fotografieren, E-Rechnungen erstellen und empfangen – und der Monat geht mit einem Klick an die Steuerberatung.",
+   "cta": "14 Tage kostenlos testen",
+   "cta2": "Funktionen ansehen",
+   "note": "Ohne Kreditkarte · monatlich kündbar · Daten in Frankfurt"
+  },
+  "trust": [
+   {
+    "icon": "file-code",
+    "title": "E-Rechnung nach EN 16931",
+    "text": "ZUGFeRD und XRechnung"
+   },
+   {
+    "icon": "sheet",
+    "title": "DATEV-Buchungsstapel",
+    "text": "für die Steuerberatung"
+   },
+   {
+    "icon": "server",
+    "title": "Daten in Deutschland",
+    "text": "Rechenzentrum Frankfurt"
+   },
+   {
+    "icon": "shield",
+    "title": "Zwei-Faktor-Anmeldung",
+    "text": "und Rechte pro Person"
+   }
+  ],
+  "pain": {
+   "title": "Kommt dir das bekannt vor?",
+   "items": [
+    {
+     "icon": "box",
+     "title": "Belege im Schuhkarton",
+     "text": "Am Monatsende suchst du Quittungen in Taschen, E-Mails und Schubladen."
+    },
+    {
+     "icon": "file-x",
+     "title": "Rechnungen in Word",
+     "text": "Nummern doppelt, Pflichtangaben vergessen, und die E-Rechnung fehlt ganz."
+    },
+    {
+     "icon": "clock",
+     "title": "Fristen im Kopf",
+     "text": "Offene Rechnungen, Kündigungsfristen und Termine – irgendwas rutscht immer durch."
+    }
+   ],
+   "after": "NIVO SMART räumt auf: ein Ort für alles, auf dem Handy und am Computer."
+  },
+  "features": {
+   "title": "Alles, was dein Büro braucht",
+   "sub": "Gemacht für Leute, die ihre Zeit lieber mit Kunden verbringen als mit Papier.",
+   "items": [
+    {
+     "icon": "receipt",
+     "title": "Rechnungen und Angebote",
+     "text": "Mit deinem Logo, in 24 Sprachen, als PDF. Fortlaufende Nummern, Storno und Korrektur inklusive."
+    },
+    {
+     "icon": "file-code",
+     "title": "E-Rechnung inklusive",
+     "text": "Jede Rechnung ist automatisch eine E-Rechnung (ZUGFeRD). Für Behörden gibt es die XRechnung mit einem Klick."
+    },
+    {
+     "icon": "camera",
+     "title": "Belege fotografieren",
+     "text": "Foto machen, fertig. Der Beleg landet im richtigen Monat und im richtigen Ordner."
+    },
+    {
+     "icon": "package",
+     "title": "Monat für die Steuerberatung",
+     "text": "Ein ZIP mit Übersicht, Buchungsliste und allen Belegen – dazu der DATEV-Buchungsstapel."
+    },
+    {
+     "icon": "percent",
+     "title": "Umsatzsteuer-Voranmeldung",
+     "text": "Die Zahlen stehen fertig nach Kennzahlen bereit – zum Eintragen in Mein ELSTER."
+    },
+    {
+     "icon": "bell",
+     "title": "Erinnerungen, die klingeln",
+     "text": "Termine, fällige Rechnungen und Kündigungsfristen: Dein Handy meldet sich rechtzeitig."
+    },
+    {
+     "icon": "sparkles",
+     "title": "KI liest Verträge und Briefe",
+     "text": "Versteht Behördenpost und Verträge, erklärt sie in einfachen Worten und übersetzt sie.",
+     "needs": "ai"
+    },
+    {
+     "icon": "users",
+     "title": "Team mit Rechten",
+     "text": "Gib deinem Team Zugang und lege fest, was jede Person sieht. Deine Zahlen bleiben auf Wunsch bei dir."
+    },
+    {
+     "icon": "mail",
+     "title": "Firmen-E-Mail in der App",
+     "text": "Rechnungen direkt versenden, Antworten dort lesen, Anhänge als Beleg ablegen."
+    }
+   ]
+  },
+  "showcase": [
+   {
+    "id": "month",
+    "img": "month",
+    "kicker": "Übersicht",
+    "title": "Dein Monat auf einen Blick",
+    "text": "Einnahmen, Ausgaben und Ergebnis – und eine Ampel, die zeigt, was für die Steuerberatung noch fehlt.",
+    "points": [
+     "Fehlende Belege siehst du sofort",
+     "Offene Rechnungen mit Fälligkeit",
+     "Jeder Monat mit einem Tipp erreichbar"
+    ]
+   },
+   {
+    "id": "einvoice",
+    "img": "invoice-einvoice",
+    "kicker": "E-Rechnung",
+    "title": "E-Rechnung ohne Extra-Aufwand",
+    "text": "Du schreibst die Rechnung wie immer. NIVO SMART legt die Daten im amtlichen Format in die PDF – geprüft mit den offiziellen Prüfregeln für EN 16931 und XRechnung.",
+    "points": [
+     "ZUGFeRD-PDF für alle Geschäftskunden",
+     "XRechnung für Behörden mit Leitweg-ID",
+     "Eingehende E-Rechnungen liest die App selbst aus"
+    ]
+   },
+   {
+    "id": "export",
+    "img": "export",
+    "kicker": "Steuerberatung",
+    "title": "Ein Klick für die Steuerberatung",
+    "text": "Statt Belege zu sortieren, lädst du am Monatsende eine Datei herunter – oder teilst sie direkt.",
+    "points": [
+     "Monatsübersicht als PDF und Buchungsliste",
+     "Alle Belege sauber in Ordnern",
+     "DATEV-Buchungsstapel für SKR03 und SKR04"
+    ]
+   },
+   {
+    "id": "team",
+    "img": "team",
+    "kicker": "Team",
+    "title": "Du entscheidest, wer was sieht",
+    "text": "Mitarbeitende können Belege erfassen oder Rechnungen schreiben, ohne deine Einnahmen und Auswertungen zu sehen.",
+    "points": [
+     "Bereiche einzeln freigeben",
+     "Was nicht freigegeben ist, erscheint gar nicht",
+     "Zugang jederzeit ändern oder entfernen"
+    ]
+   },
+   {
+    "id": "vat",
+    "img": "vat",
+    "kicker": "Umsatzsteuer",
+    "title": "Umsatzsteuer verstehen statt raten",
+    "text": "Die Voranmeldung als klare Liste: jede Zahl neben ihrer Kennzahl, auch für Werbung bei Meta und Google aus dem Ausland.",
+    "points": [
+     "Zahllast oder Erstattung auf einen Blick",
+     "Reverse Charge wird mitgerechnet",
+     "Zahlen antippen und in ELSTER einfügen"
+    ]
+   }
+  ],
+  "einvoice": {
+   "title": "E-Rechnungspflicht: Bist du bereit?",
+   "sub": "In Deutschland wird die E-Rechnung zwischen Unternehmen schrittweise Pflicht.",
+   "steps": [
+    {
+     "date": "seit 1.1.2025",
+     "text": "Jedes Unternehmen muss E-Rechnungen empfangen können – auch Kleinunternehmer."
+    },
+    {
+     "date": "ab 1.1.2027",
+     "text": "Ausstellen wird Pflicht für Unternehmen mit mehr als 800.000 € Vorjahresumsatz."
+    },
+    {
+     "date": "ab 1.1.2028",
+     "text": "Ausstellen wird Pflicht für alle Unternehmen im Geschäftsverkehr im Inland."
+    }
+   ],
+   "countdown": "bis zur Pflicht für alle",
+   "units": [
+    "Tage",
+    "Std.",
+    "Min.",
+    "Sek."
+   ],
+   "note": "Kleinunternehmer sind nach aktuellem Stand vom Ausstellen ausgenommen. Angaben ohne Gewähr – verbindlich ist das Umsatzsteuergesetz.",
+   "cta": "Jetzt E-Rechnungen schreiben"
+  },
+  "compare": {
+   "title": "Vorher und nachher",
+   "before": {
+    "title": "Ohne NIVO SMART",
+    "items": [
+     "Belege suchen und abtippen",
+     "Rechnungen in Word und Excel",
+     "E-Rechnung über Zusatzprogramme",
+     "Fristen im Kopf oder auf Zetteln",
+     "Steuerberatung fragt jeden Monat nach"
+    ]
+   },
+   "after": {
+    "title": "Mit NIVO SMART",
+    "items": [
+     "Foto machen, Beleg ist abgelegt",
+     "Rechnung in zwei Minuten, mit Logo",
+     "E-Rechnung steckt automatisch in der PDF",
+     "Das Handy erinnert dich rechtzeitig",
+     "Ein Export – alles vollständig"
+    ]
+   }
+  },
+  "security": {
+   "title": "Deine Daten gehören dir",
+   "sub": "Buchhaltung ist Vertrauenssache. So schützen wir sie.",
+   "items": [
+    {
+     "icon": "database",
+     "title": "Jedes Unternehmen getrennt",
+     "text": "Eigene Datenbank und eigene Dateiablage für jede Firma."
+    },
+    {
+     "icon": "smartphone",
+     "title": "Zwei-Faktor-Anmeldung",
+     "text": "Zusätzlicher Code aus der Authenticator-App – auf Wunsch für jedes Konto."
+    },
+    {
+     "icon": "lock",
+     "title": "Verschlüsselt übertragen",
+     "text": "Nur über TLS. Zugangsdaten zu Postfächern werden zusätzlich verschlüsselt gespeichert."
+    },
+    {
+     "icon": "history",
+     "title": "Tägliche Sicherung",
+     "text": "Automatisch jeden Tag, dazu dein eigener Voll-Export – jederzeit."
+    },
+    {
+     "icon": "scroll",
+     "title": "DSGVO mit Vertrag",
+     "text": "Auftragsverarbeitungsvertrag inklusive, Unterauftragnehmer offen gelistet."
+    },
+    {
+     "icon": "eye-off",
+     "title": "Kein Tracking",
+     "text": "Nur ein technisch notwendiges Cookie. Keine Werbung, keine Weitergabe."
+    }
+   ]
+  },
+  "pricing": {
+   "title": "Ein Preis. Alles drin.",
+   "sub": "Keine Module, keine Überraschungen.",
+   "per": "pro Monat",
+   "plan": "NIVO SMART",
+   "items": [
+    "Unbegrenzt Rechnungen, Angebote und Belege",
+    "E-Rechnung: ZUGFeRD und XRechnung",
+    "DATEV-Export und Monatsexport",
+    "Bis zu {users} Nutzer mit Rechten",
+    "Erinnerungen und Firmen-E-Mail",
+    "KI für Verträge und Briefe (monatliches Kontingent)"
+   ],
+   "cta": "14 Tage kostenlos testen",
+   "note": "Ohne Kreditkarte. Die Testphase endet automatisch. Monatlich kündbar.",
+   "frame": "Das sind rund {day} am Tag.",
+   "aiIndex": 5
+  },
+  "faq": {
+   "title": "Häufige Fragen",
+   "items": [
+    {
+     "q": "Für wen ist NIVO SMART gedacht?",
+     "a": "Für Selbstständige, Freiberufler und kleine Unternehmen in Deutschland, die Rechnungen schreiben, Belege sammeln und ihre Unterlagen geordnet an die Steuerberatung geben wollen. Die App gibt es auf Deutsch und Arabisch."
+    },
+    {
+     "q": "Kann ich mit NIVO SMART E-Rechnungen erstellen und empfangen?",
+     "a": "Ja. Jede ausgestellte Rechnung enthält die Rechnungsdaten nach EN 16931 als ZUGFeRD-PDF; für Behörden lädst du dieselbe Rechnung als XRechnung herunter. Eingehende E-Rechnungen (XRechnung-XML oder ZUGFeRD-PDF) liest die App aus und legt sie als Beleg ab."
+    },
+    {
+     "q": "Ersetzt NIVO SMART meine Steuerberatung?",
+     "a": "Nein. NIVO SMART ist die Vorarbeit: Rechnungen, Belege, Übersichten und der Export. Die steuerliche Beratung und die Abschlüsse bleiben bei deiner Steuerberatung – sie bekommt von dir aber alles vollständig und geordnet."
+    },
+    {
+     "q": "Funktioniert der Export mit DATEV?",
+     "a": "Zu jedem Monat gibt es einen Buchungsstapel im DATEV-Format (EXTF) für SKR03 oder SKR04. Deine Steuerberatung kann ihn importieren und Konten beim Import anpassen."
+    },
+    {
+     "q": "Kann ich die Umsatzsteuer-Voranmeldung direkt ans Finanzamt senden?",
+     "a": "Die App berechnet die Zahlen nach den Kennzahlen des Formulars. Du trägst sie in Mein ELSTER ein oder gibst sie deiner Steuerberatung – das Absenden selbst geschieht in ELSTER."
+    },
+    {
+     "q": "Wo liegen meine Daten?",
+     "a": "In einem Rechenzentrum in Frankfurt am Main. Jedes Unternehmen hat eine eigene Datenbank. Es gibt einen Auftragsverarbeitungsvertrag nach DSGVO. Eingesetzte Dienstleister, etwa für Zahlung und KI-Funktionen, sind dort offen gelistet."
+    },
+    {
+     "q": "Was kostet NIVO SMART nach dem Test?",
+     "a": "{price} pro Monat, monatlich kündbar. Die 14 Testtage sind kostenlos und ohne Zahlungsdaten; wenn du danach nichts abschließt, entstehen keine Kosten."
+    },
+    {
+     "q": "Brauche ich eine App aus dem Store?",
+     "a": "Nein. NIVO SMART läuft im Browser auf Handy, Tablet und Computer und lässt sich wie eine App auf dem Startbildschirm ablegen."
+    },
+    {
+     "q": "Können meine Mitarbeitenden mitarbeiten, ohne meine Einnahmen zu sehen?",
+     "a": "Ja. Du gibst weiteren Personen einen eigenen Zugang und wählst für jede die Bereiche aus. Was du nicht freigibst, erscheint bei ihr gar nicht."
+    }
+   ]
+  },
+  "final": {
+   "title": "Starte heute – in zehn Minuten steht deine erste Rechnung",
+   "sub": "14 Tage kostenlos. Ohne Kreditkarte.",
+   "cta": "Kostenlos testen"
+  },
+  "footer": {
+   "slogan": "Ihr Unternehmen. Ihre Belege. Ihre Buchhaltung – alles an einem Ort.",
+   "product": "Produkt",
+   "legal": "Rechtliches",
+   "privacy": "Datenschutz",
+   "terms": "AGB",
+   "avv": "Auftragsverarbeitung",
+   "imprint": "Impressum",
+   "rights": "Alle Rechte vorbehalten."
+  },
+  "alt": {
+   "month": "NIVO SMART: Monatsübersicht mit Einnahmen, Ausgaben und Checkliste",
+   "invoice-einvoice": "NIVO SMART: Rechnung als E-Rechnung mit ZUGFeRD und XRechnung",
+   "export": "NIVO SMART: Monatsexport für die Steuerberatung mit DATEV-Buchungsstapel",
+   "team": "NIVO SMART: Berechtigungen für Mitarbeitende",
+   "vat": "NIVO SMART: Zahlen der Umsatzsteuer-Voranmeldung nach Kennzahlen",
+   "reports": "NIVO SMART: Jahresbericht mit Einnahmen und Ausgaben"
+  }
+ },
+ "ar": {
+  "meta": {
+   "title": "NIVO SMART – محاسبة وفواتير وفاتورة إلكترونية للشركات الصغيرة بألمانيا",
+   "description": "اكتب فواتيرك، صوّر إيصالاتك، وطلّع فواتير إلكترونية بالصيغة الرسمية. ملف جاهز للمحاسب كل شهر. بالعربي والألماني. جرّب ١٤ يوم مجاناً."
+  },
+  "nav": {
+   "home": "الرئيسية",
+   "features": "الميزات",
+   "einvoice": "الفاتورة الإلكترونية",
+   "security": "الأمان",
+   "pricing": "السعر",
+   "faq": "أسئلة",
+   "login": "دخول",
+   "cta": "جرّب مجاناً"
+  },
+  "hero": {
+   "badge": "فاتورة إلكترونية · ملف للمحاسب · عربي وألماني",
+   "title": "محاسبتك وفواتيرك وإيصالاتك، أخيراً بمكان واحد",
+   "sub": "برنامج محاسبة لأصحاب الأعمال الحرة والشركات الصغيرة بألمانيا: بتكتب فواتيرك، بتصوّر إيصالاتك، بتطلّع وبتستقبل الفاتورة الإلكترونية، وآخر الشهر بتبعت كل شي للمحاسب بكبسة وحدة.",
+   "cta": "جرّب ١٤ يوم مجاناً",
+   "cta2": "شوف الميزات",
+   "note": "بدون بطاقة دفع · بتلغي بأي شهر · بياناتك بألمانيا"
+  },
+  "trust": [
+   {
+    "icon": "file-code",
+    "title": "فاتورة إلكترونية رسمية",
+    "text": "بالصيغتين المطلوبتين بألمانيا"
+   },
+   {
+    "icon": "sheet",
+    "title": "ملف حجوزات للمحاسب",
+    "text": "جاهز لبرنامج مكتب المحاسبة"
+   },
+   {
+    "icon": "server",
+    "title": "بياناتك بألمانيا",
+    "text": "مركز بيانات فرانكفورت"
+   },
+   {
+    "icon": "shield",
+    "title": "دخول بخطوتين",
+    "text": "وصلاحيات لكل شخص"
+   }
+  ],
+  "pain": {
+   "title": "بتعرف هالوضع؟",
+   "items": [
+    {
+     "icon": "box",
+     "title": "إيصالات بكل مكان",
+     "text": "آخر الشهر بتدوّر على الوصولات بالجيبة والإيميل والدرج."
+    },
+    {
+     "icon": "file-x",
+     "title": "فواتير بملف وورد",
+     "text": "أرقام مكررة، بيانات إلزامية ناقصة، والفاتورة الإلكترونية مو موجودة أصلاً."
+    },
+    {
+     "icon": "clock",
+     "title": "مواعيد براسك",
+     "text": "فواتير ما اندفعت، عقود لازم تنلغى، مواعيد. دايماً في شي بيفلت."
+    }
+   ],
+   "after": "هون كل شي بمكان واحد، عالتلفون وعالكمبيوتر."
+  },
+  "features": {
+   "title": "كل شي بيحتاجه مكتبك",
+   "sub": "معمول للي بيفضّل يقضي وقته مع زباينه مو مع الورق.",
+   "items": [
+    {
+     "icon": "receipt",
+     "title": "فواتير وعروض أسعار",
+     "text": "بلوغو شركتك، بأربع وعشرين لغة. ترقيم متسلسل، وإلغاء وتصحيح نظامي."
+    },
+    {
+     "icon": "file-code",
+     "title": "الفاتورة الإلكترونية جاهزة",
+     "text": "كل فاتورة بتطلع إلكترونية لحالها. وللدوائر الحكومية في ملف خاص بكبسة."
+    },
+    {
+     "icon": "camera",
+     "title": "صوّر الإيصال وخلص",
+     "text": "صورة وحدة، والإيصال بيروح لشهره ومجلده الصح."
+    },
+    {
+     "icon": "package",
+     "title": "ملف الشهر للمحاسب",
+     "text": "ملف واحد فيه الملخص وقائمة الحجوزات وكل الإيصالات، ومعه ملف لبرنامج المحاسب."
+    },
+    {
+     "icon": "percent",
+     "title": "كشف الضريبة الشهري",
+     "text": "الأرقام جاهزة حسب خانات الاستمارة، بتنقلها لموقع مكتب الضرائب."
+    },
+    {
+     "icon": "bell",
+     "title": "تذكيرات بترن",
+     "text": "مواعيد، فواتير مستحقة، آخر يوم لإلغاء عقد: تلفونك بينبّهك بالوقت."
+    },
+    {
+     "icon": "sparkles",
+     "title": "ذكاء اصطناعي بيقرا رسائلك",
+     "text": "بيفهم رسائل الدوائر والعقود، بيشرحها ببساطة وبيترجمها.",
+     "needs": "ai"
+    },
+    {
+     "icon": "users",
+     "title": "موظفين بصلاحيات",
+     "text": "افتح حسابات لموظفيك واختار شو بيشوف كل واحد. أرقامك بتضل إلك إذا بدك."
+    },
+    {
+     "icon": "mail",
+     "title": "إيميل الشركة جوّا البرنامج",
+     "text": "ابعت الفواتير مباشرة، اقرا الردود، واحفظ المرفقات كإيصالات."
+    }
+   ]
+  },
+  "showcase": [
+   {
+    "id": "month",
+    "img": "month",
+    "kicker": "نظرة وحدة",
+    "title": "شهرك كله قدامك",
+    "text": "الدخل والمصاريف والصافي، ودائرة بتقلك شو لسا ناقص قبل ما تبعت للمحاسب.",
+    "points": [
+     "الإيصالات الناقصة بتبين فوراً",
+     "الفواتير المفتوحة مع موعد استحقاقها",
+     "أي شهر بتوصله بكبسة"
+    ]
+   },
+   {
+    "id": "einvoice",
+    "img": "invoice-einvoice",
+    "kicker": "الفاتورة الإلكترونية",
+    "title": "فاتورة إلكترونية بدون أي شغل زيادة",
+    "text": "بتكتب فاتورتك متل العادة، والبرنامج بيحط البيانات بالصيغة الرسمية جوّا الملف. مفحوصة بقواعد الفحص الرسمية الألمانية.",
+    "points": [
+     "ملف واحد بيقراه الإنسان والبرنامج",
+     "ملف خاص للدوائر الحكومية",
+     "الفواتير الإلكترونية اللي بتوصلك بتنقرا لحالها"
+    ]
+   },
+   {
+    "id": "export",
+    "img": "export",
+    "kicker": "المحاسب",
+    "title": "كبسة وحدة للمحاسب",
+    "text": "بدل ما ترتّب الإيصالات، بتنزّل آخر الشهر ملف واحد أو بتشاركه مباشرة.",
+    "points": [
+     "ملخص الشهر وقائمة الحجوزات",
+     "كل الإيصالات مرتبة بمجلدات",
+     "ملف حجوزات لبرنامج مكتب المحاسبة"
+    ]
+   },
+   {
+    "id": "team",
+    "img": "team",
+    "kicker": "الموظفين",
+    "title": "إنت بتقرر مين بيشوف شو",
+    "text": "الموظف بيسجّل إيصالات أو بيكتب فواتير، بدون ما يشوف دخل الشركة وتقاريرها.",
+    "points": [
+     "كل قسم بتفتحه لحاله",
+     "اللي ما فتحته ما بيظهر أبداً",
+     "بتغيّر أو بتشيل الصلاحية بأي وقت"
+    ]
+   },
+   {
+    "id": "vat",
+    "img": "vat",
+    "kicker": "الضريبة",
+    "title": "افهم ضريبتك بدل ما تخمّن",
+    "text": "كشف الضريبة كقائمة واضحة: كل رقم جنب رقم خانته، حتى إعلاناتك عند شركات برّا ألمانيا.",
+    "points": [
+     "شو لازم تدفع أو شو بيرجعلك",
+     "خدمات الشركات الأجنبية محسوبة",
+     "اضغط عالرقم وانسخه"
+    ]
+   }
+  ],
+  "einvoice": {
+   "title": "الفاتورة الإلكترونية صارت إلزامية. جاهز؟",
+   "sub": "بألمانيا الفاتورة الإلكترونية بين الشركات عم تصير إلزامية على مراحل.",
+   "steps": [
+    {
+     "date": "من ١.١.٢٠٢٥",
+     "text": "كل شركة لازم تقدر تستقبل فواتير إلكترونية، حتى الشركات الصغيرة."
+    },
+    {
+     "date": "من ١.١.٢٠٢٧",
+     "text": "الإصدار إلزامي للشركات اللي مبيعاتها بالسنة السابقة فوق ٨٠٠ ألف يورو."
+    },
+    {
+     "date": "من ١.١.٢٠٢٨",
+     "text": "الإصدار إلزامي لكل الشركات بالتعامل بين الشركات جوّا ألمانيا."
+    }
+   ],
+   "countdown": "لحد ما تصير إلزامية للكل",
+   "units": [
+    "يوم",
+    "ساعة",
+    "دقيقة",
+    "ثانية"
+   ],
+   "note": "الشركات الصغيرة حسب المادة ١٩ معفية من الإصدار حسب الوضع الحالي. المعلومات للإرشاد، والمرجع هو القانون.",
+   "cta": "ابدأ بالفواتير الإلكترونية"
+  },
+  "compare": {
+   "title": "قبل وبعد",
+   "before": {
+    "title": "بدون البرنامج",
+    "items": [
+     "تدوير على الإيصالات وكتابتها",
+     "فواتير بوورد وإكسل",
+     "برامج إضافية للفاتورة الإلكترونية",
+     "مواعيد براسك أو على ورقة",
+     "المحاسب بيسألك كل شهر عن النواقص"
+    ]
+   },
+   "after": {
+    "title": "مع البرنامج",
+    "items": [
+     "صورة والإيصال بمكانه",
+     "فاتورة بدقيقتين وبلوغو شركتك",
+     "الفاتورة الإلكترونية جوّا الملف لحالها",
+     "التلفون بيذكّرك بالوقت",
+     "ملف واحد وكل شي كامل"
+    ]
+   }
+  },
+  "security": {
+   "title": "بياناتك إلك",
+   "sub": "المحاسبة أمانة. هيك منحميها.",
+   "items": [
+    {
+     "icon": "database",
+     "title": "كل شركة لحالها",
+     "text": "قاعدة بيانات وملفات مستقلة لكل شركة."
+    },
+    {
+     "icon": "smartphone",
+     "title": "دخول بخطوتين",
+     "text": "رمز إضافي من تطبيق على تلفونك، لأي حساب بدك."
+    },
+    {
+     "icon": "lock",
+     "title": "اتصال مشفّر",
+     "text": "كل شي بينتقل مشفّر، وكلمات سر الإيميل محفوظة مشفّرة كمان."
+    },
+    {
+     "icon": "history",
+     "title": "نسخة احتياطية كل يوم",
+     "text": "تلقائية كل يوم، وفيك تنزّل نسختك الكاملة بأي وقت."
+    },
+    {
+     "icon": "scroll",
+     "title": "حماية البيانات الأوروبية",
+     "text": "اتفاقية معالجة بيانات جاهزة، وقائمة واضحة بالشركات اللي منتعامل معها."
+    },
+    {
+     "icon": "eye-off",
+     "title": "بدون تتبّع",
+     "text": "ملف تعريف واحد ضروري للدخول. لا إعلانات ولا مشاركة بيانات."
+    }
+   ]
+  },
+  "pricing": {
+   "title": "سعر واحد. كل شي جوّاته.",
+   "sub": "بدون إضافات ولا مفاجآت.",
+   "per": "بالشهر",
+   "plan": "NIVO SMART",
+   "items": [
+    "فواتير وعروض وإيصالات بدون حد",
+    "الفاتورة الإلكترونية بالصيغتين",
+    "ملف الشهر وملف الحجوزات للمحاسب",
+    "لحد {users} مستخدمين بصلاحيات",
+    "تذكيرات وإيميل الشركة",
+    "ذكاء اصطناعي للعقود والرسائل (حصة شهرية)"
+   ],
+   "cta": "جرّب ١٤ يوم مجاناً",
+   "note": "بدون بطاقة دفع. التجربة بتخلص لحالها. بتلغي بأي شهر.",
+   "frame": "يعني حوالي {day} باليوم.",
+   "aiIndex": 5
+  },
+  "faq": {
+   "title": "أسئلة بتنسأل كتير",
+   "items": [
+    {
+     "q": "لمين هالبرنامج؟",
+     "a": "لأصحاب الأعمال الحرة والشركات الصغيرة بألمانيا اللي بيكتبوا فواتير وبيجمعوا إيصالات وبدهم يبعتوا أوراقهم مرتبة للمحاسب. البرنامج بالعربي والألماني."
+    },
+    {
+     "q": "بقدر طلّع واستقبل فواتير إلكترونية؟",
+     "a": "أي. كل فاتورة بتصدرها فيها بياناتها بالصيغة الرسمية جوّا الملف، وللدوائر الحكومية بتنزّل نفس الفاتورة بالصيغة الخاصة فيهم. والفواتير الإلكترونية اللي بتوصلك البرنامج بيقراها وبيحفظها كإيصال."
+    },
+    {
+     "q": "البرنامج بيغنيني عن المحاسب؟",
+     "a": "لا. البرنامج بيعمل التحضير: الفواتير والإيصالات والملخصات والتصدير. الاستشارة الضريبية والإقفال السنوي بيضلوا عند محاسبك، بس بيوصله منك كل شي كامل ومرتب."
+    },
+    {
+     "q": "ملف المحاسب بيشتغل مع برنامجه؟",
+     "a": "مع كل شهر في ملف حجوزات بالصيغة اللي بتستعملها أغلب مكاتب المحاسبة بألمانيا، لدليل الحسابات الأول أو التاني. المحاسب بيستورده وبيعدّل الحسابات إذا بده."
+    },
+    {
+     "q": "بقدر ابعت كشف الضريبة لمكتب الضرائب من البرنامج؟",
+     "a": "البرنامج بيحسب الأرقام حسب خانات الاستمارة. إنت بتنقلها لموقع مكتب الضرائب أو بتعطيها لمحاسبك، والإرسال نفسه بيصير من الموقع الرسمي."
+    },
+    {
+     "q": "وين بياناتي؟",
+     "a": "بمركز بيانات بفرانكفورت. كل شركة إلها قاعدة بيانات مستقلة، وفي اتفاقية معالجة بيانات حسب القانون الأوروبي. ومزوّدو الخدمات اللي منستعين فيهم، متل الدفع والذكاء الاصطناعي، مذكورين فيها بالاسم."
+    },
+    {
+     "q": "قديش السعر بعد التجربة؟",
+     "a": "{price} بالشهر، وبتلغي بأي شهر. أول ١٤ يوم مجاناً وبدون بيانات دفع، وإذا ما اشتركت بعدها ما بتدفع شي."
+    },
+    {
+     "q": "لازم نزّل تطبيق؟",
+     "a": "لا. البرنامج بيشتغل من المتصفح عالتلفون والتابلت والكمبيوتر، وفيك تحطه عالشاشة الرئيسية متل أي تطبيق."
+    },
+    {
+     "q": "موظفيني بيقدروا يشتغلوا بدون ما يشوفوا دخلي؟",
+     "a": "أي. بتفتح حساب خاص لكل موظف وبتختارله الأقسام اللي بيشوفها. اللي ما بتفتحه ما بيظهر عنده أبداً."
+    }
+   ]
+  },
+  "final": {
+   "title": "ابدأ اليوم. بعشر دقايق بتكون أول فاتورة جاهزة",
+   "sub": "١٤ يوم مجاناً. بدون بطاقة دفع.",
+   "cta": "جرّب مجاناً"
+  },
+  "footer": {
+   "slogan": "شركتك، فواتيرك، ومحاسبتك، كلّها في مكان واحد.",
+   "product": "البرنامج",
+   "legal": "قانوني",
+   "privacy": "الخصوصية",
+   "terms": "الشروط",
+   "avv": "معالجة البيانات",
+   "imprint": "Impressum",
+   "rights": "كل الحقوق محفوظة."
+  },
+  "alt": {
+   "month": "صفحة الشهر: الدخل والمصاريف وقائمة الجاهزية",
+   "invoice-einvoice": "صفحة الفاتورة: فاتورة إلكترونية جاهزة",
+   "export": "تصدير الشهر للمحاسب",
+   "team": "صلاحيات الموظفين",
+   "vat": "كشف الضريبة الشهري",
+   "reports": "تقرير السنة"
+  }
+ }
+}

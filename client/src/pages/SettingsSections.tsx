@@ -10,16 +10,20 @@ import { logoToPng } from '../lib/image';
 import { Button, Card, Field, Loading, ErrorBox, PageHeader, Segmented, Sheet, useUi, Money, Badge, Empty, Chips, cx, IconButton } from '../components/ui';
 import PdfPreview from '../components/PdfPreview';
 import EntryRow from '../components/EntryRow';
-import { SECTIONS } from './Settings';
+import { SECTIONS, sectionAllowed } from './Settings';
+import { Team, TwoFactorCard, AccountantSettings } from './SettingsTeam';
+import { useMe } from '../lib/perm';
 import { lang, tr } from '../lib/i18n';
 import { syncNativeAlarms } from '../lib/native';
 import { countryName, langName, sortedCountries, sortedLangs } from '../lib/countries';
+import PasswordInput from '../components/PasswordInput';
 
 export default function SettingsSection() {
   const { section = '' } = useParams();
   const meta = SECTIONS.find((s) => s.key === section);
-  if (!meta) return <Navigate to="/settings" replace />;
-  const C = { company: Company, design: Design, tax: Tax, register: RegisterSettings, email: EmailSettings, notifications: NotificationSettings, subscriptions: Subscriptions, account: Account, backup: Backup, trash: Trash, audit: Audit }[section as 'company'];
+  const me = useMe();
+  if (!meta || !sectionAllowed(meta, me.user)) return <Navigate to="/settings" replace />;
+  const C = { company: Company, team: Team, design: Design, tax: Tax, accountant: AccountantSettings, register: RegisterSettings, email: EmailSettings, notifications: NotificationSettings, subscriptions: Subscriptions, account: Account, backup: Backup, trash: Trash, audit: Audit }[section as 'company'];
   return (
     <div className="animate-fade-up">
       <PageHeader back="/settings" title={meta.label} />
@@ -607,6 +611,11 @@ function mailSteps(id: string): string[] {
     ];
     case 'ionos': case 'strato': return [tr('اكتب إيميلك كامل، وكلمة سر صندوق البريد (نفس اللي بتفوت فيها على البريد من المتصفح).')];
     case 'microsoft': return [tr('Microsoft ما عاد بيسمح بالربط بكلمة سر. الربط بحساب Microsoft جاي بتحديث قريب، ولحد ما يجي استعمل إيميل تاني.')];
+    case 'microsoft-oauth': return [
+      tr('اضغط «اربط مع Microsoft» تحت.'),
+      tr('سجّل دخول بإيميلك عند مايكروسوفت ووافق.'),
+      tr('بترجع لهون والإيميل مربوط. كلمة السر ما بتنكتب عنا أبداً.'),
+    ];
     default: return [
       tr('اكتب الإيميل، والبرنامج بيدوّر على الإعدادات لحالو.'),
       tr('إذا ما لقاها: بتلاقي عناوين «IMAP» و«SMTP» عند مزوّد الإيميل، وبتحطها بإعدادات الخادم تحت.'),
@@ -617,7 +626,9 @@ function mailSteps(id: string): string[] {
 function EmailSettings() {
   const { toast, confirm } = useUi();
   const qc = useQueryClient();
-  const info = useQuery<MailSettingsInfo>({ queryKey: ['mail-settings'], queryFn: () => api('/mail/settings') });
+  // coming back from Microsoft's sign-in (another tab, or the phone's browser): the page looks again by itself
+  const info = useQuery<MailSettingsInfo>({ queryKey: ['mail-settings'], queryFn: () => api('/mail/settings'), refetchOnWindowFocus: true });
+  const msReady = !!useMe().flags?.microsoftMail;
   const providers = useQuery<MailProvider[]>({ queryKey: ['mail-providers'], queryFn: () => api('/mail/providers'), staleTime: Infinity });
   const settings = useSettings();
   const [f, setF] = useState<{ user: string; password: string; imapHost: string; imapPort: string; smtpHost: string; smtpPort: string; fromName: string; signature: string } | null>(null);
@@ -675,8 +686,11 @@ function EmailSettings() {
   const chosen = list.find((x) => x.id === pick) || null;
   // the provider the address belongs to wins (a company domain hosted at Google says "app password" too)
   const p = found?.provider && (!chosen || found.provider.id === chosen.id) ? found.provider : chosen ? { id: chosen.id, name: chosen.name, login: chosen.login, help: chosen.help, viaMx: false } : found?.provider || null;
-  const blocked = p?.login === 'oauth';
+  // Microsoft mailboxes: sign in at Microsoft (when the operator set that up), never a password
+  const viaMs = p?.login === 'oauth' && msReady;
+  const blocked = p?.login === 'oauth' && !msReady;
   const appPw = p?.login === 'app';
+  const msConnected = d.configured && d.oauth === 'microsoft';
 
   const choose = (id: string) => {
     setPick(id);
@@ -715,6 +729,28 @@ function EmailSettings() {
       setBusy(null);
     }
   };
+  const connectMs = async () => {
+    setBusy('ms');
+    try {
+      const r = await api<{ url: string }>('/mail/oauth/microsoft/start', { body: { email: f.user } });
+      window.location.href = r.url;
+    } catch (e: any) {
+      toast(e.message, 'error');
+      setBusy(null);
+    }
+  };
+  const testMs = async () => {
+    setBusy('connect');
+    setResult(null);
+    try {
+      const t = await api<{ ok: boolean; code?: string; total?: number; unseen?: number }>('/mail/test', { method: 'POST' });
+      setResult({ ok: t.ok, text: t.ok ? explain(t) : t.code === 'reconnect' ? tr('انتهى الربط مع مايكروسوفت. اربطه من جديد.') : explain(t) });
+    } catch (e: any) {
+      toast(e.message, 'error');
+    } finally {
+      setBusy(null);
+    }
+  };
   const testSend = async () => {
     setBusy('send');
     try {
@@ -735,7 +771,8 @@ function EmailSettings() {
     setResult(null);
     setPick(null);
   };
-  const steps = pick ? mailSteps(pick === 'other' && found?.provider ? found.provider.id : pick) : [];
+  const stepsId = pick === 'other' && found?.provider ? found.provider.id : pick;
+  const steps = pick ? mailSteps(stepsId === 'microsoft' && msReady ? 'microsoft-oauth' : stepsId || '') : [];
 
   return (
     <div className="space-y-4">
@@ -756,9 +793,9 @@ function EmailSettings() {
               <button key={x.id} type="button" onClick={() => choose(x.id)} aria-pressed={pick === x.id}
                 className={cx('relative flex min-h-12 items-center gap-2 rounded-xl px-3 py-2 text-start text-sm font-semibold ring-1 transition',
                   pick === x.id ? 'bg-brand-50 text-brand-700 ring-2 ring-brand-600' : 'bg-white text-gray-800 ring-gray-200 hover:bg-gray-50',
-                  x.login === 'oauth' && 'text-gray-400')}>
+                  x.login === 'oauth' && !msReady && 'text-gray-400')}>
                 <span className={cx('flex size-7 shrink-0 items-center justify-center rounded-lg text-xs font-bold', pick === x.id ? 'bg-brand-600 text-white' : 'bg-gray-100 text-gray-600')}>{x.name.slice(0, 1)}</span>
-                <span className="min-w-0 leading-tight">{x.id === 'microsoft' ? 'Outlook / Hotmail' : x.name}{x.login === 'oauth' && <span className="block text-[11px] font-medium">{tr('قريباً')}</span>}</span>
+                <span className="min-w-0 leading-tight">{x.id === 'microsoft' ? 'Outlook / Hotmail' : x.name}{x.login === 'oauth' && !msReady && <span className="block text-[11px] font-medium">{tr('قريباً')}</span>}</span>
               </button>
             ))}
             <button type="button" onClick={() => choose('other')} aria-pressed={pick === 'other'}
@@ -786,14 +823,37 @@ function EmailSettings() {
           </div>
         )}
 
+        {/* 3 (Microsoft). sign in there, or what a connected Microsoft mailbox offers */}
+        {pick && viaMs && (
+          <div className="space-y-3.5">
+            {msConnected ? (
+              <div className="flex items-center gap-2 rounded-xl bg-emerald-50 p-3 text-sm font-semibold text-emerald-800"><Check className="size-4 shrink-0" /> {tr('مربوط عن طريق مايكروسوفت')} <span dir="ltr" className="font-normal">{d.user}</span></div>
+            ) : (
+              <Field label={tr('عنوان الإيميل')}><input className="field" dir="ltr" type="email" autoComplete="username" placeholder="name@outlook.com" value={f.user} onChange={(e) => setF({ ...f, user: e.target.value })} /></Field>
+            )}
+            {result && (
+              <div className={cx('flex items-start gap-2 rounded-xl p-3 text-sm', result.ok ? 'bg-emerald-50 text-emerald-800' : 'bg-red-50 text-red-700')}>
+                {result.ok ? <Check className="mt-0.5 size-4 shrink-0" /> : <AlertTriangle className="mt-0.5 size-4 shrink-0" />} {result.text}
+              </div>
+            )}
+            <div className="flex flex-wrap gap-2">
+              <Button loading={busy === 'ms'} onClick={connectMs} variant={msConnected ? 'secondary' : 'primary'} icon={<PlugZap className="size-5" />}>{msConnected ? tr('اربط من جديد') : tr('اربط مع Microsoft')}</Button>
+              {msConnected && <Button variant="secondary" loading={busy === 'connect'} onClick={testMs} icon={<Check className="size-4.5" />}>{tr('جرّب الاتصال')}</Button>}
+              {msConnected && <Button variant="secondary" loading={busy === 'send'} onClick={testSend} icon={<Send className="size-4.5" />}>{tr('ابعت إيميل تجربة')}</Button>}
+              {msConnected && <Button variant="ghost" className="text-red-600" onClick={disconnect} icon={<Unplug className="size-4.5" />}>{tr('فصل')}</Button>}
+            </div>
+            <p className="text-xs text-gray-500">{tr('كلمة سر مايكروسوفت ما بتوصل للبرنامج. فيك تسحب الإذن بأي وقت من حسابك عند مايكروسوفت.')}</p>
+          </div>
+        )}
+
         {/* 3. address and password */}
-        {pick && !blocked && (
+        {pick && !blocked && !viaMs && (
           <div className="space-y-3.5">
             <div className="text-sm font-bold text-gray-800"><span className="num me-1.5 inline-flex size-5 items-center justify-center rounded-full bg-brand-600 text-[11px] text-white">3</span>{tr('الإيميل وكلمة السر')}</div>
             <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
               <Field label={tr('عنوان الإيميل')}><input className="field" dir="ltr" type="email" autoComplete="username" placeholder={pick === 'gmail' ? 'name@gmail.com' : 'info@firma.de'} value={f.user} onChange={(e) => setF({ ...f, user: e.target.value })} /></Field>
               <Field label={appPw ? tr('كلمة سر التطبيقات') : tr('كلمة السر')} hint={d.hasPassword ? tr('محفوظة — اتركها فاضية إذا ما بدك تغيرها') : appPw ? tr('مش كلمة سر حسابك العادية') : undefined}>
-                <input className="field" dir="ltr" type="password" autoComplete="new-password" value={f.password} onChange={(e) => setF({ ...f, password: e.target.value.replace(appPw ? /\s+/g : /^$/, '') })} placeholder={d.hasPassword ? '••••••••' : appPw ? 'abcd efgh ijkl mnop' : ''} />
+                <PasswordInput autoComplete="new-password" value={f.password} onChange={(e) => setF({ ...f, password: e.target.value.replace(appPw ? /\s+/g : /^$/, '') })} placeholder={d.hasPassword ? '••••••••' : appPw ? 'abcd efgh ijkl mnop' : ''} />
               </Field>
             </div>
             {adv ? (
@@ -989,6 +1049,7 @@ function SubForm({ open, sub, onClose }: { open: boolean; sub: Subscription | nu
 // the server keeps the code for it (MAX_USERS_PER_COMPANY, default 1).
 function Account() {
   const { toast } = useUi();
+  const { owner } = useMe();
   const [pw, setPw] = useState({ current: '', password: '', password2: '' });
   const [busy, setBusy] = useState(false);
 
@@ -1010,12 +1071,13 @@ function Account() {
     <div className="space-y-4">
       <Card className="space-y-3.5 p-4">
         <div className="text-[15px] font-bold">{tr('تغيير كلمة السر')}</div>
-        <Field label={tr('كلمة السر الحالية')}><input className="field" type="password" dir="ltr" autoComplete="current-password" value={pw.current} onChange={(e) => setPw({ ...pw, current: e.target.value })} /></Field>
-        <Field label={tr('كلمة السر الجديدة')} hint={tr('٨ أحرف على الأقل')}><input className="field" type="password" dir="ltr" autoComplete="new-password" value={pw.password} onChange={(e) => setPw({ ...pw, password: e.target.value })} /></Field>
-        <Field label={tr('أعدها')}><input className="field" type="password" dir="ltr" autoComplete="new-password" value={pw.password2} onChange={(e) => setPw({ ...pw, password2: e.target.value })} /></Field>
+        <Field label={tr('كلمة السر الحالية')}><PasswordInput autoComplete="current-password" value={pw.current} onChange={(e) => setPw({ ...pw, current: e.target.value })} /></Field>
+        <Field label={tr('كلمة السر الجديدة')} hint={tr('٨ أحرف على الأقل')}><PasswordInput autoComplete="new-password" value={pw.password} onChange={(e) => setPw({ ...pw, password: e.target.value })} /></Field>
+        <Field label={tr('أعدها')}><PasswordInput autoComplete="new-password" value={pw.password2} onChange={(e) => setPw({ ...pw, password2: e.target.value })} /></Field>
         <Button loading={busy} onClick={changePw} disabled={!pw.current || !pw.password}>{tr('تغيير')}</Button>
       </Card>
-      <DeleteAccountCard />
+      <TwoFactorCard />
+      {owner && <DeleteAccountCard />}
     </div>
   );
 }
@@ -1042,7 +1104,7 @@ function Backup() {
         <div className="font-bold">{tr('بياناتك محمية')}</div>
         <ul className="mt-2 list-inside list-disc space-y-1 text-[15px] leading-relaxed text-gray-600">
           <li>{tr('كل شي محفوظ على الخادم، مو بالموبايل.')}</li>
-          <li>{tr('الخادم بياخد نسخة احتياطية تلقائية كل يوم وبيحتفظ بآخر ٣٠ يوم.')}</li>
+          <li>{tr('الخادم بياخد نسخة احتياطية تلقائية كل يوم وبيحتفظ بآخر ١٤ يوم.')}</li>
           <li>{tr('الفواتير الصادرة محفوظة كملفات PDF ثابتة ما بتتغير.')}</li>
           <li>{tr('الإيصالات المحذوفة بتروح لسلة المحذوفات أول.')}</li>
         </ul>

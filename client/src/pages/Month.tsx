@@ -1,12 +1,9 @@
 import React, { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import {
-  ChevronRight, ChevronLeft, Receipt, ShoppingBag, Repeat, Wallet, Landmark, CheckCircle2, Circle, Download, Share2,
-  AlertTriangle, PackageCheck, Upload, CalendarCheck2, FileText, TrendingUp, TrendingDown, HandCoins, Images, BarChart3, StickyNote, Check, Calculator,
-} from 'lucide-react';
+import { ChevronRight, ChevronLeft, Receipt, ShoppingBag, Repeat, Wallet, Landmark, CheckCircle2, Circle, Download, Share2, AlertTriangle, PackageCheck, Upload, CalendarCheck2, FileText, TrendingUp, TrendingDown, HandCoins, Images, BarChart3, StickyNote, Check, Calculator, Percent, FileSpreadsheet } from 'lucide-react';
 import { api, apiBlob, downloadFrom, shareBlob } from '../lib/api';
-import type { MonthData } from '../lib/types';
+import type { MonthData, Settings, Folder } from '../lib/types';
 import { fmtEur, shiftYm, ymLabel, currentYm, fmtDate, clientName, defaultDateFor, todayIso } from '../lib/format';
 import { captureStore } from '../lib/captureStore';
 import { Button, Card, Loading, ErrorBox, Money, Section, Sheet, cx, useAsync, useUi, Badge } from '../components/ui';
@@ -19,6 +16,8 @@ export default function MonthPage() {
   const nav = useNavigate();
   const qc = useQueryClient();
   const { data, isLoading, error } = useQuery<MonthData>({ queryKey: ['month', ym], queryFn: () => api(`/months/${ym}`) });
+  const settings = useQuery<Settings>({ queryKey: ['settings'], queryFn: () => api('/settings'), staleTime: 60_000 });
+  const german = settings.data?.meta?.country === 'DE';
   const [exportOpen, setExportOpen] = useState(false);
   const { run, busy } = useAsync();
   const docs = useAsync();
@@ -62,11 +61,13 @@ export default function MonthPage() {
   const hasRegister = !!c.register?.active || reg.length > 0;
   const registerFiles = reg.filter((e) => regInfo(e).kind === 'file' && e.files.length).length;
   const subsDone = data.subscriptions.filter((s) => s.entry_id && s.has_file).length;
+  const noReceipts = !!data.hidden?.folders.includes('purchase');
   const checklist = [
-    { ok: c.missingFiles === 0, label: c.missingFiles === 0 ? tr('كل المصاريف إلها إيصال') : tr('{0} مصروف بدون إيصال', [c.missingFiles]), to: firstMissing(data) },
-    ...(data.subscriptions.length ? [{ ok: c.missingSubs === 0, label: tr('إيصالات الاشتراكات {0}/{1}', [subsDone, data.subscriptions.length]), to: '#subs' }] : []),
-    { ok: c.bankStatement, label: c.bankStatement ? tr('كشف الحساب مرفوع') : tr('كشف حساب البنك لسا ما انرفع'), to: c.bankStatement ? `/month/${ym}/bank` : `/entry/new?folder=bank&date=${defaultDateFor(ym)}` },
-    { ok: c.drafts === 0, label: c.drafts === 0 ? tr('ما في فواتير مسودة') : tr('{0} فاتورة مسودة لسا ما صدرت', [c.drafts]), to: '/invoices?tab=draft' },
+    { hide: noReceipts && !!data.hidden?.folders.includes('income'), ok: c.missingFiles === 0, label: c.missingFiles === 0 ? tr('كل المصاريف إلها إيصال') : tr('{0} مصروف بدون إيصال', [c.missingFiles]), to: firstMissing(data) },
+    ...(data.subscriptions.length ? [{ hide: noReceipts, ok: c.missingSubs === 0, label: tr('إيصالات الاشتراكات {0}/{1}', [subsDone, data.subscriptions.length]), to: '#subs' }] : []),
+    { hide: noReceipts, ok: c.bankStatement, label: c.bankStatement ? tr('كشف الحساب مرفوع') : tr('كشف حساب البنك لسا ما انرفع'), to: c.bank?.lines ? `/bank?month=${ym}` : c.bankStatement ? `/month/${ym}/bank` : `/month/${ym}/bank` },
+    ...(c.bank?.missing ? [{ ok: false, label: tr('{0} مصروف بالبنك بدون إيصال', [c.bank.missing]), to: `/bank?month=${ym}` }] : []),
+    { hide: !!data.hidden?.invoices, ok: c.drafts === 0, label: c.drafts === 0 ? tr('ما في فواتير مسودة') : tr('{0} فاتورة مسودة لسا ما صدرت', [c.drafts]), to: '/invoices?tab=draft' },
     // a shop with a register: the month's file from the register for the accountant
     ...(c.register?.enabled ? [{
       ok: c.register.missingDays.length === 0,
@@ -78,21 +79,26 @@ export default function MonthPage() {
       label: registerFiles > 0 ? tr('ملف الكاسة للشهر مرفوع') : tr('ملف الكاسة للشهر لسا ما انرفع'),
       to: registerFiles > 0 ? `/month/${ym}/register` : `/entry/new?folder=register&kind=file&date=${defaultDateFor(ym)}`,
     }] : []),
-  ];
+  ].filter((x) => !('hide' in x && x.hide));
   const done = checklist.filter((x) => x.ok).length;
-  const pct = Math.round((done / checklist.length) * 100);
+  const pct = checklist.length ? Math.round((done / checklist.length) * 100) : 100;
+  // a team member: what the owner did not open for them is not on the page at all
+  const hid = data.hidden;
+  const hiddenFolder = (k: string) => (k === 'invoices' ? !!hid?.invoices && !!hid?.folders.includes('income') : !!hid?.folders.includes(k as Folder));
 
+  const sumOf = (list: { amount_cents: number }[]) => list.reduce((s, e) => s + e.amount_cents, 0);
   const folders = [
-    { key: 'invoices', label: tr('فواتير العملاء'), icon: Receipt, color: 'from-emerald-500 to-emerald-600', count: data.invoices.length + data.entries.income.length, cents: t.income_invoices_cents + t.income_manual_cents, warn: data.entries.income.filter((e) => !e.files.length).length },
-    ...(hasRegister ? [{ key: 'register', label: tr('الكاسة'), icon: Calculator, color: 'from-fuchsia-500 to-pink-600', count: reg.length, cents: t.register_cents || 0,
+    { key: 'invoices', label: tr('فواتير العملاء'), icon: Receipt, color: 'from-emerald-500 to-emerald-600', count: data.invoices.length + data.entries.income.length, cents: data.invoices.reduce((s, i) => s + i.total_cents, 0) + sumOf(data.entries.income), warn: data.entries.income.filter((e) => !e.files.length).length },
+    ...(hasRegister ? [{ key: 'register', label: tr('الكاسة'), icon: Calculator, color: 'from-fuchsia-500 to-pink-600', count: reg.length, cents: sumOf(reg),
       warn: reg.filter((e) => regInfo(e).kind !== 'file' && e.amount_cents > 0 && !e.files.length).length }] : []),
-    { key: 'purchase', label: tr('المشتريات'), icon: ShoppingBag, color: 'from-amber-400 to-orange-500', count: data.entries.purchase.length, cents: t.purchase_cents, warn: data.entries.purchase.filter((e) => !e.files.length).length },
-    { key: 'subscription', label: tr('الاشتراكات'), icon: Repeat, color: 'from-violet-500 to-purple-600', count: data.entries.subscription.length, cents: t.subscription_cents, warn: data.entries.subscription.filter((e) => !e.files.length).length },
-    { key: 'other', label: tr('مصاريف تانية'), icon: Wallet, color: 'from-sky-500 to-blue-600', count: data.entries.other.length, cents: t.other_cents, warn: data.entries.other.filter((e) => !e.files.length).length },
+    { key: 'purchase', label: tr('المشتريات'), icon: ShoppingBag, color: 'from-amber-400 to-orange-500', count: data.entries.purchase.length, cents: sumOf(data.entries.purchase), warn: data.entries.purchase.filter((e) => !e.files.length).length },
+    { key: 'subscription', label: tr('الاشتراكات'), icon: Repeat, color: 'from-violet-500 to-purple-600', count: data.entries.subscription.length, cents: sumOf(data.entries.subscription), warn: data.entries.subscription.filter((e) => !e.files.length).length },
+    { key: 'other', label: tr('مصاريف تانية'), icon: Wallet, color: 'from-sky-500 to-blue-600', count: data.entries.other.length, cents: sumOf(data.entries.other), warn: data.entries.other.filter((e) => !e.files.length).length },
     { key: 'bank', label: tr('كشف البنك'), icon: Landmark, color: 'from-slate-500 to-slate-700', count: data.entries.bank.length, cents: null, warn: 0 },
-    { key: 'loan', label: tr('القروض'), icon: HandCoins, color: 'from-teal-500 to-cyan-600', count: (data.entries.loan || []).length, cents: (data.entries.loan || []).length ? t.loan_received_cents - t.loan_repaid_cents : null, warn: 0 },
+    { key: 'loan', label: tr('القروض'), icon: HandCoins, color: 'from-teal-500 to-cyan-600', count: (data.entries.loan || []).length, cents: (data.entries.loan || []).length ? (data.entries.loan || []).reduce((s, e) => s + (e.loan_kind === 'repaid' ? -1 : 1) * e.amount_cents, 0) : null, warn: 0 },
   ];
 
+  const shownFolders = folders.filter((f) => !hiddenFolder(f.key));
   const toggleDone = () => run(async () => {
     await api(`/months/${ym}/done`, { body: { done: !data.done_at } });
     qc.invalidateQueries({ queryKey: ['month', ym] });
@@ -106,12 +112,15 @@ export default function MonthPage() {
       {isCurrent && <UpcomingCard />}
 
       {/* Totals */}
-      <Card className="relative mb-4 overflow-hidden p-5">
+      {!hid?.totals && <Card className="relative mb-4 overflow-hidden p-5">
         <div className="pointer-events-none absolute -top-16 -start-16 size-44 rounded-full bg-brand-100/60" />
         <div className="relative">
           <div className="flex items-center justify-between gap-2">
             <div className="text-sm font-semibold text-gray-500">{t.profit_cents < 0 ? tr('خسارة هالشهر') : tr('الصافي لهالشهر')}</div>
-            <Link to={`/reports?year=${y}&month=${Number(m)}`} className="group inline-flex items-center gap-1 rounded-full bg-brand-50 px-3 py-1 text-xs font-bold text-brand-700"><BarChart3 className="icon-pop size-3.5" /> {tr('التقرير')}</Link>
+            <span className="flex flex-wrap justify-end gap-1.5">
+              {german && <Link to={`/reports/vat?year=${y}&month=${Number(m)}`} className="group inline-flex items-center gap-1 rounded-full bg-emerald-50 px-3 py-1 text-xs font-bold text-emerald-700"><Percent className="icon-pop size-3.5" /> {tr('كشف الضريبة')}</Link>}
+              <Link to={`/reports?year=${y}&month=${Number(m)}`} className="group inline-flex items-center gap-1 rounded-full bg-brand-50 px-3 py-1 text-xs font-bold text-brand-700"><BarChart3 className="icon-pop size-3.5" /> {tr('التقرير')}</Link>
+            </span>
           </div>
           <Money cents={t.profit_cents} className={cx('mt-1 block text-[34px] font-bold leading-tight', t.profit_cents < 0 ? 'text-red-600' : 'text-gray-900')} />
           <div className="mt-4 grid grid-cols-2 gap-3">
@@ -125,7 +134,7 @@ export default function MonthPage() {
             </div>
           </div>
         </div>
-      </Card>
+      </Card>}
 
       {/* Readiness */}
       <Card className="mb-6 p-5">
@@ -152,8 +161,8 @@ export default function MonthPage() {
         </ul>
         {/* phone: export on its own line, the other two side by side under it; wider screens: one line */}
         <div className="mt-4 grid grid-cols-2 gap-2 sm:flex">
-          <Button block icon={<PackageCheck className="size-5" />} onClick={() => setExportOpen(true)} className="col-span-2 sm:flex-1">{tr('تصدير للمحاسب')}</Button>
-          <Button variant="secondary" loading={docsBusy} onClick={downloadDocs} icon={<Images className="size-5" />} className="min-w-0 sm:shrink-0" title={tr('كل صور وملفات الشهر بملف واحد')}>{tr('المستندات')}</Button>
+          {!hid?.export && <Button block icon={<PackageCheck className="size-5" />} onClick={() => setExportOpen(true)} className="col-span-2 sm:flex-1">{tr('تصدير للمحاسب')}</Button>}
+          {!hid?.export && <Button variant="secondary" loading={docsBusy} onClick={downloadDocs} icon={<Images className="size-5" />} className="min-w-0 sm:shrink-0" title={tr('كل صور وملفات الشهر بملف واحد')}>{tr('المستندات')}</Button>}
           <Button variant={data.done_at ? 'secondary' : 'soft'} loading={busy} onClick={toggleDone} icon={<CalendarCheck2 className="size-5" />} className="min-w-0 sm:shrink-0">
             {data.done_at ? tr('افتح') : tr('مكتمل')}
           </Button>
@@ -165,7 +174,7 @@ export default function MonthPage() {
       {/* Folders */}
       <Section title={tr('مجلدات الشهر')}>
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
-          {folders.map((f) => (
+          {shownFolders.map((f) => (
             <Link key={f.key} to={`/month/${ym}/${f.key}`} className="group card card-hover relative p-4">
               <div className={cx('icon-pop mb-3 flex size-11 items-center justify-center rounded-2xl bg-gradient-to-br text-white shadow-md', f.color)}>
                 <f.icon className="size-5.5" />
@@ -186,7 +195,7 @@ export default function MonthPage() {
       </Section>
 
       {/* Subscriptions checklist */}
-      <Section title={tr('الاشتراكات الثابتة لهالشهر')} action={<Link to="/settings/subscriptions" className="text-sm font-semibold text-brand-600">{tr('إدارة')}</Link>}>
+      {!hid?.folders.includes('subscription') && <Section title={tr('الاشتراكات الثابتة لهالشهر')} action={<Link to="/settings/subscriptions" className="text-sm font-semibold text-brand-600">{tr('إدارة')}</Link>}>
         <div id="subs" className="scroll-mt-4" />
         {data.subscriptions.length === 0 ? (
           <Card className="p-4 text-sm text-gray-600">
@@ -218,7 +227,7 @@ export default function MonthPage() {
             })}
           </Card>
         )}
-      </Section>
+      </Section>}
 
       {/* Open loans */}
       {data.loans.filter((l) => l.remaining_cents > 0).length > 0 && (
@@ -261,7 +270,7 @@ export default function MonthPage() {
         </Section>
       )}
 
-      <ExportSheet open={exportOpen} onClose={() => setExportOpen(false)} data={data} />
+      <ExportSheet open={exportOpen} onClose={() => setExportOpen(false)} data={data} german={german} />
     </div>
   );
 }
@@ -289,8 +298,10 @@ function ProgressRing({ pct, done }: { pct: number; done: boolean }) {
   );
 }
 
-function ExportSheet({ open, onClose, data }: { open: boolean; onClose: () => void; data: MonthData }) {
+function ExportSheet({ open, onClose, data, german }: { open: boolean; onClose: () => void; data: MonthData; german: boolean }) {
   const { run, busy } = useAsync();
+  const datev = useAsync();
+  const downloadDatev = () => datev.run(() => downloadFrom(`/months/${data.ym}/datev`, `EXTF_Buchungsstapel_${data.ym}.csv`), tr('تم تحميل ملف الحجوزات'));
   const { toast } = useUi();
   const qc = useQueryClient();
   const warnings: string[] = [];
@@ -331,6 +342,7 @@ function ExportSheet({ open, onClose, data }: { open: boolean; onClose: () => vo
       <ul className="mt-3 space-y-1.5 rounded-2xl bg-gray-50 p-4 text-sm text-gray-700" dir="ltr">
         <li>📄 00_Monatsuebersicht.pdf</li>
         <li>📊 00_Buchungsliste.csv</li>
+        {german && <li>🧾 00_DATEV / EXTF_Buchungsstapel.csv</li>}
         <li>📁 01_Ausgangsrechnungen <span className="text-gray-400">({data.invoices.length + data.entries.income.length})</span></li>
         <li>📁 02_Einkaeufe <span className="text-gray-400">({data.entries.purchase.length})</span></li>
         <li>📁 03_Abonnements_Fixkosten <span className="text-gray-400">({data.entries.subscription.length})</span></li>
@@ -348,6 +360,13 @@ function ExportSheet({ open, onClose, data }: { open: boolean; onClose: () => vo
           <div className="mb-1 flex items-center gap-1.5 font-bold"><AlertTriangle className="size-4" /> {tr('انتبه قبل ما تبعت')}</div>
           <ul className="list-inside list-disc space-y-0.5">{warnings.map((w) => <li key={w}>{w}</li>)}</ul>
           <div className="mt-1.5 text-xs text-amber-800">{tr('فيك تصدّر هلق كمان، والنواقص مكتوبة بالملخص للمحاسب.')}</div>
+        </div>
+      )}
+      {german && (
+        <div className="group mt-3 flex flex-wrap items-center gap-3 rounded-2xl bg-emerald-50 p-3 text-sm text-emerald-900">
+          <FileSpreadsheet className="icon-pop size-5 shrink-0" />
+          <span className="min-w-0 flex-1">{tr('جواته ملف حجوزات لبرنامج المحاسب: كل فاتورة وإيصال على حسابه.')} <span dir="ltr">DATEV</span></span>
+          <Button size="sm" variant="secondary" loading={datev.busy} onClick={downloadDatev} icon={<Download className="size-4" />}>{tr('هالملف لحاله')}</Button>
         </div>
       )}
       {data.done_at && <Badge tone="green" className="mt-3">{tr('الشهر محدد كمكتمل')}</Badge>}

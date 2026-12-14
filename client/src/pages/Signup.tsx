@@ -7,6 +7,8 @@ import { AuthShell, LegalLinks } from './Login';
 import { countryName, guessCountry, sortedCountries } from '../lib/countries';
 import { deviceZone } from '../lib/format';
 import { tr, lang } from '../lib/i18n';
+import { isNative } from '../lib/native';
+import PasswordInput from '../components/PasswordInput';
 
 const PERKS = [
   tr('فواتير وعروض أسعار بلوغو شركتك'),
@@ -25,7 +27,7 @@ export default function Signup({ onDone }: { onDone: () => void }) {
     e.preventDefault();
     setErr(null);
     if (f.password !== f.password2) return setErr(new Error(tr('كلمتين السر مو متطابقين')));
-    if (!f.acceptTerms) return setErr(new Error(tr('لازم توافق على الشروط وسياسة الخصوصية')));
+    if (!f.acceptTerms) return setErr(new Error(tr('لازم توافق على الشروط وسياسة الخصوصية واتفاقية معالجة البيانات')));
     setBusy(true);
     try {
       await api('/auth/signup', { body: { ...f, hasRegister: f.hasRegister === 'yes', lang, timezone: deviceZone() } });
@@ -58,10 +60,10 @@ export default function Signup({ onDone }: { onDone: () => void }) {
             <input className="field" type="email" dir="ltr" value={f.email} onChange={set('email')} autoComplete="email" required />
           </Field>
           <Field label={tr('كلمة السر')} hint={tr('٨ أحرف على الأقل')}>
-            <input className="field" type="password" dir="ltr" value={f.password} onChange={set('password')} autoComplete="new-password" required minLength={8} />
+            <PasswordInput value={f.password} onChange={set('password')} autoComplete="new-password" required minLength={8} />
           </Field>
           <Field label={tr('أعد كلمة السر')}>
-            <input className="field" type="password" dir="ltr" value={f.password2} onChange={set('password2')} autoComplete="new-password" required />
+            <PasswordInput value={f.password2} onChange={set('password2')} autoComplete="new-password" required />
           </Field>
           <Field label={tr('الدولة اللي الشركة مسجّلة فيها')} hint={tr('منها نسب الضريبة والعملة — فيك تغيّرها بعدين')}>
             <select className="field" value={f.country} onChange={(e) => setF({ ...f, country: e.target.value })}>
@@ -83,7 +85,7 @@ export default function Signup({ onDone }: { onDone: () => void }) {
           <label className="flex items-start gap-2.5 text-sm text-gray-600">
             <input type="checkbox" className="mt-1 size-4 accent-brand-600" checked={f.acceptTerms} onChange={(e) => setF({ ...f, acceptTerms: e.target.checked })} />
             <span>
-              {tr('موافق على')} <Link to="/legal/terms" className="font-semibold text-brand-600 underline">{tr('الشروط')}</Link> {tr('و')} <Link to="/legal/privacy" className="font-semibold text-brand-600 underline">{tr('سياسة الخصوصية')}</Link>
+              {tr('موافق على')} <Link target={isNative() ? undefined : '_blank'} to="/legal/terms" className="font-semibold text-brand-600 underline">{tr('الشروط')}</Link> {tr('و')} <Link target={isNative() ? undefined : '_blank'} to="/legal/privacy" className="font-semibold text-brand-600 underline">{tr('سياسة الخصوصية')}</Link> {tr('و|avv')} <Link target={isNative() ? undefined : '_blank'} to="/legal/avv" className="font-semibold text-brand-600 underline">{tr('اتفاقية معالجة البيانات|signup')}</Link>
             </span>
           </label>
           {err ? <ErrorBox error={err} /> : null}

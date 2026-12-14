@@ -1,13 +1,13 @@
 import React, { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Download, Share2, CheckCircle2, Undo2, PencilLine, Ban, Copy, FileCheck2, ThumbsUp, ThumbsDown, Mail, ArrowLeftRight, Send, FileText, Settings as SettingsIcon, CheckCheck } from 'lucide-react';
+import { Download, Share2, CheckCircle2, Undo2, PencilLine, Ban, Copy, FileCheck2, ThumbsUp, ThumbsDown, Mail, ArrowLeftRight, Send, FileText, Settings as SettingsIcon, CheckCheck, FileCode2, Landmark, AlertTriangle } from 'lucide-react';
 import { api, apiBlob, downloadFrom, shareBlob } from '../lib/api';
 import type { Invoice } from '../lib/types';
 import { clientName, fmtDate, fmtDateTime, statusInfo, todayIso, KIND_LABEL } from '../lib/format';
 import { Rich, Button, Card, Loading, ErrorBox, PageHeader, Badge, Money, useUi, Sheet, Field } from '../components/ui';
 import PdfPreview from '../components/PdfPreview';
-import { tr } from '../lib/i18n';
+import { tr, tServer } from '../lib/i18n';
 
 export default function InvoiceView() {
   const { id } = useParams();
@@ -140,6 +140,35 @@ export default function InvoiceView() {
             <Button variant="secondary" icon={<Share2 className="size-5" />} loading={busy === 'share'} onClick={share}>{tr('مشاركة')}</Button>
             <Button variant="secondary" className="col-span-2" icon={<Mail className="size-5" />} onClick={() => setMailOpen(true)}>{tr('إرسال بالإيميل')}</Button>
           </div>
+
+          {/* E-invoice: the PDF carries its data in the official format; authorities get the same data as XRechnung */}
+          {inv.einvoice && inv.status !== 'draft' && (inv.einvoice.embedded ? (
+            <Card className="group space-y-2.5 border-emerald-200 bg-emerald-50/50 p-4">
+              <div className="flex items-center gap-2.5">
+                <span className="icon-pop flex size-10 shrink-0 items-center justify-center rounded-2xl bg-emerald-600 text-white shadow-[0_8px_18px_-10px_rgb(5_150_105/0.9)]"><FileCode2 className="size-5" /></span>
+                <div className="min-w-0 flex-1">
+                  <div className="font-bold text-emerald-900">{tr('فاتورة إلكترونية ✓')}</div>
+                  <div className="text-xs leading-relaxed text-emerald-800">{tr('ملف PDF نفسه فيه بيانات الفاتورة بالصيغة الرسمية. ابعته متل ما هو.')} <span dir="ltr">ZUGFeRD · EN 16931</span></div>
+                </div>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <Button size="sm" variant="secondary" icon={<Download className="size-4" />} loading={busy === 'xml'} onClick={() => act('xml', () => downloadFrom(`/invoices/${inv.id}/xml`, `${inv.number}.xml`))}>XML</Button>
+                {inv.einvoice.xrechnung && <Button size="sm" variant="secondary" icon={<Landmark className="size-4" />} loading={busy === 'xr'} onClick={() => act('xr', () => downloadFrom(`/invoices/${inv.id}/xml?profile=xrechnung`, `${inv.number}_xrechnung.xml`))}>{tr('لدائرة حكومية')} · XRechnung</Button>}
+              </div>
+              {!inv.einvoice.xrechnung && inv.client?.buyer_reference && inv.einvoice.xrechnungMissing.length > 0 && (
+                <div className="rounded-xl bg-white/70 p-2.5 text-xs leading-relaxed text-amber-900">
+                  <div className="font-bold">{tr('لملف الدوائر الحكومية (XRechnung) ناقص:')}</div>
+                  <ul className="list-inside list-disc">{inv.einvoice.xrechnungMissing.map((m) => <li key={m}>{tServer(m)}</li>)}</ul>
+                </div>
+              )}
+            </Card>
+          ) : (
+            <Card className="space-y-1.5 border-amber-200 bg-amber-50/60 p-4 text-sm leading-relaxed text-amber-900">
+              <div className="flex items-center gap-2 font-bold"><AlertTriangle className="size-4.5" /> {tr('هي PDF عادي، مو فاتورة إلكترونية')}</div>
+              <p>{tr('انصدرت قبل ما تكتمل بيانات الشركة. الفواتير الجاية بتطلع إلكترونية لما تكمّل:')}</p>
+              <Link to="/settings/company" className="font-semibold text-brand-700 underline">{tr('بيانات الشركة')}</Link>
+            </Card>
+          ))}
 
           {inv.kind === 'invoice' && inv.status === 'issued' && (
             <Button variant="success" block size="lg" icon={<CheckCircle2 className="size-5" />} onClick={() => { setPaidDate(todayIso()); setPaidOpen(true); }}>{tr('تم الدفع')}</Button>

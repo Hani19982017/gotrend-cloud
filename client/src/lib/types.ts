@@ -28,10 +28,28 @@ export interface Entry {
   related_id: number | null;
   /** cash register: { kind: 'day', cash_cents, card_cents, other_cents, vat: [{rate, gross_cents}] } or { kind: 'file' } */
   register_json?: string | null;
+  /** the supplier's invoice number */
+  doc_number?: string;
+  /** booking account for the accountant's file, when the folder's usual one does not fit */
+  account?: string | null;
+  /** what was read from a supplier's e-invoice (JSON): number, seller, VAT per rate, payment */
+  einvoice_json?: string | null;
+  /** a service from abroad without VAT on the invoice, the company owes the VAT itself: supplier in the EU / outside */
+  reverse_charge?: 'eu' | 'non_eu' | null;
   created_at: string;
   updated_at: string;
   deleted_at: string | null;
   files: FileInfo[];
+}
+
+/** An e-invoice as the server read it (POST /einvoice/read, and stored with the receipt). */
+export interface EInvoiceData {
+  syntax: 'CII' | 'UBL'; number: string; issueDate: string; dueDate: string; currency: string; creditNote: boolean;
+  seller: { name: string; street: string; zip: string; city: string; country: string; vatId: string; taxNumber: string; email: string };
+  net_cents: number; tax_cents: number; total_cents: number;
+  taxes: { category: string; rate: number; base_cents: number; tax_cents: number }[];
+  lines: { name: string; qty: number; unit: string; price_cents: number; net_cents: number; rate: number }[];
+  payment: { iban: string; bic: string; holder: string; reference: string; terms: string };
 }
 
 export interface Loan {
@@ -81,6 +99,8 @@ export interface Client {
   email: string;
   phone: string;
   vat_id: string;
+  /** routing number of a public authority for e-invoices (Leitweg-ID) */
+  buyer_reference?: string;
   payment_days: number | null;
   language: InvoiceLang;
   notes: string;
@@ -102,6 +122,7 @@ export interface ClientSnapshot {
   country?: string;
   email?: string;
   vat_id?: string;
+  buyer_reference?: string;
 }
 
 export interface InvoiceItem {
@@ -149,6 +170,8 @@ export interface Invoice extends InvoiceListItem {
   related: { id: number; kind: InvoiceKind; number: string | null; issue_date: string } | null;
   cancelledBy: { id: number; number: string; issue_date: string } | null;
   convertedTo: { id: number; number: string | null; status: InvoiceStatus } | null;
+  /** e-invoice (invoices and cancellations): data inside the PDF, XRechnung possible, what is missing for each */
+  einvoice?: { ready: boolean; embedded: boolean; missing: string[]; xrechnung: boolean; xrechnungMissing: string[] } | null;
 }
 
 export interface Subscription {
@@ -180,12 +203,16 @@ export interface MonthData {
   vat: { out: VatLine[]; in: VatLine[] };
   checks: {
     drafts: number; missingFiles: number; missingSubs: number; bankStatement: boolean;
+    /** lines read from uploaded bank statement files, and outgoing ones without a receipt */
+    bank?: { lines: number; missing: number };
     /** a shop with a register: working days without a closing (up to yesterday), Z reports missing, the month's file */
     register: { enabled: boolean; active: boolean; closings: number; missingZ: number; file: boolean; missingDays: string[] } | null;
     /** loans received without their contract */
     loanContracts: number;
   };
   openInvoices: { id: number; number: string; client: ClientSnapshot; issue_date: string; due_date: string; total_cents: number; overdue: boolean }[];
+  /** a team member: what the owner did not open for them */
+  hidden?: { folders: Folder[]; totals: boolean; invoices: boolean; export: boolean };
 }
 
 export interface PeriodTotals {
@@ -221,6 +248,8 @@ export interface Report {
 export interface MailSettingsInfo {
   configured: boolean; user: string; imapHost: string; imapPort: number; smtpHost: string; smtpPort: number;
   fromName: string; signature: string; hasPassword: boolean;
+  /** connected with the owner's sign-in at Microsoft instead of a password */
+  oauth?: 'microsoft' | null;
 }
 /** GET /mail/detect: the provider behind an address and its servers (provider null = only a guess). */
 export interface MailDetect {
@@ -251,6 +280,8 @@ export interface Settings {
   /** shop with a cash register; reminder at reminderAt ('HH:MM') on the given weekdays (0 = Sunday) */
   register: { enabled: boolean; reminder: boolean; reminderAt: string; days: number[] };
   tax: { mode: 'kleinunternehmer' | 'standard'; defaultRate: number; standardSince: string; startYear: number | ''; smallBusinessRef: string };
+  /** booking file for the accountant (Germany): chart of accounts, the accountant's numbers, own standard accounts */
+  datev?: { skr: '03' | '04'; consultant: string; client: string; accounts: { purchase: string; subscription: string; other: string } };
   email: Record<string, string>;
   /** What the app needs to know about the company's country (from the server). */
   meta: {
@@ -291,7 +322,20 @@ export interface User {
   isAdmin?: boolean;
   /** In ADMIN_EMAILS, but the address is not confirmed yet (admin rights only after the e-mail link). */
   adminPending?: boolean;
+  /** areas of the app this person may use (the owner: all of them) */
+  permissions?: Permission[];
+  /** signed up, but the link in the confirmation e-mail was not opened yet */
+  needsVerify?: boolean;
+  /** logs in with a code from an authenticator app as second step */
+  twoFactor?: boolean;
 }
+
+export type Permission = 'receipts' | 'invoices' | 'clients' | 'income' | 'finance' | 'export' | 'documents' | 'reminders' | 'mail' | 'settings';
+
+export interface TeamUser {
+  id: number; name: string; email: string; role: 'owner' | 'member'; permissions: Permission[]; twoFactor: boolean; lang?: string; created_at?: string;
+}
+export interface TeamInfo { max: number; areas: Permission[]; defaults: Permission[]; users: TeamUser[] }
 
 export type Access = 'trial' | 'active' | 'grace' | 'locked';
 
@@ -306,6 +350,8 @@ export interface TenantInfo {
   currentPeriodEnd: string | null;
   cancelAtPeriodEnd: boolean;
   status: string;
+  /** the owner accepted the data-processing agreement in its current version */
+  avvAccepted?: boolean;
 }
 
 export interface Operator {
@@ -321,7 +367,10 @@ export interface Operator {
 export interface AuthState {
   user: User | null;
   tenant: TenantInfo | null;
-  flags: { signup: boolean; billing: boolean; ai: boolean; pushKey: string; appName: string; supportEmail: string; price: string; operator?: Operator };
+  flags: {
+    signup: boolean; billing: boolean; ai: boolean; pushKey: string; appName: string; supportEmail: string; price: string; operator?: Operator;
+    emailVerification?: boolean; maxUsers?: number; microsoftMail?: boolean; avvVersion?: string;
+  };
 }
 
 export type ReminderKind = 'appointment' | 'payment' | 'contract' | 'tax' | 'other';

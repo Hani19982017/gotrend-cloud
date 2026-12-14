@@ -1,9 +1,9 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Camera, Paperclip, Trash2, FileText, X, ExternalLink, Download, Save, CalendarDays, Check, Crop, HandCoins, StickyNote } from 'lucide-react';
+import { Camera, Paperclip, Trash2, FileText, X, ExternalLink, Download, Save, CalendarDays, Check, Crop, HandCoins, StickyNote, FileCode2 } from 'lucide-react';
 import { api, downloadFrom } from '../lib/api';
-import type { Entry, Folder, Loan, PaymentMethod, Subscription, Settings } from '../lib/types';
+import type { EInvoiceData, Entry, Folder, Loan, PaymentMethod, Subscription, Settings } from '../lib/types';
 import { FOLDERS, METHODS, centsToInput, parseAmount, todayIso, ymLabel, folderLabel, fileSize, fmtEur, fmtDate, vatPart, fmtRate, currencySymbol } from '../lib/format';
 import { prepareUpload } from '../lib/image';
 import { captureStore } from '../lib/captureStore';
@@ -25,6 +25,10 @@ type Draft = {
   loan_kind: 'received' | 'repaid';
   due_date: string;
   related_id: string;
+  doc_number: string;
+  /** a service from abroad without VAT on the invoice (the company owes the VAT itself): supplier in the EU / outside */
+  reverse_charge: '' | 'eu' | 'non_eu';
+  account: string;
 };
 
 const isImage = (f: File) => f.type.startsWith('image/') && !/hei[cf]/i.test(f.type);
@@ -56,6 +60,7 @@ export default function EntryPage() {
     loan_kind: sp.get('loan') === 'repaid' ? 'repaid' : 'received',
     due_date: '',
     related_id: sp.get('related') || '',
+    doc_number: '', reverse_charge: '', account: '',
   }));
   // Photos from the camera go through the scanner first; everything else straight into the list
   const [scanQueue, setScanQueue] = useState<File[]>(() => (captureStore.wantsScan() ? captureStore.peek().filter(isImage) : []));
@@ -90,8 +95,9 @@ export default function EntryPage() {
         folder: e.folder, date: e.date, vendor: e.vendor, amount: centsToInput(e.amount_cents), payment_method: e.payment_method, description: e.description,
         notes: e.notes, subscription_id: e.subscription_id ? String(e.subscription_id) : '', vat_rate: e.vat_rate === null || e.vat_rate === undefined ? '' : String(e.vat_rate),
         loan_kind: e.loan_kind === 'repaid' ? 'repaid' : 'received', due_date: e.due_date || '', related_id: e.related_id ? String(e.related_id) : '',
+        doc_number: e.doc_number || '', reverse_charge: e.reverse_charge || '', account: e.account || '',
       });
-      if (e.notes || e.description) setShowMore(true);
+      if (e.notes || e.description || e.doc_number || e.account) setShowMore(true);
     }
   }, [entryQ.data]);
 
@@ -104,6 +110,40 @@ export default function EntryPage() {
   const isIncome = d.folder === 'income';
   const isBank = d.folder === 'bank';
   const isLoan = d.folder === 'loan';
+  const isExpense = ['purchase', 'subscription', 'other'].includes(d.folder);
+  const german = settingsQ.data?.meta?.country === 'DE';
+  // An e-invoice: what the receipt keeps from it, or (new receipt) what was just read from the picked PDF
+  const [readInvoice, setReadInvoice] = useState<EInvoiceData | null>(null);
+  const einvoice = useMemo<EInvoiceData | null>(() => {
+    if (readInvoice) return readInvoice;
+    try { return entryQ.data?.einvoice_json ? JSON.parse(entryQ.data.einvoice_json) : null; } catch { return null; }
+  }, [readInvoice, entryQ.data?.einvoice_json]);
+  // A PDF picked for a new receipt may carry its own data (ZUGFeRD): supplier, number, date, amount and VAT fill
+  // themselves in, exactly as the supplier wrote them. Fields the person already typed stay as they are.
+  const probed = useRef<File | null>(null);
+  useEffect(() => {
+    const pdf = isNew ? newFiles.find((f) => f.type === 'application/pdf') : undefined;
+    if (!pdf || probed.current === pdf || !['purchase', 'subscription', 'other'].includes(d.folder)) return;
+    probed.current = pdf;
+    const form = new FormData();
+    form.append('file', pdf, pdf.name);
+    api<{ einvoice: boolean; fields?: { vendor: string; date: string; description: string; amount_cents: number; vat_rate: number | null; doc_number: string; notes: string; reverse_charge?: 'eu' | 'non_eu' | null }; data?: EInvoiceData }>('/einvoice/read', { form })
+      .then((r) => {
+        if (!r.einvoice || !r.fields || !r.data) return;
+        const f = r.fields;
+        vatTouched.current = true;
+        setReadInvoice(r.data);
+        setD((p) => ({
+          ...p,
+          vendor: p.vendor || f.vendor, date: f.date || p.date, amount: p.amount || centsToInput(f.amount_cents), description: p.description || f.description,
+          notes: p.notes || f.notes, doc_number: p.doc_number || f.doc_number,
+          vat_rate: f.reverse_charge ? '' : f.vat_rate === null ? '' : String(f.vat_rate), reverse_charge: f.reverse_charge || '',
+        }));
+        setShowMore(true);
+        toast(tr('هي فاتورة إلكترونية: عبّينا البيانات من الملف'), 'info');
+      })
+      .catch(() => { /* an ordinary PDF, or the reader is busy: the form stays as it is */ });
+  }, [isNew, newFiles, d.folder, toast]);
   const openLoans = (loansQ.data || []).filter((l) => l.remaining_cents > 0 || String(l.id) === d.related_id);
 
   const onVendor = (v: string) => {
@@ -212,7 +252,10 @@ export default function EntryPage() {
     return {
       folder: d.folder, date: d.date, vendor: d.vendor.trim(), amount, payment_method: d.payment_method, description: d.description, notes: d.notes,
       subscription_id: ['subscription', 'other'].includes(d.folder) && d.subscription_id ? d.subscription_id : '',
-      vat_rate: isBank || isLoan ? '' : d.vat_rate,
+      vat_rate: isBank || isLoan || d.reverse_charge ? '' : d.vat_rate,
+      reverse_charge: isExpense ? d.reverse_charge : '',
+      doc_number: isBank || isLoan ? '' : d.doc_number.trim(),
+      account: isExpense ? d.account.trim() : '',
       loan_kind: isLoan ? d.loan_kind : '',
       due_date: isLoan && d.loan_kind === 'received' ? d.due_date : '',
       related_id: isLoan && d.loan_kind === 'repaid' ? d.related_id : '',
@@ -403,12 +446,32 @@ export default function EntryPage() {
 
         {!isBank && !isLoan && (
           <Field label={tr('ضريبة القيمة المضافة ضمن المبلغ')} group
-            hint={d.vat_rate && vatCents ? tr('منها ضريبة: {0}', [fmtEur(vatCents)]) : tr('إذا الإيصال مكتوب عليه ضريبة (MwSt, VAT, btw, TVA …)')}>
-            <Chips value={d.vat_rate} onChange={(v) => { vatTouched.current = true; set('vat_rate', v); }}
+            hint={d.reverse_charge ? tr('الفاتورة بدون ضريبة لأنها من برّا ألمانيا (مثل Meta أو Google). البرنامج بيحسب ضريبتها بكشف الضريبة وبملف المحاسب.')
+              : d.vat_rate && vatCents ? tr('منها ضريبة: {0}', [fmtEur(vatCents)]) : tr('إذا الإيصال مكتوب عليه ضريبة (MwSt, VAT, btw, TVA …)')}>
+            <Chips value={d.reverse_charge ? `rc:${d.reverse_charge}` : d.vat_rate}
+              onChange={(v) => {
+                vatTouched.current = true;
+                if (v.startsWith('rc:')) setD((p) => ({ ...p, reverse_charge: v.slice(3) as Draft['reverse_charge'], vat_rate: '' }));
+                else setD((p) => ({ ...p, reverse_charge: '', vat_rate: v }));
+              }}
               options={[{ value: '', label: tr('ما في / ما بعرف') },
                 // the rates of the company's country, plus the receipt's own rate if it came from another country's list
-                ...[...rates, ...(d.vat_rate !== '' && !rates.includes(Number(d.vat_rate)) ? [Number(d.vat_rate)] : [])].map((r) => ({ value: String(r), label: fmtRate(r) }))]} />
+                ...[...rates, ...(d.vat_rate !== '' && !rates.includes(Number(d.vat_rate)) ? [Number(d.vat_rate)] : [])].map((r) => ({ value: String(r), label: fmtRate(r) })),
+                // Germany: an invoice from abroad without VAT, for which the company owes the VAT itself (§ 13b UStG)
+                ...(german && isExpense ? [{ value: 'rc:eu', label: tr('من شركة بأوروبا') }, { value: 'rc:non_eu', label: tr('من شركة برّا أوروبا') }] : [])]} />
           </Field>
+        )}
+        {einvoice && (
+          <div className="group rounded-2xl bg-indigo-50 p-3.5 text-sm text-indigo-900 ring-1 ring-indigo-100">
+            <div className="flex items-center gap-2 font-bold"><FileCode2 className="icon-pop size-4.5" /> {tr('فاتورة إلكترونية')} <span className="num font-semibold" dir="ltr">{einvoice.number}</span></div>
+            <div className="mt-1 text-indigo-800">{tr('البيانات مقروءة من الملف نفسه، مو تخمين.')}</div>
+            {einvoice.taxes.filter((x) => x.rate > 0).length > 1 && (
+              <ul className="mt-1.5 space-y-0.5">
+                {einvoice.taxes.filter((x) => x.rate > 0).map((x) => <li key={x.rate}>{fmtRate(x.rate)}: {fmtEur(x.tax_cents)} {tr('ضريبة على')} {fmtEur(x.base_cents)}</li>)}
+              </ul>
+            )}
+            {einvoice.payment?.iban && <div className="mt-1.5" dir="ltr">IBAN {einvoice.payment.iban}</div>}
+          </div>
         )}
 
         {['subscription', 'other'].includes(d.folder) && subs.length > 0 && (
@@ -427,6 +490,16 @@ export default function EntryPage() {
             <Field label={tr('الوصف')} hint={isLoan ? tr('مثلاً: لشراء كاميرا للشركة') : tr('شو اشتريت؟ بيساعد المحاسب')}>
               <input className="field" value={d.description} onChange={(e) => set('description', e.target.value)} placeholder={isLoan ? tr('لشو القرض؟') : tr('مثلاً: شاشة للمكتب')} />
             </Field>
+            {!isBank && !isLoan && (
+              <Field label={isIncome ? tr('رقم الفاتورة') : tr('رقم فاتورة المورّد')} hint={tr('اختياري — بيساعد المحاسب يلاقي الدفعة')}>
+                <input className="field" dir="ltr" value={d.doc_number} onChange={(e) => set('doc_number', e.target.value.slice(0, 60))} />
+              </Field>
+            )}
+            {german && isExpense && !d.reverse_charge && (
+              <Field label={tr('حساب المحاسب')} hint={tr('اختياري — إذا محاسبك عطاك رقم حساب لهالنوع من المصاريف (٤ أرقام)')}>
+                <input className="field" dir="ltr" inputMode="numeric" value={d.account} onChange={(e) => set('account', e.target.value.replace(/\D/g, '').slice(0, 4))} />
+              </Field>
+            )}
             <NotesField value={d.notes} onChange={(v) => set('notes', v)} placeholder={isLoan ? tr('مثلاً: قرض من أخي، لازم يرجع على ٣ دفعات لغاية آخر السنة') : ''} />
           </>
         )}

@@ -10,6 +10,7 @@ import { isNative, nativeAlarmsAllowed, syncNativeAlarms } from '../lib/native';
 import { pushState, disablePush, type PushState } from '../lib/push';
 import { RINGTONES, playRingtone, ringtone, setRingtone, unlockAudio, type RingtoneId } from '../lib/alarm';
 import { stopDeviceNotifications } from '../lib/session';
+import PasswordInput from './PasswordInput';
 
 /** Settings → Notifications: phone alarms / browser push, test, ringtone, morning e-mail. */
 export function NotificationSettings() {
@@ -143,7 +144,7 @@ export function DeleteAccountCard() {
         footer={<Button block variant="danger" loading={busy} disabled={!f.password || f.confirm.trim() !== tr('حذف')} onClick={del}>{tr('احذف كل شي')}</Button>}>
         <div className="space-y-3.5 pt-1">
           <p className="text-sm text-gray-600">{tr('القانون بيطلب تحتفظ بالفواتير والإيصالات لسنين. نزّل نسخة كاملة قبل الحذف.')}</p>
-          <Field label={tr('كلمة السر')}><input className="field" type="password" dir="ltr" autoComplete="current-password" value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} /></Field>
+          <Field label={tr('كلمة السر')}><PasswordInput autoComplete="current-password" value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} /></Field>
           <Field label={tr('اكتب «{0}» للتأكيد', [tr('حذف')])}><input className="field" value={f.confirm} onChange={(e) => setF({ ...f, confirm: e.target.value })} /></Field>
         </div>
       </Sheet>

@@ -4,10 +4,11 @@
 import React from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { ArrowRight } from 'lucide-react';
+import { ArrowRight, Home } from 'lucide-react';
 import { api } from '../lib/api';
 import type { AuthState, Operator } from '../lib/types';
 import { tr } from '../lib/i18n';
+import { isNative } from '../lib/native';
 import { Loading } from '../components/ui';
 
 type Section = { h?: string; p: string[] };
@@ -97,7 +98,7 @@ function terms(o: Operator, app: string, price: string): Section[] {
       'Der Kunde sichert seine Daten regelmäßig über die Exportfunktion.',
     ] },
     { h: '§ 7 Daten und Datenschutz', p: [
-      'Für personenbezogene Daten, die der Kunde in der Software verarbeitet, schließen die Parteien einen Auftragsverarbeitungsvertrag nach Art. 28 DSGVO ab [AVV als Anlage beifügen].',
+      'Für personenbezogene Daten, die der Kunde in der Software verarbeitet, gilt der Vertrag zur Auftragsverarbeitung nach Art. 28 DSGVO (abrufbar unter „AVV“), den der Kunde bei der Registrierung annimmt.',
       'Konten ohne aktives Abonnement, die 3 Monate nicht genutzt wurden, werden archiviert und auf Anfrage wiederhergestellt.',
     ] },
     { h: '§ 8 Haftung', p: [
@@ -108,7 +109,66 @@ function terms(o: Operator, app: string, price: string): Section[] {
   ];
 }
 
-const TITLES: Record<string, string> = { imprint: 'Impressum', privacy: 'Datenschutzerklärung', terms: 'Allgemeine Geschäftsbedingungen (AGB)' };
+/** Data-processing agreement (Art. 28 GDPR) with its two annexes — accepted by the owner at sign-up. A DRAFT like the rest. */
+function avv(o: Operator, app: string, version: string): Section[] {
+  const f = fill(o);
+  return [
+    { p: [`Fassung ${version}. Dieser Vertrag wird zwischen dem Kunden („Verantwortlicher“) und ${f.name}, ${f.address} („Auftragsverarbeiter“) geschlossen. Er kommt mit der Registrierung bzw. mit der Bestätigung im Kundenkonto zustande und ergänzt die Allgemeinen Geschäftsbedingungen.`] },
+    { h: '§ 1 Gegenstand und Dauer', p: [
+      `Der Auftragsverarbeiter stellt dem Verantwortlichen die Software ${app} bereit und verarbeitet dabei personenbezogene Daten im Auftrag und nach Weisung des Verantwortlichen.`,
+      'Der Vertrag gilt für die Dauer des Nutzungsvertrags.',
+    ] },
+    { h: '§ 2 Art und Zweck der Verarbeitung, Daten, betroffene Personen', p: [
+      'Zweck: Speicherung, Anzeige, Auswertung und Export der Buchhaltungs- und Geschäftsunterlagen des Verantwortlichen (Rechnungen, Belege, Kundenverwaltung, Dokumente, Erinnerungen, E-Mails des Firmenpostfachs).',
+      'Arten von Daten: Namen und Kontaktdaten, Rechnungs- und Zahlungsdaten, Vertrags- und Belegdaten, Inhalte hochgeladener Dokumente und E-Mails, Bankverbindungen auf Rechnungen und Belegen. Besondere Kategorien personenbezogener Daten (Art. 9 DSGVO) sind nicht Gegenstand des Auftrags.',
+      'Betroffene Personen: Kunden, Lieferanten, Beschäftigte und sonstige Geschäftskontakte des Verantwortlichen.',
+    ] },
+    { h: '§ 3 Weisungen', p: [
+      'Der Auftragsverarbeiter verarbeitet die Daten ausschließlich nach dokumentierter Weisung des Verantwortlichen. Die Nutzung der Funktionen der Software gilt als Weisung. Hält der Auftragsverarbeiter eine Weisung für rechtswidrig, weist er den Verantwortlichen unverzüglich darauf hin.',
+    ] },
+    { h: '§ 4 Pflichten des Auftragsverarbeiters', p: [
+      'Vertraulichkeit: Alle zur Verarbeitung befugten Personen sind zur Vertraulichkeit verpflichtet.',
+      'Sicherheit: Der Auftragsverarbeiter trifft die in Anlage 2 beschriebenen technischen und organisatorischen Maßnahmen nach Art. 32 DSGVO und entwickelt sie weiter; das Schutzniveau darf dabei nicht sinken.',
+      'Unterstützung: Er unterstützt den Verantwortlichen bei der Erfüllung der Rechte betroffener Personen (Auskunft, Berichtigung, Löschung, Datenübertragbarkeit) sowie bei Datenschutz-Folgenabschätzungen und Meldepflichten.',
+      'Datenschutzverletzungen meldet er dem Verantwortlichen unverzüglich, nachdem sie ihm bekannt geworden sind, mit den Angaben nach Art. 33 Abs. 3 DSGVO, soweit verfügbar.',
+      'Nach Ende des Vertrags löscht er alle Daten des Verantwortlichen; der Verantwortliche kann sie vorher vollständig exportieren (Einstellungen → Datensicherung). Sicherungskopien werden innerhalb von 14 Tagen überschrieben.',
+    ] },
+    { h: '§ 5 Unterauftragsverarbeiter', p: [
+      'Der Verantwortliche stimmt dem Einsatz der in Anlage 1 genannten Unterauftragsverarbeiter zu.',
+      'Über die Hinzuziehung oder den Austausch eines Unterauftragsverarbeiters informiert der Auftragsverarbeiter mindestens 30 Tage vorher per E-Mail. Der Verantwortliche kann aus wichtigem Grund widersprechen; kann keine Lösung gefunden werden, darf er zum Zeitpunkt der Änderung kündigen.',
+      'Unterauftragsverarbeitern werden dieselben Datenschutzpflichten auferlegt wie in diesem Vertrag.',
+    ] },
+    { h: '§ 6 Übermittlung in Drittländer', p: [
+      'Die Daten werden in einem Rechenzentrum in der Europäischen Union (Frankfurt am Main) gespeichert. Soweit Unterauftragsverarbeiter ihren Sitz in den USA haben, erfolgt die Übermittlung auf Grundlage des EU-U.S. Data Privacy Framework oder der EU-Standardvertragsklauseln.',
+    ] },
+    { h: '§ 7 Nachweise und Kontrollen', p: [
+      'Der Auftragsverarbeiter stellt dem Verantwortlichen auf Anfrage alle Informationen zur Verfügung, die zum Nachweis der Einhaltung dieses Vertrags erforderlich sind, und ermöglicht Überprüfungen nach angemessener Vorankündigung, vorrangig durch Vorlage von Unterlagen und Auskünften.',
+    ] },
+    { h: '§ 8 Haftung und Schlussbestimmungen', p: [
+      'Für die Haftung gelten die Regelungen der Allgemeinen Geschäftsbedingungen und Art. 82 DSGVO. Bei Widersprüchen zwischen diesem Vertrag und den Allgemeinen Geschäftsbedingungen geht dieser Vertrag in Fragen des Datenschutzes vor. Es gilt deutsches Recht.',
+    ] },
+    { h: 'Anlage 1 – Unterauftragsverarbeiter', p: [
+      'Render Services, Inc., USA – Hosting der Anwendung und der Datenbanken, Rechenzentrum Frankfurt am Main.',
+      'Stripe Payments Europe, Ltd., Irland – Abrechnung des Abonnements (nur Konto- und Zahlungsdaten des Kunden selbst, keine Buchhaltungsinhalte).',
+      'Anthropic, PBC, USA – KI-Funktionen (Lesen, Übersetzen und Erklären von Dokumenten); nur für Dokumente, die der Kunde ausdrücklich an die KI gibt. Keine Verwendung zum Training von Modellen.',
+      'E-Mail-Versand von Systemnachrichten (Bestätigungs- und Passwort-Links, Benachrichtigungen): [E-Mail-Dienstleister eintragen].',
+      'Push-Benachrichtigungen: Push-Dienste des jeweiligen Browsers oder Betriebssystems (Apple, Google, Mozilla); übertragen werden nur Titel und Text der Erinnerung.',
+      'Verbindet der Kunde sein Firmenpostfach, ruft die Software die E-Mails direkt beim E-Mail-Anbieter des Kunden ab; dieser ist kein Unterauftragsverarbeiter des Anbieters.',
+    ] },
+    { h: 'Anlage 2 – Technische und organisatorische Maßnahmen', p: [
+      'Trennung: Jedes Unternehmen hat eine eigene Datenbank und eigene Dateiordner; jede Anfrage wird fest dem Unternehmen des angemeldeten Nutzers zugeordnet.',
+      'Zugang: Anmeldung mit E-Mail-Adresse und Passwort (nur als bcrypt-Hash gespeichert), Bestätigung der E-Mail-Adresse bei der Registrierung, optionale Zwei-Faktor-Anmeldung mit Authenticator-App, automatische Abmeldung nach 14 Tagen ohne Nutzung, Begrenzung von Anmeldeversuchen und Anfragen.',
+      'Berechtigungen: Der Inhaber legt für jede weitere Person fest, welche Bereiche sie sehen darf (z. B. Belege ohne Einnahmen und Auswertungen); der Server prüft jede Anfrage.',
+      'Übertragung: ausschließlich verschlüsselt (TLS). Zugangsdaten zu E-Mail-Postfächern werden zusätzlich verschlüsselt gespeichert (AES-256-GCM).',
+      'Eingabekontrolle: Änderungsprotokoll im Kundenkonto (wer hat was wann geändert); ausgestellte Rechnungen sind unveränderlich gespeichert.',
+      'Verfügbarkeit: tägliche Sicherung mit 14 Tagen Aufbewahrung, vollständiger Export und Wiederherstellung durch den Kunden, Überwachung von Fehlern und Speicherplatz mit Alarmierung des Betreibers.',
+      'Schutz vor Schadinhalten: hochgeladene Dateien werden auf ihren tatsächlichen Typ geprüft; E-Mails und XML-Dateien werden ohne aktive Inhalte verarbeitet.',
+      'Organisation: Zugriff des Betreibers auf Kundendaten nur zur Fehlerbehebung und auf Anfrage des Kunden.',
+    ] },
+  ];
+}
+
+const TITLES: Record<string, string> = { imprint: 'Impressum', privacy: 'Datenschutzerklärung', terms: 'Allgemeine Geschäftsbedingungen (AGB)', avv: 'Vertrag zur Auftragsverarbeitung (AVV)' };
 
 export default function LegalPage() {
   const { page = 'imprint' } = useParams();
@@ -116,14 +176,21 @@ export default function LegalPage() {
   if (q.isLoading) return <Loading />;
   const op: Operator = q.data?.flags?.operator || { name: '', address: '', email: '', phone: '', representative: '', register: '', vatId: '' };
   const app = q.data?.flags?.appName || 'NIVO SMART';
-  const sections = page === 'privacy' ? privacy(op, app) : page === 'terms' ? terms(op, app, q.data?.flags?.price || '99 €') : imprint(op, app);
+  const sections = page === 'privacy' ? privacy(op, app) : page === 'terms' ? terms(op, app, q.data?.flags?.price || '99 €')
+    : page === 'avv' ? avv(op, app, q.data?.flags?.avvVersion || '') : imprint(op, app);
   return (
     <div className="mx-auto max-w-2xl px-5 py-8 pt-[max(2rem,env(safe-area-inset-top))]" dir="ltr" lang="de">
-      <Link to={q.data?.user ? '/settings' : '/login'} className="mb-6 inline-flex items-center gap-1.5 text-sm font-semibold text-brand-600">
-        <ArrowRight className="size-4 rotate-180" /> {tr('رجوع')}
-      </Link>
+      {q.data?.user || isNative() ? (
+        <Link to={q.data?.user ? '/settings' : '/login'} className="mb-6 inline-flex items-center gap-1.5 text-sm font-semibold text-brand-600">
+          <ArrowRight className="size-4 rotate-180" /> {tr('رجوع')}
+        </Link>
+      ) : (
+        <Link to="/" className="group mb-6 inline-flex items-center gap-1.5 text-sm font-semibold text-brand-600">
+          <Home className="icon-pop size-4" /> {tr('الرئيسية')}
+        </Link>
+      )}
       <h1 className="mb-1 text-2xl font-bold">{TITLES[page] || TITLES.imprint}</h1>
-      <p className="mb-6 text-sm text-gray-500" dir="rtl">{tr('النص الألماني هو النص المعتمد.')}</p>
+      <p className="mb-6 text-sm text-gray-500" dir="auto">{tr('النص الألماني هو النص المعتمد.')}</p>
       {sections.map((s, i) => (
         <section key={i} className="mb-5">
           {s.h && <h2 className="mb-1.5 font-bold text-gray-900">{s.h}</h2>}

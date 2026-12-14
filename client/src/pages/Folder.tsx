@@ -10,12 +10,16 @@ import EntryRow from '../components/EntryRow';
 import { useCapture } from '../components/Layout';
 import { tr } from '../lib/i18n';
 import { useCamera } from '../lib/camera';
+import { useBankUpload } from './Bank';
+import { useMe } from '../lib/perm';
 
 export default function FolderPage() {
   const { ym = '', folder = 'purchase' } = useParams();
   const nav = useNavigate();
   const capture = useCapture();
   const camera = useCamera();
+  const bankUpload = useBankUpload();
+  const me = useMe();
   const { data, isLoading, error } = useQuery<MonthData>({ queryKey: ['month', ym], queryFn: () => api(`/months/${ym}`) });
 
   const isInvoices = folder === 'invoices';
@@ -144,6 +148,19 @@ export default function FolderPage() {
         <input id="gt-cam-folder" type="file" accept="image/*" capture="environment" className="hidden"
           onChange={(e) => { const f = Array.from(e.target.files || []); e.target.value = ''; if (f.length) capture.openWithFiles(f, { folder }, { scan: true }); }} />
       </div>
+      {folder === 'bank' && me.can('finance') && (
+        <Card className="mb-4 flex flex-col gap-3 p-4 sm:flex-row sm:items-center">
+          {bankUpload.input}
+          <div className="min-w-0 flex-1">
+            <div className="font-bold text-gray-900">{tr('خلّي البرنامج يقرا الكشف')}</div>
+            <p className="text-[13px] leading-relaxed text-gray-500">{tr('ارفع ملف CSV أو CAMT أو MT940 من البنك أونلاين: بتنعلّم الفواتير المدفوعة لحالها وبتشوف أي مصروف ناقصو إيصال.')}</p>
+          </div>
+          <div className="flex shrink-0 gap-2">
+            <Button size="sm" icon={<FileSpreadsheet className="size-4" />} onClick={bankUpload.open}>{tr('ارفع ملف الكشف')}</Button>
+            {(data.checks.bank?.lines || 0) > 0 && <Button size="sm" variant="secondary" onClick={() => nav(`/bank?month=${ym}`)}>{tr('الحركات')}</Button>}
+          </div>
+        </Card>
+      )}
       {list.length === 0 ? (
         <Card><Empty icon={<FolderOpen className="size-6" />} title={tr('المجلد فاضي')} text={folder === 'loan' ? tr('سجّل هون المصاري اللي استلفتها للشركة أو رجّعتها، مع موعد الرجوع.') : tr('ارفع أول إيصال لهالشهر.')} /></Card>
       ) : (

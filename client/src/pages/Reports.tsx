@@ -3,7 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { ChevronLeft, ChevronRight, Download, TrendingUp, TrendingDown, Receipt, Percent, HandCoins, Users, Store, ArrowUpRight, ArrowDownRight, ShieldCheck, AlertTriangle } from 'lucide-react';
 import { api, downloadFrom } from '../lib/api';
-import type { Report } from '../lib/types';
+import type { Report, Settings } from '../lib/types';
 import { MONTHS_AR, fmtEur, fmtDate, currentYm, todayIso } from '../lib/format';
 import { Button, Card, ErrorBox, Loading, Money, PageHeader, Section, Segmented, cx, useAsync } from '../components/ui';
 import { tr } from '../lib/i18n';
@@ -19,6 +19,8 @@ export default function ReportsPage() {
   const mode: 'month' | 'year' = month ? 'month' : 'year';
   const q = useQuery<Report>({ queryKey: ['reports', year, month], queryFn: () => api(`/reports?year=${year}${month ? `&month=${month}` : ''}`) });
   const pdf = useAsync();
+  const settings = useQuery<Settings>({ queryKey: ['settings'], queryFn: () => api('/settings'), staleTime: 60_000 });
+  const german = settings.data?.meta?.country === 'DE';
 
   const go = (y: number, m: number | null) => setSp(m ? { year: String(y), month: String(m) } : { year: String(y) }, { replace: true });
   const setMode = (v: 'month' | 'year') => go(year, v === 'month' ? (month || (year === Number(now.slice(0, 4)) ? Number(now.slice(5, 7)) : 12)) : null);
@@ -29,7 +31,10 @@ export default function ReportsPage() {
   return (
     <div className="animate-fade-up">
       <PageHeader title={tr('التقارير')} subtitle={tr('الدخل والمصاريف والربح والضريبة')}
-        actions={<Button size="sm" variant="secondary" loading={pdf.busy} onClick={downloadPdf} icon={<Download className="size-4" />}>PDF</Button>} />
+        actions={<span className="flex gap-2">
+          {german && <Link to={`/reports/vat?year=${year}${month ? `&month=${month}` : ''}`} className="group inline-flex h-9 items-center gap-1.5 rounded-xl bg-emerald-50 px-3 text-sm font-bold text-emerald-700 transition hover:bg-emerald-100"><Percent className="icon-pop size-4" /> {tr('كشف الضريبة')}</Link>}
+          <Button size="sm" variant="secondary" loading={pdf.busy} onClick={downloadPdf} icon={<Download className="size-4" />}>PDF</Button>
+        </span>} />
 
       <div className="mb-4 flex flex-wrap items-center gap-2">
         <Segmented size="sm" value={mode} onChange={setMode} options={[{ value: 'month', label: tr('شهري') }, { value: 'year', label: tr('سنوي') }]} />

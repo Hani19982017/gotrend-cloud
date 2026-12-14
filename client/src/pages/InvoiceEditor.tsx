@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Plus, Trash2, ChevronUp, ChevronDown, Eye, Save, Send, UserPlus, Search, Building2, Check, CalendarRange } from 'lucide-react';
+import { Plus, Trash2, ChevronUp, ChevronDown, Eye, Save, Send, UserPlus, Search, Building2, Check, CalendarRange, FileCode2 } from 'lucide-react';
 import { api, apiBlob } from '../lib/api';
 import type { Client, Invoice, InvoiceKind, Settings, InvoiceLang } from '../lib/types';
 import { parseAmount, todayIso, fmtEur, clientName, ymRange, shiftYm, KIND_LABEL, fmtRate, currencySymbol } from '../lib/format';
@@ -433,6 +433,9 @@ export default function InvoiceEditor() {
     </div>
   );
 
+  const co = settingsQ.data?.company;
+  const kindIsInvoice = f.kind === 'invoice';
+  const eMissing = !!co && (!co.zip?.trim() || !co.city?.trim() || (!co.vatId?.trim() && !co.taxNumber?.trim()));
   return (
     <div className="animate-fade-up lg:-me-4">
       <PageHeader back="/invoices" title={isNew ? (f.kind === 'quote' ? tr('عرض سعر جديد') : tr('فاتورة جديدة')) : tr('تعديل {0} (مسودة)', [KIND_LABEL[f.kind]])}
@@ -442,6 +445,13 @@ export default function InvoiceEditor() {
       <div className="lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(0,500px)] lg:gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(0,560px)]">
         <div>
           {formCol}
+          {/* an invoice goes out as an e-invoice (data inside the PDF) once the company's own data is complete */}
+          {kindIsInvoice && eMissing && (
+            <Link to="/settings/company" className="group mt-4 flex items-start gap-3 rounded-2xl bg-amber-50 p-3.5 text-sm leading-relaxed text-amber-900 ring-1 ring-amber-200">
+              <FileCode2 className="icon-pop mt-0.5 size-5 shrink-0" />
+              <span><b>{tr('لتطلع فاتورة إلكترونية بالصيغة الرسمية')}</b> {tr('كمّل بيانات الشركة: العنوان (الرمز البريدي والمدينة) والرقم الضريبي.')} <span className="font-semibold text-brand-700 underline">{tr('كمّلها هلق')}</span></span>
+            </Link>
+          )}
       {/* Action bar */}
           <div className="safe-bottom sticky bottom-[calc(4.6rem+env(safe-area-inset-bottom))] z-30 mt-5 lg:bottom-4">
             <div className="flex gap-2 rounded-[1.4rem] bg-white/95 p-2 shadow-[var(--shadow-lift)] ring-1 ring-gray-200 backdrop-blur">

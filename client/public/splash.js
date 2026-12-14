@@ -8,13 +8,29 @@
   var logo = document.getElementById('nv-splash-logo');
   var slogan = document.getElementById('nv-slogan');
   var started = 0, ready = 0, gone = false, quick = false;
+  // German for those who chose it — and, on the front page, for every visitor whose browser is not Arabic
+  // (the same rule as the marketing page itself, see pages/Landing.tsx)
+  var german = false;
+  // the front page in a browser (not the phone app), and whether the app was ever used in this browser
+  var front = location.pathname === '/' && !(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
+  var visitor = false;
   try {
-    if (localStorage.getItem('gt-lang') === 'de') {
-      slogan.textContent = 'Ihr Unternehmen. Ihre Belege. Ihre Buchhaltung – alles an einem Ort.';
-      slogan.setAttribute('dir', 'ltr');
+    var saved = localStorage.getItem('gt-lang');
+    german = saved === 'de';
+    visitor = front && !localStorage.getItem('gt-currency');
+    if (!saved && front) {
+      var langs = [navigator.language].concat(navigator.languages || []).join(',').toLowerCase();
+      german = !/(^|,)ar/.test(langs);
     }
   } catch (e) {}
-  try { quick = sessionStorage.getItem('nv-intro') === '1'; sessionStorage.setItem('nv-intro', '1'); } catch (e) {}
+  if (german) {
+    slogan.textContent = 'Ihr Unternehmen. Ihre Belege. Ihre Buchhaltung – alles an einem Ort.';
+    slogan.setAttribute('dir', 'ltr');
+  }
+  // A new visitor on the front page is not kept waiting for the opening: the marketing page shows as soon as it is
+  // there (the opening then plays the first time the app itself is loaded).
+  if (visitor) quick = true;
+  else { try { quick = sessionStorage.getItem('nv-intro') === '1'; sessionStorage.setItem('nv-intro', '1'); } catch (e) {} }
   if (quick) logo.className = 'nv-logo nv-loading';
   function hideNative() {
     try { var C = window.Capacitor; if (C && C.Plugins && C.Plugins.SplashScreen) C.Plugins.SplashScreen.hide(); } catch (e) {}

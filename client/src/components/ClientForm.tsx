@@ -6,7 +6,7 @@ import { Button, Field, Sheet, Segmented, useUi } from './ui';
 import { tr } from '../lib/i18n';
 import { langName, sortedLangs } from '../lib/countries';
 
-const EMPTY = { company: '', contact: '', street: '', zip: '', city: '', country: 'Deutschland', email: '', phone: '', vat_id: '', payment_days: '', language: 'de' as InvoiceLang, notes: '' };
+const EMPTY = { company: '', contact: '', street: '', zip: '', city: '', country: 'Deutschland', email: '', phone: '', vat_id: '', buyer_reference: '', payment_days: '', language: 'de' as InvoiceLang, notes: '' };
 
 export default function ClientForm({ open, onClose, client, onSaved }: { open: boolean; onClose: () => void; client?: Client | null; onSaved?: (id: number) => void }) {
   // a new customer starts in the company's own country and invoice language
@@ -22,7 +22,7 @@ export default function ClientForm({ open, onClose, client, onSaved }: { open: b
     if (!open) return;
     setF(client ? {
       company: client.company, contact: client.contact, street: client.street, zip: client.zip, city: client.city, country: client.country || 'Deutschland',
-      email: client.email, phone: client.phone, vat_id: client.vat_id, payment_days: client.payment_days == null ? '' : String(client.payment_days), language: client.language, notes: client.notes,
+      email: client.email, phone: client.phone, vat_id: client.vat_id, buyer_reference: client.buyer_reference || '', payment_days: client.payment_days == null ? '' : String(client.payment_days), language: client.language, notes: client.notes,
     } : empty);
   }, [open, client]);
 
@@ -64,6 +64,11 @@ export default function ClientForm({ open, onClose, client, onSaved }: { open: b
         <Field label={tr('الهاتف')}><input className="field" dir="ltr" type="tel" value={f.phone} onChange={set('phone')} /></Field>
         <Field label={tr('الرقم الضريبي للعميل')} hint={tr('مهم إذا العميل شركة بدولة أوروبية تانية')}><input className="field" dir="ltr" value={f.vat_id} onChange={set('vat_id')} placeholder={sd?.meta?.vatExample || 'DE123456789'} /></Field>
         <Field label={tr('مهلة الدفع (أيام)')} hint={tr('فاضي = الافتراضي من الإعدادات')}><input className="field num" inputMode="numeric" value={f.payment_days} onChange={set('payment_days')} placeholder="14" /></Field>
+        {(sd?.meta?.country === 'DE' || f.buyer_reference) && (
+          <Field label={tr('رقم التوجيه (للدوائر الحكومية بس)')} hint={<span>{tr('إذا العميل بلدية أو دائرة حكومية بيعطيك هالرقم لتبعتله فاتورة إلكترونية.')} <span dir="ltr">Leitweg-ID</span></span>} className="sm:col-span-2">
+            <input className="field" dir="ltr" value={f.buyer_reference} onChange={set('buyer_reference')} placeholder="04011000-12345-06" />
+          </Field>
+        )}
         <Field label={tr('لغة الفواتير')} className="sm:col-span-2" group>
           <select className="field" value={f.language} onChange={(e) => setF({ ...f, language: e.target.value })}>
             {sortedLangs(sd?.meta?.langs).map((l) => <option key={l} value={l}>{langName(l)}</option>)}
