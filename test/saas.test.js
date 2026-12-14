@@ -121,7 +121,7 @@ before(async () => {
       ...process.env, PORT: String(PORT), DATA_DIR: DATA, NO_JOBS: '1', APP_URL: BASE, ADMIN_EMAILS: 'boss@gotrend.test,ops@gotrend.test',
       STRIPE_SECRET_KEY: 'sk_test_fake', STRIPE_PRICE_ID: 'price_99', STRIPE_WEBHOOK_SECRET: WHSEC,
       STRIPE_API_HOST: '127.0.0.1', STRIPE_API_PORT: String(STRIPE_PORT), STRIPE_API_PROTOCOL: 'http',
-      ANTHROPIC_API_KEY: 'test-key', ANTHROPIC_BASE_URL: `http://127.0.0.1:${AI_PORT}`, AUTH_RATE_LIMIT: '100', MAX_USERS_PER_COMPANY: '10',
+      ANTHROPIC_API_KEY: 'test-key', ANTHROPIC_BASE_URL: `http://127.0.0.1:${AI_PORT}`, AUTH_RATE_LIMIT: '100', MAX_USERS_PER_COMPANY: '10', API_RATE_LIMIT: '100000',
     },
     stdio: 'pipe',
   });
@@ -164,7 +164,7 @@ test('two companies never see each other’s data', async () => {
   r = await api('B', 'GET', '/api/settings');
   assert.equal(r.data.company.name, 'Firma B');
   r = await api('B', 'GET', '/api/auth/users');
-  assert.deepEqual(r.data.map((u) => u.email), ['kunde@firma.test']);
+  assert.deepEqual(r.data.users.map((u) => u.email), ['kunde@firma.test']);
   assert.ok(fs.existsSync(path.join(DATA, 'tenants', '1', 'gotrend.db')) && fs.existsSync(path.join(DATA, 'tenants', '2', 'gotrend.db')));
   r = await api('B', 'GET', '/api/admin/overview');
   assert.equal(r.status, 403, 'only admins');

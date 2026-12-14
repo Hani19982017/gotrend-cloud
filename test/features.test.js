@@ -94,7 +94,7 @@ const mailLibs = await Promise.all([import('imapkit'), import('smtp-server')]).c
 
 before(async () => {
   createOldDatabase();
-  proc = spawn(process.execPath, ['server/index.js'], { env: { ...process.env, PORT: String(PORT), DATA_DIR: DATA, LEGACY_IMPORT_EMAIL: 'hani@go-trend.test', LEGACY_IMPORT_COMPANY: 'Go Trend Marketing Agency', LEGACY_IMPORT_NAME: 'Hani', MAIL_ALLOW_PRIVATE: '1', NO_JOBS: '1' }, stdio: 'pipe' });
+  proc = spawn(process.execPath, ['server/index.js'], { env: { ...process.env, PORT: String(PORT), DATA_DIR: DATA, LEGACY_IMPORT_EMAIL: 'hani@go-trend.test', LEGACY_IMPORT_COMPANY: 'Go Trend Marketing Agency', LEGACY_IMPORT_NAME: 'Hani', MAIL_ALLOW_PRIVATE: '1', NO_JOBS: '1', API_RATE_LIMIT: '100000' }, stdio: 'pipe' });
   proc.stderr.on('data', (d) => process.stderr.write(d));
   if (mailLibs) {
     const [{ default: imapkit }, { SMTPServer }] = mailLibs;
@@ -460,6 +460,30 @@ test('company mailbox: connect, read safely, send the invoice with PDF, copy in 
   assert.equal(sent.length, 2, 'copies in Sent');
   assert.ok(sent.includes('Re: Anfrage Kampagne'));
   assert.ok(sent.some((x) => x.startsWith('Rechnung RE-2026-0001')));
+
+  // a payment reminder goes out from the company's mailbox with the letter and the invoice attached
+  const past = (n) => new Date(Date.now() - n * 86400_000).toISOString().slice(0, 10);
+  r = await api('POST', '/api/invoices', { client_id: clientId, issue_date: past(40), due_date: past(30), items: [{ description: 'Beratung', qty: 2, price: 150 }] });
+  const late = r.data.id;
+  const lateNo = (await api('POST', `/api/invoices/${late}/issue`)).data.number;
+  r = await api('GET', `/api/dunning/invoice/${late}`);
+  assert.equal(r.data.mailReady, true);
+  r = await api('POST', `/api/dunning/invoice/${late}`, { level: 1, send: true, ...r.data.mail });
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  assert.deepEqual(r.data.sent.to, ['lena@kunde.test']);
+  assert.ok(r.data.dunning.sent_at, 'marked as sent');
+  const dmail = received.at(-1).raw;
+  assert.match(dmail, /Zahlungserinnerung/);
+  assert.equal((dmail.match(/Content-Type: application\/pdf/g) || []).length, 2, 'the letter and the invoice');
+  assert.ok(dmail.includes(lateNo));
+  // a recurring invoice with automatic sending: issued and sent in one go
+  const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Berlin' }).format(new Date());
+  r = await api('POST', '/api/recurring', { client_id: clientId, interval: 'monthly', next_date: today, auto_send: true, items: [{ description: 'Social Media Betreuung', qty: 1, price: 300 }] });
+  r = await api('POST', `/api/recurring/${r.data.id}/run`);
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  assert.equal(r.data.sent, true, JSON.stringify(r.data));
+  assert.match(received.at(-1).raw, new RegExp(r.data.number));
+  assert.equal((await api('GET', `/api/invoices/${r.data.invoiceId}/email`)).data.history.length, 1);
 
   r = await api('POST', '/api/mail/trash', { folder: 'INBOX', uid });
   assert.equal(r.status, 200);

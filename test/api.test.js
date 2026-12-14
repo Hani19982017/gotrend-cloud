@@ -31,7 +31,7 @@ const JPEG = Buffer.from('/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP////////////////////
 const PDF = Buffer.from('%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj 2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj 3 0 obj<</Type/Page/MediaBox[0 0 3 3]>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF');
 
 before(async () => {
-  proc = spawn(process.execPath, ['server/index.js'], { env: { ...process.env, PORT: String(PORT), DATA_DIR: DATA, NO_JOBS: '1' }, stdio: 'pipe' });
+  proc = spawn(process.execPath, ['server/index.js'], { env: { ...process.env, PORT: String(PORT), DATA_DIR: DATA, NO_JOBS: '1', API_RATE_LIMIT: '100000' }, stdio: 'pipe' });
   proc.stderr.on('data', (d) => process.stderr.write(d));
   for (let i = 0; i < 300; i++) {
     try { const r = await fetch(`${BASE}/api/health`); if (r.ok) return; } catch { /* wait */ }
@@ -68,8 +68,13 @@ test('auth: sign-up creates a company with a trial, then login works, CSRF enfor
   assert.equal(r.status, 401);
   r = await api('POST', '/api/auth/login', { email: 'A@B.de', password: 'geheim123' });
   assert.equal(r.status, 200);
+  // the owner plus two team members; a fourth person is refused
   r = await api('POST', '/api/auth/users', { name: 'Zweite Person', email: 'z@b.de', password: 'geheim123' });
-  assert.equal(r.status, 400, 'for now one person per company');
+  assert.equal(r.status, 200, 'a second person');
+  r = await api('POST', '/api/auth/users', { name: 'Dritte Person', email: 'z3@b.de', password: 'geheim123' });
+  assert.equal(r.status, 200, 'a third person');
+  r = await api('POST', '/api/auth/users', { name: 'Vierte Person', email: 'z4@b.de', password: 'geheim123' });
+  assert.equal(r.status, 400, 'three people per company');
   const noCsrf = await fetch(`${BASE}/api/clients`, { method: 'POST', headers: { cookie, 'content-type': 'application/json' }, body: '{}' });
   assert.equal(noCsrf.status, 403);
 });
