@@ -1,13 +1,15 @@
 import React, { useEffect, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Download, Share2, CheckCircle2, Undo2, PencilLine, Ban, Copy, FileCheck2, ThumbsUp, ThumbsDown, Mail, ArrowLeftRight, Send, FileText, Settings as SettingsIcon, CheckCheck, FileCode2, Landmark, AlertTriangle } from 'lucide-react';
+import { Download, Share2, CheckCircle2, Undo2, PencilLine, Ban, Copy, FileCheck2, ThumbsUp, ThumbsDown, Mail, ArrowLeftRight, Send, FileText, Settings as SettingsIcon, CheckCheck, FileCode2, Landmark, AlertTriangle, ClipboardCheck, Truck, Repeat } from 'lucide-react';
 import { api, apiBlob, downloadFrom, shareBlob } from '../lib/api';
 import type { Invoice } from '../lib/types';
 import { clientName, fmtDate, fmtDateTime, statusInfo, todayIso, KIND_LABEL } from '../lib/format';
 import { Rich, Button, Card, Loading, ErrorBox, PageHeader, Badge, Money, useUi, Sheet, Field } from '../components/ui';
 import PdfPreview from '../components/PdfPreview';
 import { tr, tServer } from '../lib/i18n';
+import { useMe } from '../lib/perm';
+import { DunningCard, DunningSheet } from './Dunning';
 
 export default function InvoiceView() {
   const { id } = useParams();
@@ -20,6 +22,10 @@ export default function InvoiceView() {
   const [paidOpen, setPaidOpen] = useState(false);
   const [paidDate, setPaidDate] = useState(todayIso());
   const [mailOpen, setMailOpen] = useState(false);
+  const [sp, setSp] = useSearchParams();
+  const [dunOpen, setDunOpen] = useState(sp.get('dunning') === '1');
+  const me = useMe();
+  const ro = me.readOnly;
 
   useEffect(() => {
     if (!inv) return;
@@ -64,7 +70,10 @@ export default function InvoiceView() {
   });
   const mailtoFallback = () => {
     const isEn = inv.language !== 'de'; // German words for German invoices, English for every other language
-    const subject = isEn ? `${inv.kind === 'quote' ? 'Quotation' : 'Invoice'} ${inv.number}` : `${inv.kind === 'quote' ? 'Angebot' : 'Rechnung'} ${inv.number}`;
+    const word = isEn
+      ? { quote: 'Quotation', order: 'Order confirmation', delivery: 'Delivery note', storno: 'Cancellation invoice', invoice: 'Invoice' }[inv.kind]
+      : { quote: 'Angebot', order: 'Auftragsbestätigung', delivery: 'Lieferschein', storno: 'Stornorechnung', invoice: 'Rechnung' }[inv.kind];
+    const subject = `${word} ${inv.number}`;
     download();
     window.location.href = `mailto:${inv.client?.email || ''}?subject=${encodeURIComponent(subject)}`;
   };
@@ -98,10 +107,21 @@ export default function InvoiceView() {
     const r: any = await act('dup', () => api(`/invoices/${inv.id}/duplicate`, { method: 'POST' }), tr('انعملت نسخة جديدة'));
     if (r?.id) nav(`/invoices/${r.id}/edit`);
   };
-  const convert = async () => {
-    const r: any = await act('convert', () => api(`/invoices/${inv.id}/convert`, { method: 'POST' }), tr('تحوّل لفاتورة (مسودة)'));
+  const convert = async (to: 'invoice' | 'order' | 'delivery' = 'invoice') => {
+    const done = { invoice: tr('تحوّل لفاتورة (مسودة)'), order: tr('انعمل تأكيد الطلبية (مسودة)'), delivery: tr('انعمل إشعار التسليم (مسودة)') }[to];
+    const r: any = await act(`convert-${to}`, () => api(`/invoices/${inv.id}/convert`, { body: { to } }), done);
     if (r?.id) nav(`/invoices/${r.id}/edit`);
   };
+  const cancelPaper = async () => {
+    const reason = await confirm({ title: tr('إلغاء المستند'), text: tr('المستند بيضل محفوظ ومكتوب عليه إنو ملغى.'), input: { label: tr('السبب'), placeholder: tr('مثلاً: الزبون لغى الطلب'), required: true }, confirm: tr('إلغاء المستند|confirm'), danger: true });
+    if (!reason) return;
+    await act('cancel', () => api(`/invoices/${inv.id}/cancel`, { body: { reason } }), tr('انلغى'));
+  };
+  const makeRecurring = async () => {
+    const r: any = await act('rec', () => api(`/recurring/from-invoice/${inv.id}`, { body: { interval: 'monthly' } }), tr('صارت فاتورة دورية'));
+    if (r?.id) nav(`/recurring/${r.id}`);
+  };
+  const relatedLabel = (k: string) => (inv.kind === 'storno' ? tr('بتلغي الفاتورة') : k === 'quote' ? tr('من عرض السعر') : k === 'order' ? tr('من تأكيد الطلبية') : k === 'delivery' ? tr('من إشعار التسليم') : tr('تصحيح لـ'));
   const quoteStatus = (status: string) => act('qs', () => api(`/invoices/${inv.id}/quote-status`, { body: { status } }), tr('انحفظت الحالة'));
 
   return (
@@ -125,11 +145,13 @@ export default function InvoiceView() {
               {inv.paid_date && <div className="flex justify-between"><dt className="text-gray-500">{tr('تاريخ الدفع')}</dt><dd className="num text-emerald-700">{fmtDate(inv.paid_date)}</dd></div>}
               {inv.cancel_reason && <div className="flex justify-between gap-3"><dt className="shrink-0 text-gray-500">{tr('سبب الإلغاء')}</dt><dd className="text-end">{inv.cancel_reason}</dd></div>}
             </dl>
-            {(inv.related || inv.cancelledBy || inv.convertedTo) && (
+            {(inv.related || inv.cancelledBy || inv.convertedTo || !!inv.children?.length) && (
               <div className="mt-3 space-y-1.5 border-t border-gray-100 pt-3 text-sm">
-                {inv.related && <Link className="flex items-center gap-1.5 font-semibold text-brand-600" to={`/invoices/${inv.related.id}`}><ArrowLeftRight className="size-4" />{inv.kind === 'storno' ? tr('بتلغي الفاتورة') : inv.related.kind === 'quote' ? tr('من عرض السعر') : tr('تصحيح لـ')} <span className="num">{inv.related.number}</span></Link>}
+                {inv.related && <Link className="flex items-center gap-1.5 font-semibold text-brand-600" to={`/invoices/${inv.related.id}`}><ArrowLeftRight className="size-4" />{relatedLabel(inv.related.kind)} <span className="num">{inv.related.number}</span></Link>}
                 {inv.cancelledBy && <Link className="flex items-center gap-1.5 font-semibold text-rose-600" to={`/invoices/${inv.cancelledBy.id}`}><Ban className="size-4" />{tr('انلغت بـ')} <span className="num">{inv.cancelledBy.number}</span></Link>}
-                {inv.convertedTo && <Link className="flex items-center gap-1.5 font-semibold text-emerald-700" to={inv.convertedTo.number ? `/invoices/${inv.convertedTo.id}` : `/invoices/${inv.convertedTo.id}/edit`}><FileCheck2 className="size-4" />{tr('الفاتورة:')} {inv.convertedTo.number ? <span className="num">{inv.convertedTo.number}</span> : tr('مسودة')}</Link>}
+                {(inv.children?.length ? inv.children : inv.convertedTo ? [{ ...inv.convertedTo, kind: inv.convertedTo.kind || 'invoice' }] : []).map((c) => (
+                  <Link key={c.id} className="flex items-center gap-1.5 font-semibold text-emerald-700" to={c.number ? `/invoices/${c.id}` : `/invoices/${c.id}/edit`}><FileCheck2 className="size-4" />{KIND_LABEL[c.kind]}: {c.number ? <span className="num">{c.number}</span> : tr('مسودة')}</Link>
+                ))}
               </div>
             )}
           </Card>
@@ -138,8 +160,12 @@ export default function InvoiceView() {
           <div className="grid grid-cols-2 gap-2">
             <Button variant="secondary" icon={<Download className="size-5" />} loading={busy === 'dl'} onClick={download}>{tr('تحميل PDF')}</Button>
             <Button variant="secondary" icon={<Share2 className="size-5" />} loading={busy === 'share'} onClick={share}>{tr('مشاركة')}</Button>
-            <Button variant="secondary" className="col-span-2" icon={<Mail className="size-5" />} onClick={() => setMailOpen(true)}>{tr('إرسال بالإيميل')}</Button>
+            {!ro && <Button variant="secondary" className="col-span-2" icon={<Mail className="size-5" />} onClick={() => setMailOpen(true)}>{tr('إرسال بالإيميل')}</Button>}
           </div>
+
+          {inv.kind === 'invoice' && (
+            <DunningCard letters={inv.dunnings || []} overdue={overdue} readOnly={ro} onOpen={() => setDunOpen(true)} />
+          )}
 
           {/* E-invoice: the PDF carries its data in the official format; authorities get the same data as XRechnung */}
           {inv.einvoice && inv.status !== 'draft' && (inv.einvoice.embedded ? (
@@ -170,24 +196,41 @@ export default function InvoiceView() {
             </Card>
           ))}
 
+          {!ro && (<>
           {inv.kind === 'invoice' && inv.status === 'issued' && (
             <Button variant="success" block size="lg" icon={<CheckCircle2 className="size-5" />} onClick={() => { setPaidDate(todayIso()); setPaidOpen(true); }}>{tr('تم الدفع')}</Button>
           )}
           {inv.kind === 'quote' && !inv.convertedTo && inv.status !== 'declined' && (
-            <Button variant="success" block size="lg" icon={<FileCheck2 className="size-5" />} loading={busy === 'convert'} onClick={convert}>{tr('حوّل لفاتورة')}</Button>
+            <div className="grid grid-cols-2 gap-2">
+              <Button variant="success" size="lg" icon={<FileCheck2 className="size-5" />} loading={busy === 'convert-invoice'} onClick={() => convert('invoice')}>{tr('حوّل لفاتورة')}</Button>
+              <Button variant="secondary" size="lg" icon={<ClipboardCheck className="size-5" />} loading={busy === 'convert-order'} onClick={() => convert('order')}>{tr('تأكيد طلبية')}</Button>
+            </div>
+          )}
+          {inv.kind === 'order' && inv.status !== 'cancelled' && (
+            <div className="grid grid-cols-2 gap-2">
+              <Button variant="secondary" size="lg" icon={<Truck className="size-5" />} loading={busy === 'convert-delivery'} onClick={() => convert('delivery')}>{tr('إشعار تسليم')}</Button>
+              <Button variant="success" size="lg" icon={<FileCheck2 className="size-5" />} loading={busy === 'convert-invoice'} onClick={() => convert('invoice')}>{tr('حوّل لفاتورة')}</Button>
+            </div>
+          )}
+          {inv.kind === 'delivery' && inv.status !== 'cancelled' && (
+            <Button variant="success" block size="lg" icon={<FileCheck2 className="size-5" />} loading={busy === 'convert-invoice'} onClick={() => convert('invoice')}>{tr('حوّل لفاتورة')}</Button>
           )}
 
           <Card className="divide-y divide-gray-100">
             {inv.kind === 'invoice' && inv.status === 'paid' && <ActionRow icon={<Undo2 className="size-5" />} label={tr('رجّعها غير مدفوعة')} onClick={markUnpaid} />}
             {inv.kind === 'invoice' && ['issued', 'paid'].includes(inv.status) && <ActionRow icon={<PencilLine className="size-5" />} label={tr('تصحيح الفاتورة')} sub={tr('إلغاء + نسخة جديدة للتعديل')} onClick={correct} />}
             {inv.kind === 'invoice' && ['issued', 'paid'].includes(inv.status) && <ActionRow icon={<Ban className="size-5" />} label={tr('إلغاء الفاتورة')} sub={tr('بفاتورة إلغاء رسمية')} danger onClick={cancel} />}
+            {inv.kind === 'invoice' && !inv.recurring_id && <ActionRow icon={<Repeat className="size-5" />} label={tr('خليها فاتورة دورية')} sub={tr('بتطلع لحالها كل شهر لنفس الزبون')} onClick={makeRecurring} />}
             {inv.kind === 'quote' && inv.status !== 'accepted' && <ActionRow icon={<ThumbsUp className="size-5" />} label={tr('العميل وافق')} onClick={() => quoteStatus('accepted')} />}
             {inv.kind === 'quote' && inv.status !== 'declined' && !inv.convertedTo && <ActionRow icon={<ThumbsDown className="size-5" />} label={tr('العميل رفض')} onClick={() => quoteStatus('declined')} />}
+            {(inv.kind === 'order' || inv.kind === 'delivery') && inv.status !== 'cancelled' && <ActionRow icon={<Ban className="size-5" />} label={tr('إلغاء المستند')} danger onClick={cancelPaper} />}
             {inv.kind !== 'storno' && <ActionRow icon={<Copy className="size-5" />} label={tr('نسخة جديدة')} sub={tr('نفس البنود لعميل أو شهر تاني')} onClick={duplicate} />}
           </Card>
+          </>)}
         </div>
       </div>
 
+      {dunOpen && overdue && !ro && <DunningSheet invoiceId={inv.id} onClose={() => { setDunOpen(false); if (sp.get('dunning')) setSp({}, { replace: true }); }} />}
       {mailOpen && <InvoiceMail id={inv.id} pdfName={fileName} onClose={() => setMailOpen(false)} onFallback={mailtoFallback} />}
 
       <Sheet open={paidOpen} onClose={() => setPaidOpen(false)} title={tr('تم الدفع')}

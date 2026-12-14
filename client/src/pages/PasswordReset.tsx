@@ -1,10 +1,10 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { KeyRound, MailCheck } from 'lucide-react';
 import { api } from '../lib/api';
 import { Button, Field, ErrorBox } from '../components/ui';
 import { AuthShell } from './Login';
-import { tr } from '../lib/i18n';
+import { tr, setLang } from '../lib/i18n';
 import PasswordInput from '../components/PasswordInput';
 
 export function Forgot() {
@@ -52,6 +52,11 @@ export function Forgot() {
 
 export function Reset({ onDone }: { onDone: () => void }) {
   const [params] = useSearchParams();
+  const invite = params.get('invite') === '1';
+  // the accountant's invitation: German unless the person picked a language on this device before
+  useEffect(() => {
+    try { if (invite && !localStorage.getItem('gt-lang')) setLang('de'); } catch { /* storage blocked */ }
+  }, [invite]);
   const [changed, setChanged] = useState(false);
   const [pw, setPw] = useState({ password: '', password2: '' });
   const [err, setErr] = useState<unknown>(null);
@@ -86,7 +91,8 @@ export function Reset({ onDone }: { onDone: () => void }) {
   return (
     <AuthShell>
       <form onSubmit={submit} className="space-y-3.5">
-        <h1 className="text-xl font-bold">{tr('كلمة سر جديدة')}</h1>
+        <h1 className="text-xl font-bold">{invite ? tr('أهلاً! اعمل كلمة السر لحسابك') : tr('كلمة سر جديدة')}</h1>
+        {invite && <p className="text-sm text-gray-500">{tr('بعدين بتشوف بيانات الشركة وبتنزّل ملفاتها، للقراءة بس.')}</p>}
         <Field label={tr('كلمة السر الجديدة')} hint={tr('٨ أحرف على الأقل')}>
           <PasswordInput autoComplete="new-password" value={pw.password} onChange={(e) => setPw({ ...pw, password: e.target.value })} required minLength={8} />
         </Field>

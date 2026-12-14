@@ -39,8 +39,15 @@ const numStr = (n: number) => String(n).replace('.', ',');
 function defaultTexts(s: Settings, kind: InvoiceKind, lang: InvoiceLang) {
   const L = lang.charAt(0).toUpperCase() + lang.slice(1); // introDe, introNl, …
   const i = s.invoice as any;
-  return kind === 'quote' ? { intro: i[`quoteIntro${L}`], outro: i[`quoteOutro${L}`] } : { intro: i[`intro${L}`], outro: i[`outro${L}`] };
+  const base = kind === 'quote' || kind === 'order' || kind === 'delivery' ? kind : '';
+  if (!base) return { intro: i[`intro${L}`], outro: i[`outro${L}`] };
+  return { intro: i[`${base}Intro${L}`] ?? '', outro: i[`${base}Outro${L}`] ?? '' };
 }
+/** Order confirmations and delivery notes have no due date: they are not bills. */
+const isPaper = (k: InvoiceKind) => k === 'order' || k === 'delivery';
+const NEW_TITLE: Record<string, string> = { invoice: tr('فاتورة جديدة'), quote: tr('عرض سعر جديد'), order: tr('تأكيد طلبية جديد'), delivery: tr('إشعار تسليم جديد') };
+const ISSUE_TITLE: Record<string, string> = { invoice: tr('إصدار الفاتورة؟'), quote: tr('إصدار عرض السعر؟'), order: tr('إصدار تأكيد الطلبية؟'), delivery: tr('إصدار إشعار التسليم؟') };
+const ISSUED: Record<string, string> = { invoice: tr('صدرت الفاتورة'), quote: tr('صدر عرض السعر'), order: tr('صدر تأكيد الطلبية'), delivery: tr('صدر إشعار التسليم') };
 
 export default function InvoiceEditor() {
   const { id } = useParams();
@@ -81,14 +88,14 @@ export default function InvoiceEditor() {
     const s = settingsQ.data;
     if (isNew) {
       if (!clientsQ.data) return;
-      const kind = (sp.get('kind') === 'quote' ? 'quote' : 'invoice') as InvoiceKind;
+      const kind = (['quote', 'order', 'delivery'].includes(sp.get('kind') || '') ? sp.get('kind') : 'invoice') as InvoiceKind;
       const preClient = clientsQ.data.find((c) => String(c.id) === sp.get('client')) || null;
       const lang = preClient?.language || s.invoice.defaultLanguage;
       const t = defaultTexts(s, kind, lang);
       const issue = todayIso();
       const days = kind === 'quote' ? s.invoice.quoteValidDays : preClient?.payment_days ?? s.invoice.paymentDays;
       setF({
-        kind, client_id: preClient?.id ?? null, issue_date: issue, service_from: '', service_to: '', due_date: addDays(issue, days), language: lang,
+        kind, client_id: preClient?.id ?? null, issue_date: issue, service_from: '', service_to: '', due_date: isPaper(kind) ? '' : addDays(issue, days), language: lang,
         title: '', items: [{ id: uid(), description: '', qty: '1', unit: s.units[0] || 'Stk.', price: '', tax_rate: s.tax.defaultRate }],
         intro_text: t.intro, outro_text: t.outro, internal_note: '', tax_treatment: 'auto',
       });
@@ -121,6 +128,7 @@ export default function InvoiceEditor() {
   // Auto due date
   useEffect(() => {
     if (!f || !s || dueTouched || !f.issue_date) return;
+    if (isPaper(f.kind)) { if (f.due_date) setF((p) => (p ? { ...p, due_date: '' } : p)); return; }
     const days = f.kind === 'quote' ? s.invoice.quoteValidDays : client?.payment_days ?? s.invoice.paymentDays;
     const due = addDays(f.issue_date, days);
     if (due !== f.due_date) setF((p) => (p ? { ...p, due_date: due } : p));
@@ -251,7 +259,7 @@ export default function InvoiceEditor() {
     if (!f.items.some((it) => it.description.trim())) return toast(tr('اكتب وصف لبند واحد على الأقل'), 'error');
     if (f.kind === 'invoice' && totals.total <= 0) return toast(tr('مبلغ الفاتورة لازم يكون أكبر من صفر'), 'error');
     const ok = await confirm({
-      title: f.kind === 'quote' ? tr('إصدار عرض السعر؟') : tr('إصدار الفاتورة؟'),
+      title: ISSUE_TITLE[f.kind] || tr('إصدار الفاتورة؟'),
       text: <>{tr('رح ياخد رقم رسمي متسلسل وبينقفل.')} {f.kind === 'invoice' && <Rich text={tr('بعد الإصدار التعديل بيصير عن طريق **تصحيح** (فاتورة إلغاء + نسخة جديدة) حسب القانون الألماني.')} />}<div className="mt-3 rounded-2xl bg-gray-50 p-3 text-gray-800"><b>{clientName(client)}</b> · <Money cents={totals.total} className="font-bold" /></div></>,
       confirm: tr('إصدار'),
     });
@@ -265,7 +273,7 @@ export default function InvoiceEditor() {
       qc.invalidateQueries({ queryKey: ['invoices'] });
       qc.invalidateQueries({ queryKey: ['month'] });
       qc.invalidateQueries({ queryKey: ['clients'] });
-      toast(f.kind === 'quote' ? tr('صدر عرض السعر') : tr('صدرت الفاتورة'));
+      toast(ISSUED[f.kind] || tr('صدرت الفاتورة'));
       nav(`/invoices/${newId}`, { replace: true });
     } catch (e: any) {
       toast(e.message, 'error');
@@ -289,9 +297,12 @@ export default function InvoiceEditor() {
 
   const formCol = (
     <div className="space-y-4">
-      {related && <div className="rounded-2xl bg-violet-50 p-3 text-sm text-violet-800">{related.kind === 'quote' ? tr('من عرض السعر') : tr('تصحيح للفاتورة')} <b className="num">{related.number}</b></div>}
+      {related && <div className="rounded-2xl bg-violet-50 p-3 text-sm text-violet-800">{related.kind === 'quote' ? tr('من عرض السعر') : related.kind === 'order' ? tr('من تأكيد الطلبية') : related.kind === 'delivery' ? tr('من إشعار التسليم') : tr('تصحيح للفاتورة')} <b className="num">{related.number}</b></div>}
 
-      <Segmented value={f.kind} onChange={(v) => changeLangOrKind({ kind: v })} options={[{ value: 'invoice', label: tr('فاتورة') }, { value: 'quote', label: tr('عرض سعر') }]} />
+      {isNew && (
+        <Segmented size="sm" value={f.kind} onChange={(v) => changeLangOrKind({ kind: v })}
+          options={[{ value: 'invoice', label: tr('فاتورة') }, { value: 'quote', label: tr('عرض') }, { value: 'order', label: tr('طلبية') }, { value: 'delivery', label: tr('تسليم') }]} />
+      )}
 
       {/* Client */}
       <Card className="p-4">
@@ -316,16 +327,18 @@ export default function InvoiceEditor() {
       {/* Details */}
       <Card className="space-y-4 p-4">
         <div className="grid grid-cols-2 gap-3">
-          <Field label={f.kind === 'quote' ? tr('تاريخ العرض') : tr('تاريخ الفاتورة')}>
+          <Field label={f.kind === 'quote' ? tr('تاريخ العرض') : isPaper(f.kind) ? tr('التاريخ') : tr('تاريخ الفاتورة')}>
             <input type="date" className="field" value={f.issue_date} onChange={(e) => update({ issue_date: e.target.value })} />
           </Field>
-          <Field label={f.kind === 'quote' ? tr('صالح لغاية') : tr('تاريخ الاستحقاق')}>
-            <input type="date" className="field" value={f.due_date} onChange={(e) => { setDueTouched(true); update({ due_date: e.target.value }); }} />
-          </Field>
+          {!isPaper(f.kind) && (
+            <Field label={f.kind === 'quote' ? tr('صالح لغاية') : tr('تاريخ الاستحقاق')}>
+              <input type="date" className="field" value={f.due_date} onChange={(e) => { setDueTouched(true); update({ due_date: e.target.value }); }} />
+            </Field>
+          )}
         </div>
         <div>
           <div className="mb-1.5 flex flex-wrap items-center justify-between gap-x-2">
-            <span className="text-[13px] font-semibold text-gray-700">{tr('فترة الخدمة')}</span>
+            <span className="text-[13px] font-semibold text-gray-700">{isPaper(f.kind) ? tr('تاريخ التسليم') : tr('فترة الخدمة')}</span>
             <div className="flex gap-1">
               {(['this', 'last', 'none'] as const).map((w) => (
                 <button key={w} type="button" onClick={() => setPeriod(w)} className="whitespace-nowrap rounded-lg px-2 py-1 text-xs font-semibold text-brand-600 hover:bg-brand-50">
@@ -438,7 +451,7 @@ export default function InvoiceEditor() {
   const eMissing = !!co && (!co.zip?.trim() || !co.city?.trim() || (!co.vatId?.trim() && !co.taxNumber?.trim()));
   return (
     <div className="animate-fade-up lg:-me-4">
-      <PageHeader back="/invoices" title={isNew ? (f.kind === 'quote' ? tr('عرض سعر جديد') : tr('فاتورة جديدة')) : tr('تعديل {0} (مسودة)', [KIND_LABEL[f.kind]])}
+      <PageHeader back="/invoices" title={isNew ? NEW_TITLE[f.kind] || tr('فاتورة جديدة') : tr('تعديل {0} (مسودة)', [KIND_LABEL[f.kind]])}
         subtitle={dirty ? tr('في تغييرات مو محفوظة') : !isNew ? tr('محفوظة كمسودة') : undefined}
         actions={<IconButton label={tr('حذف المسودة')} onClick={removeDraft} className="text-red-600 hover:bg-red-50"><Trash2 className="size-5" /></IconButton>} />
 

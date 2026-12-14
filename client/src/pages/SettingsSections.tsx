@@ -251,9 +251,11 @@ function Design() {
               {sortedLangs(q.data?.meta?.langs).map((l) => <option key={l} value={l}>{langName(l)}</option>)}
             </select>
           </Field>
+          <Toggle label={tr('الأسعار على إشعار التسليم')} checked={!!d.deliveryPrices} onChange={(v) => set('deliveryPrices', v)} />
         </Card>
 
         <TextsCard d={d} set={set} />
+        {q.data && <DunningSettings initial={q.data.dunning} />}
       </div>
 
       <div className="mt-5 lg:sticky lg:top-6 lg:mt-0 lg:self-start">
@@ -282,8 +284,52 @@ function TextsCard({ d, set }: { d: Settings['invoice']; set: <K extends keyof S
       {T({ base: 'outro', label: tr('الفاتورة — بعد البنود') })}
       {T({ base: 'quoteIntro', label: tr('عرض السعر — قبل البنود') })}
       {T({ base: 'quoteOutro', label: tr('عرض السعر — بعد البنود') })}
+      {T({ base: 'orderIntro', label: tr('تأكيد الطلبية — قبل البنود') })}
+      {T({ base: 'orderOutro', label: tr('تأكيد الطلبية — بعد البنود') })}
+      {T({ base: 'deliveryIntro', label: tr('إشعار التسليم — قبل البنود') })}
+      {T({ base: 'deliveryOutro', label: tr('إشعار التسليم — بعد البنود') })}
       <Field label={tr('سطر إضافي بأسفل الصفحة (اختياري)')}><input className="field" dir="ltr" value={d.footerNote} onChange={(e) => set('footerNote', e.target.value)} /></Field>
       <p className="text-xs text-gray-500">{'{due}'} {tr('= تاريخ الاستحقاق ·')} {'{valid}'} {tr('= صالح لغاية ·')} {'{number}'} {tr('= رقم الفاتورة')}</p>
+    </Card>
+  );
+}
+
+/** Payment reminders: the fee of each level, default interest, the base rate, the flat fee, the days. */
+function DunningSettings({ initial }: { initial: Settings['dunning'] }) {
+  const qc = useQueryClient();
+  const { toast } = useUi();
+  const eur = (c: number) => (c / 100).toFixed(2).replace('.', ',');
+  const [f, setF] = useState({ fees: (initial?.fees || [0, 500, 500]).map(eur), interest: initial?.interest !== false, baseRate: String(initial?.baseRate ?? 1.52).replace('.', ','), flatFee: !!initial?.flatFee, deadlineDays: String(initial?.deadlineDays ?? 10), waitDays: String(initial?.waitDays ?? 7) });
+  const [busy, setBusy] = useState(false);
+  const save = async () => {
+    setBusy(true);
+    try {
+      await api('/settings', { method: 'PUT', body: { dunning: { ...f, fees: f.fees.map((x) => Math.round((Number(x.replace(',', '.')) || 0) * 100)), baseRate: f.baseRate } } });
+      qc.invalidateQueries({ queryKey: ['settings'] });
+      toast(tr('انحفظت الإعدادات'));
+    } catch (e: any) { toast(e.message, 'error'); } finally { setBusy(false); }
+  };
+  const names = [tr('التذكير'), tr('الإنذار الأول'), tr('الإنذار التاني')];
+  return (
+    <Card className="space-y-4 p-4">
+      <div className="text-[15px] font-bold">{tr('التذكير بالدفع')}</div>
+      <div className="grid grid-cols-3 gap-2">
+        {names.map((n, i) => (
+          <Field key={i} label={n}><input className="field num" inputMode="decimal" value={f.fees[i]} onChange={(e) => setF({ ...f, fees: f.fees.map((x, j) => (j === i ? e.target.value : x)) })} /></Field>
+        ))}
+      </div>
+      <div className="grid grid-cols-2 gap-3">
+        <Field label={tr('بعد كم يوم من الاستحقاق؟')}><input className="field num" inputMode="numeric" value={f.waitDays} onChange={(e) => setF({ ...f, waitDays: e.target.value.replace(/\D/g, '') })} /></Field>
+        <Field label={tr('مهلة الدفع بالرسالة (أيام)')}><input className="field num" inputMode="numeric" value={f.deadlineDays} onChange={(e) => setF({ ...f, deadlineDays: e.target.value.replace(/\D/g, '') })} /></Field>
+      </div>
+      <Toggle label={tr('فايدة التأخير بالإنذار التاني')} checked={f.interest} onChange={(v) => setF({ ...f, interest: v })} />
+      {f.interest && (
+        <Field label={tr('السعر الأساسي (٪)')} hint={tr('بيتغير ١ كانون التاني و١ تموز. من تموز ٢٠٢٦: ١٫٥٢ ٪')}>
+          <input className="field num" inputMode="decimal" value={f.baseRate} onChange={(e) => setF({ ...f, baseRate: e.target.value })} />
+        </Field>
+      )}
+      <Toggle label={tr('٤٠ يورو للشركات المتأخرة')} checked={f.flatFee} onChange={(v) => setF({ ...f, flatFee: v })} />
+      <Button block loading={busy} onClick={save} icon={<Check className="size-5" />}>{tr('حفظ')}</Button>
     </Card>
   );
 }
@@ -315,6 +361,10 @@ function Toggle({ label, checked, onChange }: { label: string; checked: boolean;
 }
 
 // ───────────── Tax & numbering ─────────────
+const NUMBERED: [kind: 'invoice' | 'quote' | 'storno' | 'order' | 'delivery', label: string, key: 'invoicePrefix' | 'quotePrefix' | 'stornoPrefix' | 'orderPrefix' | 'deliveryPrefix'][] = [
+  ['invoice', tr('فاتورة'), 'invoicePrefix'], ['quote', tr('عرض سعر'), 'quotePrefix'], ['storno', tr('فاتورة إلغاء'), 'stornoPrefix'],
+  ['order', tr('تأكيد طلبية'), 'orderPrefix'], ['delivery', tr('إشعار تسليم'), 'deliveryPrefix'],
+];
 function Tax() {
   const q = useSettings();
   const qc = useQueryClient();
@@ -339,7 +389,7 @@ function Tax() {
       setStartYear(q.data.tax.startYear ? String(q.data.tax.startYear) : '');
       setIds({ vatId: q.data.company.vatId || '', taxNumber: q.data.company.taxNumber || '' });
       setNum(q.data.numbering);
-      setNext({ invoice: String(q.data.counters.invoice), quote: String(q.data.counters.quote), storno: String(q.data.counters.storno) });
+      setNext({ invoice: String(q.data.counters.invoice), quote: String(q.data.counters.quote), storno: String(q.data.counters.storno), order: String(q.data.counters.order ?? 1), delivery: String(q.data.counters.delivery ?? 1) });
     }
   }, [q.data, num]);
   if (q.isLoading || !num || !q.data) return <Loading />;
@@ -361,8 +411,8 @@ function Tax() {
     setBusy(true);
     try {
       await api('/settings', { method: 'PUT', body: { region, tax: { mode, defaultRate: rate, startYear: startYear.trim(), smallBusinessRef: smallRef.trim(), ...(mode === 'standard' ? { standardSince: since } : {}) }, numbering: num, company: ids } });
-      for (const kind of ['invoice', 'quote', 'storno'] as const) {
-        if (String(q.data!.counters[kind]) !== next[kind]) await api('/settings/counter', { method: 'PUT', body: { kind, year, next: Number(next[kind]) } });
+      for (const kind of ['invoice', 'quote', 'storno', 'order', 'delivery'] as const) {
+        if (String(q.data!.counters[kind] ?? 1) !== next[kind]) await api('/settings/counter', { method: 'PUT', body: { kind, year, next: Number(next[kind]) } });
       }
       qc.invalidateQueries({ queryKey: ['settings'] });
       syncNativeAlarms(); // the phone's alarms follow a new clock
@@ -461,22 +511,21 @@ function Tax() {
 
       <Card className="space-y-4 p-4">
         <div className="text-[15px] font-bold">{tr('ترقيم الفواتير')}</div>
-        <div className="grid grid-cols-3 gap-3">
-          <Field label={tr('بادئة الفاتورة')}><input className="field num uppercase" value={num.invoicePrefix} onChange={(e) => setNum({ ...num, invoicePrefix: e.target.value })} /></Field>
-          <Field label={tr('بادئة العرض')}><input className="field num uppercase" value={num.quotePrefix} onChange={(e) => setNum({ ...num, quotePrefix: e.target.value })} /></Field>
-          <Field label={tr('بادئة الإلغاء')}><input className="field num uppercase" value={num.stornoPrefix} onChange={(e) => setNum({ ...num, stornoPrefix: e.target.value })} /></Field>
+        <div className="space-y-2.5">
+          {NUMBERED.map(([k, label, key]) => (
+            <div key={k} className="grid grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_minmax(0,1fr)] items-end gap-2">
+              <span className="pb-3 text-sm font-semibold text-gray-700">{label}</span>
+              <Field label={tr('البادئة')}><input className="field num uppercase" value={num[key] || ''} onChange={(e) => setNum({ ...num, [key]: e.target.value })} /></Field>
+              <Field label={tr('الرقم الجاي')} hint={<span className="num">{preview(num[key] || '', next[k])}</span>}>
+                <input className="field num" inputMode="numeric" value={next[k] || ''} onChange={(e) => setNext({ ...next, [k]: e.target.value.replace(/\D/g, '') })} />
+              </Field>
+            </div>
+          ))}
         </div>
         <Field label={tr('عدد الخانات')} group>
           <Segmented size="sm" value={String(num.digits)} onChange={(v) => setNum({ ...num, digits: Number(v) })} options={[{ value: '3', label: '001' }, { value: '4', label: '0001' }, { value: '5', label: '00001' }]} />
         </Field>
-        <div className="text-[13px] font-semibold text-gray-700">{tr('الرقم الجاي لسنة')} <span className="num">{year}</span></div>
-        <div className="grid grid-cols-3 gap-3">
-          {(['invoice', 'quote', 'storno'] as const).map((k) => (
-            <Field key={k} hint={<span className="num">{preview(k === 'invoice' ? num.invoicePrefix : k === 'quote' ? num.quotePrefix : num.stornoPrefix, next[k])}</span>}>
-              <input aria-label={k === 'invoice' ? tr('رقم الفاتورة الجاي') : k === 'quote' ? tr('رقم العرض الجاي') : tr('رقم الإلغاء الجاي')} className="field num" inputMode="numeric" value={next[k]} onChange={(e) => setNext({ ...next, [k]: e.target.value.replace(/\D/g, '') })} />
-            </Field>
-          ))}
-        </div>
+        <div className="text-[13px] font-semibold text-gray-700">{tr('الأرقام لسنة')} <span className="num">{year}</span></div>
         <p className="text-xs text-gray-500">{tr('إذا عملت فواتير هالسنة قبل البرنامج، حط الرقم الجاي هون. ما فيك ترجع الترقيم لورا.')}</p>
       </Card>
       <Button size="lg" block loading={busy} onClick={save} icon={<Check className="size-5" />}>{tr('حفظ')}</Button>

@@ -2,9 +2,9 @@
 // Settings → Account → two-step login, Settings → For the accountant (DATEV).
 import React, { useEffect, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { UserPlus, Pencil, Trash2, ShieldCheck, ShieldOff, Crown, Eye, EyeOff, Smartphone, Copy, Check, Download, KeyRound, FileSpreadsheet, Lock } from 'lucide-react';
+import { UserPlus, Pencil, Trash2, ShieldCheck, ShieldOff, Crown, Eye, EyeOff, Smartphone, Copy, Check, Download, KeyRound, FileSpreadsheet, Lock, Briefcase, Send, Clock } from 'lucide-react';
 import { api } from '../lib/api';
-import type { Permission, Settings, TeamInfo, TeamUser } from '../lib/types';
+import type { Accountant, Permission, Settings, TeamInfo, TeamUser } from '../lib/types';
 import { Button, Card, Field, Loading, ErrorBox, Sheet, Badge, Segmented, cx, useAsync, useUi } from '../components/ui';
 import PasswordInput from '../components/PasswordInput';
 import { AREAS, useMe } from '../lib/perm';
@@ -64,9 +64,66 @@ export function Team() {
         <p className="text-center text-sm text-gray-500">{tr('وصلت للحد: صاحب الحساب و {0} موظفين.', [members.length])}</p>
       )}
 
+      <Accountants list={q.data.accountants || []} max={q.data.maxAccountants || 2} />
+
       <MemberSheet key={edit === 'new' ? 'new' : edit?.id ?? 'none'} open={!!edit} member={edit === 'new' ? null : edit} info={q.data}
         onClose={() => setEdit(null)} onSaved={() => { setEdit(null); qc.invalidateQueries({ queryKey: ['team'] }); }} />
     </div>
+  );
+}
+
+/** The company's accountant: invited by e-mail, free, sees the books and downloads them, changes nothing. */
+function Accountants({ list, max }: { list: Accountant[]; max: number }) {
+  const qc = useQueryClient();
+  const { confirm, toast } = useUi();
+  const { run, busy } = useAsync();
+  const [open, setOpen] = useState(false);
+  const [f, setF] = useState({ name: '', email: '' });
+  const invite = () => run(async () => {
+    const r = await api<{ sent: boolean }>('/auth/accountants', { body: f });
+    qc.invalidateQueries({ queryKey: ['team'] });
+    setOpen(false);
+    setF({ name: '', email: '' });
+    if (!r.sent) toast(tr('انضاف، بس الإيميل ما انبعت. تواصل معنا'), 'error');
+  }, tr('انبعتت الدعوة للمحاسب ✓'));
+  const remove = async (a: Accountant) => {
+    if (!(await confirm({ title: tr('توقف دخول {0}؟', [a.name]), text: tr('ما عاد بيشوف بيانات شركتك. شركاتو التانية بتضل إلو.'), confirm: tr('أوقف الدخول'), danger: true }))) return;
+    run(async () => { await api(`/auth/accountants/${a.id}`, { method: 'DELETE' }); qc.invalidateQueries({ queryKey: ['team'] }); }, tr('انوقف دخول المحاسب'));
+  };
+  const resend = (a: Accountant) => run(async () => { await api(`/auth/accountants/${a.id}/resend`, { method: 'POST' }); }, tr('انبعتت الدعوة مرة تانية'));
+  return (
+    <Card className="p-4">
+      <div className="flex items-start gap-3">
+        <span className="icon-pop flex size-11 shrink-0 items-center justify-center rounded-2xl bg-teal-50 text-teal-700"><Briefcase className="size-5.5" /></span>
+        <div className="min-w-0 flex-1">
+          <div className="font-bold text-gray-900">{tr('المحاسب')} <Badge tone="green">{tr('مجاني')}</Badge></div>
+          <p className="text-sm leading-relaxed text-gray-600">{tr('بيشوف الإيصالات والفواتير والصندوق والموظفين وملفات الشهر وبينزّلها، بس ما بيغيّر شي. ما بيشوف الإيميل ولا العقود ولا الإعدادات، وما بينحسب من الموظفين.')}</p>
+        </div>
+      </div>
+      {list.length > 0 && (
+        <div className="mt-3 space-y-2">
+          {list.map((a) => (
+            <div key={a.id} className="flex items-center gap-3 rounded-2xl bg-gray-50 p-3">
+              <div className="min-w-0 flex-1">
+                <div className="truncate font-semibold text-gray-900">{a.name}</div>
+                <div className="truncate text-xs text-gray-500" dir="ltr">{a.email}</div>
+                <div className="mt-0.5 text-xs">{a.accepted ? <span className="text-emerald-700">{tr('فات على الحساب ✓')}</span> : <span className="inline-flex items-center gap-1 text-amber-700"><Clock className="size-3" />{tr('لسا ما فتح الدعوة')}</span>}</div>
+              </div>
+              {!a.accepted && <Button size="sm" variant="soft" icon={<Send className="size-4" />} disabled={busy} onClick={() => resend(a)}>{tr('ابعتها كمان مرة')}</Button>}
+              <button type="button" className="icon-pop rounded-lg p-2 text-gray-400 hover:bg-red-50 hover:text-red-600" title={tr('أوقف الدخول')} onClick={() => remove(a)}><Trash2 className="size-4.5" /></button>
+            </div>
+          ))}
+        </div>
+      )}
+      {list.length < max && <Button className="mt-3" block variant="secondary" icon={<Briefcase className="size-5" />} onClick={() => setOpen(true)}>{tr('اعزم المحاسب')}</Button>}
+      <Sheet open={open} onClose={() => setOpen(false)} title={tr('اعزم المحاسب')}
+        footer={<Button block size="lg" icon={<Send className="size-5" />} loading={busy} disabled={f.name.trim().length < 2 || !f.email.includes('@')} onClick={invite}>{tr('ابعت الدعوة')}</Button>}>
+        <div className="space-y-3 pt-1">
+          <Field label={tr('اسم المحاسب أو المكتب')}><input className="field" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} placeholder="Steuerkanzlei Weber" /></Field>
+          <Field label={tr('إيميل المحاسب')} hint={tr('بيوصلو رابط ليعمل كلمة السر (بالألماني والعربي)')}><input className="field" type="email" dir="ltr" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} /></Field>
+        </div>
+      </Sheet>
+    </Card>
   );
 }
 

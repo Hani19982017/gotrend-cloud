@@ -42,6 +42,12 @@ const VerifyWall = lazy(() => import('./pages/Verify').then((m) => ({ default: m
 const VatReturnPage = lazy(() => import('./pages/VatReturn'));
 const Landing = lazy(() => import('./pages/Landing'));
 const BankPage = lazy(() => import('./pages/Bank'));
+const DunningPage = lazy(() => import('./pages/Dunning'));
+const RecurringPage = lazy(() => import('./pages/Recurring'));
+const RecurringEditor = lazy(() => import('./pages/Recurring').then((m) => ({ default: m.RecurringEditor })));
+const CashbookPage = lazy(() => import('./pages/Cashbook'));
+const EmployeesPage = lazy(() => import('./pages/Employees'));
+const EmployeeDetail = lazy(() => import('./pages/Employees').then((m) => ({ default: m.EmployeeDetail })));
 
 const PUBLIC = ['/login', '/signup', '/forgot', '/reset'];
 
@@ -145,6 +151,13 @@ export default function App() {
             <Route path="/reports" element={need('finance', <ReportsPage />)} />
             <Route path="/reports/vat" element={need('finance', <VatReturnPage />)} />
             <Route path="/bank" element={need('finance', <BankPage />)} />
+            <Route path="/dunning" element={need('invoices', <DunningPage />)} />
+            <Route path="/recurring" element={need('invoices', <RecurringPage />)} />
+            <Route path="/recurring/new" element={need('invoices', <RecurringEditor />)} />
+            <Route path="/recurring/:id" element={need('invoices', <RecurringEditor />)} />
+            <Route path="/cashbook" element={need('cashbook', <CashbookPage />)} />
+            <Route path="/employees" element={need('employees', <EmployeesPage />)} />
+            <Route path="/employees/:id" element={need('employees', <EmployeeDetail />)} />
             <Route path="/mail" element={need('mail', <MailPage />)} />
             <Route path="/clients" element={need('clients', <ClientsPage />)} />
             <Route path="/clients/:id" element={need('clients', <ClientDetail />)} />

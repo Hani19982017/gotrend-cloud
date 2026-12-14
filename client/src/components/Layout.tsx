@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
-import { Landmark, CalendarDays, FileText, Plus, Users, Settings as SettingsIcon, Camera, Paperclip, PenLine, Receipt, FileSignature, LogOut, BarChart3, Mail, Menu, HandCoins, Bell, ScanSearch, Shield, Sparkles, AlertTriangle, Calculator, FileCode2, ScrollText } from 'lucide-react';
+import { Landmark, CalendarDays, FileText, Plus, Users, Settings as SettingsIcon, Camera, Paperclip, PenLine, Receipt, FileSignature, LogOut, BarChart3, Mail, Menu, HandCoins, Bell, ScanSearch, Shield, Sparkles, AlertTriangle, Calculator, FileCode2, ScrollText, Wallet, Users2, Briefcase, ChevronDown, Eye } from 'lucide-react';
 import { cx, Sheet, releaseIdleScrollLock } from './ui';
 import { BrandLogo } from './Brand';
 import AlarmOverlay from './AlarmOverlay';
@@ -27,10 +27,12 @@ const NAV: { to: string; label: string; icon: React.ComponentType<{ className?: 
   { to: '/reports', label: tr('التقارير'), icon: BarChart3, area: 'finance' },
   { to: '/mail', label: tr('الإيميل'), icon: Mail, area: 'mail' },
   { to: '/clients', label: tr('العملاء'), icon: Users, area: 'clients' },
+  { to: '/cashbook', label: tr('الصندوق'), icon: Wallet, area: 'cashbook' },
+  { to: '/employees', label: tr('الموظفين'), icon: Users2, area: 'employees' },
   { to: '/settings', label: tr('الإعدادات'), icon: SettingsIcon },
 ];
 // Phone: three places + the big plus + "More"; these three when the person may use them, otherwise the next ones
-const MOBILE_FIRST = ['/month', '/reminders', '/invoices', '/documents', '/clients', '/mail', '/reports', '/settings'];
+const MOBILE_FIRST = ['/month', '/reminders', '/invoices', '/documents', '/clients', '/mail', '/reports', '/cashbook', '/employees', '/settings'];
 
 export function useMailUnread() {
   const q = useQuery<{ count: number | null }>({ queryKey: ['mail-unread'], queryFn: () => api('/mail/unread'), refetchInterval: 60_000, staleTime: 30_000, retry: false });
@@ -131,11 +133,12 @@ export default function Layout() {
     { label: tr('مصروف بدون ملف'), sub: tr('إدخال يدوي'), icon: PenLine, color: 'bg-amber-100 text-amber-700', area: 'receipts', onClick: () => go(`/entry/new?date=${defaultDateFor(capture.viewedYm())}`) },
     { label: tr('فاتورة جديدة'), sub: tr('لعميل'), icon: Receipt, color: 'bg-emerald-100 text-emerald-700', area: 'invoices', onClick: () => go('/invoices/new') },
     { label: tr('عرض سعر'), sub: 'Angebot', icon: FileSignature, color: 'bg-violet-100 text-violet-700', area: 'invoices', onClick: () => go('/invoices/new?kind=quote') },
+    { label: tr('كاش دخل أو طلع'), sub: tr('دفتر الصندوق'), icon: Wallet, color: 'bg-emerald-100 text-emerald-700', area: 'cashbook', onClick: () => go('/cashbook') },
     { label: tr('قرض أو تمويل'), sub: tr('مو دخل ولا مصروف'), icon: HandCoins, color: 'bg-teal-100 text-teal-700', area: 'finance', onClick: () => go(`/entry/new?folder=loan&date=${defaultDateFor(capture.viewedYm())}`) },
     { label: tr('تذكير أو موعد'), sub: tr('التلفون بيرن بوقتو'), icon: Bell, color: 'bg-rose-100 text-rose-700', area: 'reminders', onClick: () => go('/reminders?new=1') },
     { label: tr('عقد أو رسالة'), sub: tr('الذكاء الاصطناعي بيقراه'), icon: ScanSearch, color: 'bg-brand-100 text-brand-700', area: 'documents', onClick: () => go('/documents') },
   ];
-  const actions = allActions.filter((a) => may(a.area));
+  const actions = me?.readOnly ? [] : allActions.filter((a) => may(a.area));
 
   // An e-invoice of a supplier (XRechnung XML or a ZUGFeRD PDF): the server reads supplier, number, amounts and VAT from
   // the file itself and files it as a receipt; then the receipt opens to check it.
@@ -166,9 +169,9 @@ export default function Layout() {
       {/* Desktop sidebar */}
       <aside className="sticky top-0 hidden h-dvh w-64 shrink-0 flex-col border-e border-gray-200/70 bg-white/70 px-4 py-6 backdrop-blur lg:flex">
         <NavLink to="/month" className="mb-7 px-2"><Logo /></NavLink>
-        <button onClick={() => setSheet(true)} className="group mb-6 flex h-12 items-center justify-center gap-2 rounded-2xl bg-brand-600 font-bold text-white shadow-[0_8px_20px_-8px_rgb(0_99_241/0.7)] transition hover:bg-brand-700 active:scale-[0.97]">
+        {me?.readOnly ? <CompanySwitch className="mb-6" /> : <button onClick={() => setSheet(true)} className="group mb-6 flex h-12 items-center justify-center gap-2 rounded-2xl bg-brand-600 font-bold text-white shadow-[0_8px_20px_-8px_rgb(0_99_241/0.7)] transition hover:bg-brand-700 active:scale-[0.97]">
           <Plus className="icon-pop size-5" /> {tr('إضافة')}
-        </button>
+        </button>}
         <nav className="flex flex-col gap-1">
           {navItems.map((n) => (
             <NavLink key={n.to} to={n.to} className={({ isActive }) => cx('group flex items-center gap-3 rounded-xl px-3 py-2.5 font-semibold transition', isActive ? 'bg-brand-50 text-brand-700' : 'text-gray-600 hover:bg-gray-100')}>
@@ -188,6 +191,7 @@ export default function Layout() {
         {(loc.pathname === '/' || loc.pathname.startsWith('/month')) && (
           <NavLink to="/month" className="mb-3 flex justify-center lg:hidden" aria-label="NIVO SMART"><BrandLogo className="w-[136px]" /></NavLink>
         )}
+        {me?.readOnly && <AccountantBanner />}
         <PlanBanner state={auth.data} />
         <AvvPrompt state={auth.data} onDone={() => auth.refetch()} />
         <Outlet />
@@ -202,8 +206,8 @@ export default function Layout() {
           {bottom.slice(0, 2).map((n) => <NavItem key={n.to} {...n} badge={n.to === '/reminders' ? dueNow : null} />)}
           {bottom.length < 2 && <span />}
           <div className="flex justify-center">
-            <button aria-label={tr('إضافة')} onClick={() => setSheet(true)} className="group -mt-7 flex size-15 items-center justify-center rounded-full bg-brand-600 text-white shadow-[0_10px_24px_-8px_rgb(0_99_241/0.8)] ring-4 ring-white transition active:scale-90">
-              <Plus className="icon-pop size-7" strokeWidth={2.5} />
+            <button aria-label={tr('إضافة')} onClick={() => (me?.readOnly ? setMore(true) : setSheet(true))} className="group -mt-7 flex size-15 items-center justify-center rounded-full bg-brand-600 text-white shadow-[0_10px_24px_-8px_rgb(0_99_241/0.8)] ring-4 ring-white transition active:scale-90">
+              {me?.readOnly ? <Eye className="icon-pop size-7" /> : <Plus className="icon-pop size-7" strokeWidth={2.5} />}
             </button>
           </div>
           {third ? <NavItem key={third.to} {...third} badge={third.to === '/reminders' ? dueNow : null} /> : <span />}
@@ -255,6 +259,43 @@ export default function Layout() {
           })}
         </div>
       </Sheet>
+    </div>
+  );
+}
+
+/** The accountant: whose books are open, and the other client companies one tap away. */
+function CompanySwitch({ className }: { className?: string }) {
+  const auth = useQuery<AuthState>({ queryKey: ['auth'], queryFn: () => api('/auth/state'), staleTime: 60_000 });
+  const qc = useQueryClient();
+  const nav = useNavigate();
+  const { run } = useAsync();
+  const u = auth.data?.user;
+  const list = u?.companies || [];
+  const pick = (id: number) => run(async () => {
+    await api('/auth/switch-company', { body: { tenantId: id } });
+    qc.clear();
+    nav('/month', { replace: true });
+    await qc.invalidateQueries();
+  });
+  return (
+    <label className={cx('relative flex items-center gap-2 rounded-2xl bg-teal-50 px-3 py-2.5 text-teal-900 ring-1 ring-teal-100', className)}>
+      <Briefcase className="icon-pop size-4.5 shrink-0" />
+      <select className="min-w-0 flex-1 appearance-none bg-transparent pe-5 text-sm font-bold outline-none" value={u?.companyId ?? ''} onChange={(e) => pick(Number(e.target.value))} disabled={list.length < 2}>
+        {list.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+      </select>
+      {list.length > 1 && <ChevronDown className="pointer-events-none absolute end-3 size-4" />}
+    </label>
+  );
+}
+
+function AccountantBanner() {
+  return (
+    <div className="mb-4 space-y-2 lg:space-y-0">
+      <div className="flex items-center gap-2.5 rounded-2xl bg-teal-50 px-4 py-3 text-sm text-teal-900 ring-1 ring-teal-100">
+        <Eye className="size-4.5 shrink-0" />
+        <span className="min-w-0 flex-1 font-semibold">{tr('دخول المحاسب: بتشوف وبتنزّل كل شي، بدون تعديل')}</span>
+      </div>
+      <CompanySwitch className="lg:hidden" />
     </div>
   );
 }

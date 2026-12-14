@@ -142,7 +142,7 @@ export const METHODS: { key: PaymentMethod; label: string }[] = [
 ];
 export const methodLabel = (m: PaymentMethod) => METHODS.find((x) => x.key === m)?.label || m;
 
-export const KIND_LABEL: Record<InvoiceKind, string> = { invoice: tr('فاتورة'), quote: tr('عرض سعر'), storno: tr('فاتورة إلغاء') };
+export const KIND_LABEL: Record<InvoiceKind, string> = { invoice: tr('فاتورة'), quote: tr('عرض سعر'), storno: tr('فاتورة إلغاء'), order: tr('تأكيد طلبية'), delivery: tr('إشعار تسليم') };
 
 export function statusInfo(kind: InvoiceKind, status: InvoiceStatus, overdue = false): { label: string; tone: 'gray' | 'blue' | 'green' | 'red' | 'amber' | 'violet' } {
   if (status === 'draft') return { label: tr('مسودة'), tone: 'gray' };
@@ -151,6 +151,10 @@ export function statusInfo(kind: InvoiceKind, status: InvoiceStatus, overdue = f
     if (status === 'accepted') return { label: tr('مقبول'), tone: 'green' };
     if (status === 'declined') return { label: tr('مرفوض'), tone: 'red' };
     return { label: tr('مُرسل'), tone: 'blue' };
+  }
+  if (kind === 'order' || kind === 'delivery') {
+    if (status === 'cancelled') return { label: tr('ملغى'), tone: 'red' };
+    return { label: kind === 'order' ? tr('مؤكّد') : tr('تسلّم'), tone: 'green' };
   }
   if (status === 'paid') return { label: tr('مدفوعة'), tone: 'green' };
   if (status === 'cancelled') return { label: tr('ملغاة'), tone: 'red' };

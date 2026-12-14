@@ -1,6 +1,6 @@
 export type Folder = 'purchase' | 'subscription' | 'other' | 'income' | 'bank' | 'loan' | 'register';
 export type PaymentMethod = 'card' | 'bank' | 'cash' | 'paypal' | 'other';
-export type InvoiceKind = 'invoice' | 'quote' | 'storno';
+export type InvoiceKind = 'invoice' | 'quote' | 'storno' | 'order' | 'delivery';
 export type InvoiceStatus = 'draft' | 'issued' | 'paid' | 'cancelled' | 'accepted' | 'declined';
 
 export interface FileInfo {
@@ -169,7 +169,12 @@ export interface Invoice extends InvoiceListItem {
   pdf_file?: string | null;
   related: { id: number; kind: InvoiceKind; number: string | null; issue_date: string } | null;
   cancelledBy: { id: number; number: string; issue_date: string } | null;
-  convertedTo: { id: number; number: string | null; status: InvoiceStatus } | null;
+  convertedTo: { id: number; kind?: InvoiceKind; number: string | null; status: InvoiceStatus } | null;
+  /** documents made from this one (order confirmation → delivery note → invoice) */
+  children?: { id: number; kind: InvoiceKind; number: string | null; status: InvoiceStatus; issue_date: string }[];
+  /** payment reminders written for this invoice */
+  dunnings?: DunningLetter[];
+  recurring_id?: number | null;
   /** e-invoice (invoices and cancellations): data inside the PDF, XRechnung possible, what is missing for each */
   einvoice?: { ready: boolean; embedded: boolean; missing: string[]; xrechnung: boolean; xrechnungMissing: string[] } | null;
 }
@@ -308,9 +313,11 @@ export interface Settings {
     /** intro/outro/quoteIntro/quoteOutro + language: introDe, introNl, … (all 24 languages, filled by the server) */
     [text: string]: string | number | boolean;
   };
-  numbering: { invoicePrefix: string; quotePrefix: string; stornoPrefix: string; digits: number };
+  numbering: { invoicePrefix: string; quotePrefix: string; stornoPrefix: string; orderPrefix: string; deliveryPrefix: string; digits: number };
   units: string[];
-  counters: { invoice: number; quote: number; storno: number };
+  counters: { invoice: number; quote: number; storno: number; order: number; delivery: number };
+  /** payment reminders: fees per level in cents, default interest, base rate, the 40 € flat fee, days */
+  dunning: { fees: number[]; interest: boolean; baseRate: number; flatFee: boolean; deadlineDays: number; waitDays: number };
   counterYear: number;
 }
 
@@ -318,8 +325,13 @@ export interface User {
   id: number;
   name: string;
   email: string;
-  role?: 'owner' | 'member';
+  role?: 'owner' | 'member' | 'accountant';
   isAdmin?: boolean;
+  /** the accountant: reads and downloads, changes nothing */
+  readOnly?: boolean;
+  /** the accountant's client companies and the one open now */
+  companies?: { id: number; name: string }[];
+  companyId?: number;
   /** In ADMIN_EMAILS, but the address is not confirmed yet (admin rights only after the e-mail link). */
   adminPending?: boolean;
   /** areas of the app this person may use (the owner: all of them) */
@@ -330,12 +342,59 @@ export interface User {
   twoFactor?: boolean;
 }
 
-export type Permission = 'receipts' | 'invoices' | 'clients' | 'income' | 'finance' | 'export' | 'documents' | 'reminders' | 'mail' | 'settings';
+export type Permission = 'receipts' | 'invoices' | 'clients' | 'income' | 'finance' | 'export' | 'documents' | 'reminders' | 'mail' | 'settings' | 'cashbook' | 'employees';
 
 export interface TeamUser {
   id: number; name: string; email: string; role: 'owner' | 'member'; permissions: Permission[]; twoFactor: boolean; lang?: string; created_at?: string;
 }
-export interface TeamInfo { max: number; areas: Permission[]; defaults: Permission[]; users: TeamUser[] }
+export interface Accountant { id: number; name: string; email: string; last_login_at: string | null; created_at: string; accepted: boolean }
+export interface TeamInfo { max: number; areas: Permission[]; defaults: Permission[]; users: TeamUser[]; accountants: Accountant[]; maxAccountants: number }
+
+export interface DunningLetter {
+  id: number; level: 1 | 2 | 3; letter_date: string; deadline: string; open_cents: number; fee_cents: number; interest_cents: number; flat_cents: number;
+  sent_at: string | null; sent_to: string;
+}
+export interface DunningState {
+  overdueDays: number; lastLevel: number; lastDate: string | null; lastDeadline: string | null; lastSent: boolean;
+  nextLevel: 1 | 2 | 3 | null; nextAt: string | null; ready: boolean; letters: number;
+}
+export interface DunningPlan {
+  level: 1 | 2 | 3; business: boolean; letter_date: string; deadline: string; invoice_cents: number; earlier_fees_cents: number; fee_cents: number;
+  flat_cents: number; interest_cents: number; interest_rate: number; interest_days: number; open_cents: number; title: string; intro: string; outro: string; lang: 'de' | 'en';
+}
+
+export interface RecurringInvoice {
+  id: number; client_id: number | null; client: { id: number; company: string; contact: string; email: string } | null; title: string; items: InvoiceItem[];
+  intro_text: string; outro_text: string; language: InvoiceLang; tax_treatment: 'auto' | 'reverse_charge' | 'export';
+  interval: 'monthly' | 'quarterly' | 'halfyearly' | 'yearly'; next_date: string; end_date: string | null; service_period: boolean; auto_send: boolean; active: boolean;
+  last: { id: number; number: string | null; issue_date: string; status: InvoiceStatus } | null; last_error: string; runs: number; total_cents: number; net_cents: number;
+}
+
+export interface CashLine {
+  id: number; number: number; date: string; kind: 'opening' | 'in' | 'out' | 'reversal'; amount_cents: number; description: string; counterparty: string;
+  category: string; category_label: string; vat_rate: number | null; receipt_no: string; reverses_id: number | null; reversed_by_id: number | null; reason: string;
+  user_name: string | null; balance_cents: number;
+}
+export interface CashMonth {
+  ym: string; opening_cents: number; closing_cents: number; in_cents: number; out_cents: number; lines: CashLine[];
+  days: { date: string; closing_cents: number; counted_cents: number | null; closed_at: string; user_name: string | null }[];
+  closedUntil: string | null; balance_cents: number; started: boolean; categories: { in: string[]; out: string[] };
+}
+
+export type Employment = 'fulltime' | 'parttime' | 'minijob' | 'student' | 'trainee' | 'other';
+export interface EmployeeFile {
+  id: number; employee_id: number; kind: 'contract' | 'payslip' | 'sick_note' | 'certificate' | 'other'; ym: string | null; title: string; original_name: string;
+  mime: string; size: number; gross_cents: number | null; net_cents: number | null; employer_cost_cents: number | null; entry_id: number | null; ai_status: string; created_at: string;
+}
+export interface EmployeeMonth { employee_id: number; ym: string; hours: number | null; overtime: number | null; vacation_days: number | null; sick_days: number | null; bonus_cents: number | null; notes: string }
+export interface Employee {
+  id: number; first_name: string; last_name: string; name: string; position: string; employment: Employment; employment_label: string;
+  start_date: string | null; probation_end: string | null; end_date: string | null; weekly_hours: number | null; salary_cents: number | null; hourly_cents: number | null;
+  vacation_days: number | null; tax_class: string; tax_id: string; social_security_no: string; health_insurance: string; birth_date: string | null;
+  email: string; phone: string; address: string; iban: string; notes: string; status: 'active' | 'left' | 'upcoming';
+  vacation: { year: string; entitled: number; taken: number; left: number } | null; lastPayslip: string | null;
+  files?: EmployeeFile[]; months?: EmployeeMonth[];
+}
 
 export type Access = 'trial' | 'active' | 'grace' | 'locked';
 

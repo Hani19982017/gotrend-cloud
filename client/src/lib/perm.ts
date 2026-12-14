@@ -5,7 +5,9 @@ import { api } from './api';
 import { tr } from './i18n';
 import type { AuthState, Folder, Permission, User } from './types';
 
-export const isOwner = (u?: User | null) => !u || u.role !== 'member';
+export const isOwner = (u?: User | null) => !u || u.role === 'owner' || !u.role;
+/** The accountant: reads and downloads everything of the books, changes nothing. */
+export const isReadOnly = (u?: User | null) => u?.role === 'accountant';
 export const can = (u: User | null | undefined, area: Permission) => isOwner(u) || !!u?.permissions?.includes(area);
 
 const FOLDER_AREA: Record<Folder, Permission> = { purchase: 'receipts', subscription: 'receipts', other: 'receipts', bank: 'receipts', income: 'income', register: 'income', loan: 'finance' };
@@ -15,7 +17,7 @@ export const canFolder = (u: User | null | undefined, f: Folder) => can(u, FOLDE
 export function useMe() {
   const auth = useQuery<AuthState>({ queryKey: ['auth'], queryFn: () => api('/auth/state'), staleTime: 60_000 });
   const user = auth.data?.user ?? null;
-  return { user, owner: isOwner(user), can: (a: Permission) => can(user, a), canFolder: (f: Folder) => canFolder(user, f), flags: auth.data?.flags, tenant: auth.data?.tenant ?? null };
+  return { user, owner: isOwner(user), readOnly: isReadOnly(user), can: (a: Permission) => can(user, a), canFolder: (f: Folder) => canFolder(user, f), flags: auth.data?.flags, tenant: auth.data?.tenant ?? null };
 }
 
 /** The areas as the owner reads them when choosing what an employee may see. */
@@ -26,8 +28,10 @@ export const AREAS: { key: Permission; label: string; hint: string; sensitive?: 
   { key: 'documents', label: tr('المستندات والعقود'), hint: tr('العقود والرسائل اللي بيقراها الذكاء الاصطناعي') },
   { key: 'reminders', label: tr('التذكيرات والمواعيد'), hint: tr('المواعيد وتذكيرات الدفع') },
   { key: 'mail', label: tr('إيميل الشركة'), hint: tr('قراءة وإرسال الإيميلات باسم الشركة'), sensitive: true },
+  { key: 'cashbook', label: tr('دفتر الصندوق'), hint: tr('تسجيل الكاش اللي بيدخل وبيطلع، وإقفال اليوم') },
   { key: 'income', label: tr('الدخل والكاسة'), hint: tr('الدخل اليدوي وإقفال الكاسة اليومي'), sensitive: true },
   { key: 'finance', label: tr('الأرقام والتقارير'), hint: tr('مجموع الدخل والربح والضريبة، التقارير، القروض'), sensitive: true },
   { key: 'export', label: tr('ملفات المحاسب'), hint: tr('تحميل ملف الشهر وملف الحجوزات للمحاسب'), sensitive: true },
+  { key: 'employees', label: tr('الموظفين والرواتب'), hint: tr('ملفات الموظفين، أوراق الرواتب، الساعات والإجازات'), sensitive: true },
   { key: 'settings', label: tr('إعدادات الشركة'), hint: tr('بيانات الشركة، تصميم الفاتورة، الضريبة، ربط الإيميل'), sensitive: true },
 ];
