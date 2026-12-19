@@ -34,6 +34,12 @@
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.CAMERA" />
+    <!-- Working time: the position when a shift starts and ends, and "still at the site?" while it runs.
+         While it runs a notification stays visible (foreground service of type "location", declared by the plugin);
+         the app never asks for ACCESS_BACKGROUND_LOCATION and never reads the position outside a shift. -->
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-feature android:name="android.hardware.location.gps" android:required="false" />
     <!-- Reminders use normal (inexact) alarms: no special "alarms & reminders" permission, no extra Play review -->
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" tools:node="remove" />
 </manifest>

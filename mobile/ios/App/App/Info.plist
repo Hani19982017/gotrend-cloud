@@ -8,6 +8,14 @@
 	<string>Zum Hochladen von Belegen und Dokumenten aus Ihren Fotos. · لرفع الإيصالات والمستندات من صورك.</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
 	<string>Zum Speichern von Rechnungen und Dokumenten. · لحفظ الفواتير والمستندات.</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>Beim Beginn und Ende der Arbeitszeit wird geprüft, ob Sie am Einsatzort sind. · عند بداية ونهاية الدوام بينفحص إذا أنت بموقع الشغل.</string>
+	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
+	<string>Während der laufenden Arbeitszeit prüft die App, ob Sie am Einsatzort sind – auch bei gesperrtem Bildschirm. Außerhalb der Arbeitszeit wird kein Standort erfasst. · خلال الدوام التطبيق بيفحص إذا أنت بموقع الشغل، حتى والشاشة مقفولة. برّا وقت الدوام ما بينسجّل أي موقع.</string>
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>location</string>
+	</array>
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
 	<key>CFBundleDevelopmentRegion</key>

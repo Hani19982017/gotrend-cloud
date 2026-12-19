@@ -1,5 +1,6 @@
 // The phone apps load the live web app (APP_URL) in a native shell and add what the web cannot do well:
-// real alarms on the phone (local notifications), the camera, a splash screen, an offline page.
+// real alarms on the phone (local notifications), the camera, a splash screen, an offline page, and the position
+// while a shift is running (working time: is the worker at the site?).
 // APP_URL / APP_ID / APP_NAME are read when `npx cap sync` runs (locally or in GitHub Actions).
 import type { CapacitorConfig } from '@capacitor/cli';
 
@@ -25,6 +26,9 @@ const config: CapacitorConfig = {
   },
   android: {
     backgroundColor: '#ffffff',
+    // Working time: while a shift runs the app checks in the background whether the worker is still at the site.
+    // Without the legacy bridge Android stops delivering positions to the web app after about five minutes.
+    useLegacyBridge: true,
   },
   plugins: {
     // The logo on white stays until the web app's own start screen (index.html) begins to move and hides it;

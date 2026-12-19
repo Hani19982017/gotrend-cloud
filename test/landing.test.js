@@ -77,3 +77,40 @@ test('robots.txt, sitemap and the summary for assistants', () => {
   assert.match(llms, /Preis: 99 € pro Monat/);
   assert.doesNotMatch(llms, /\{(price|users|day)\}/);
 });
+
+test('the page is written the same way in German, Arabic and English', () => {
+  const all = JSON.parse(fs.readFileSync(new URL('../client/src/landing/content.json', import.meta.url), 'utf8'));
+  assert.deepEqual(Object.keys(all).sort(), ['ar', 'de', 'en']);
+  const shape = (o) => (Array.isArray(o) ? o.map(shape) : o && typeof o === 'object' ? Object.fromEntries(Object.entries(o).map(([k, v]) => [k, shape(v)])) : typeof o);
+  const marks = (o) => (Array.isArray(o) ? o.map(marks) : o && typeof o === 'object' ? Object.fromEntries(Object.entries(o).map(([k, v]) => [k, marks(v)])) : typeof o === 'string' ? (o.match(/\{[a-z]+\}/g) || []).sort().join() : o);
+  for (const l of ['ar', 'en']) {
+    assert.deepEqual(shape(all[l]), shape(all.de), `${l}: same parts as German`);
+    assert.deepEqual(marks(all[l]), marks(all.de), `${l}: same placeholders as German`);
+  }
+});
+
+test('with the three packages sold, the page, its structured data and the summary show them', () => {
+  const env = { STRIPE_SECRET_KEY: 'sk_test_x', STRIPE_PRICE_START: 'p1', STRIPE_PRICE_BUSINESS: 'p2', STRIPE_PRICE_TEAM: 'p3', STRIPE_PRICE_WORKER: 'p4' };
+  Object.assign(process.env, env);
+  try {
+    fs.writeFileSync(INDEX, PAGE);
+    const html = landingHtml(INDEX);
+    const price = html.slice(html.indexOf('<section id="pricing">'), html.indexOf('</section>', html.indexOf('<section id="pricing">')));
+    for (const x of ['Start – 19 €', 'Business – 49 €', 'Team – 99 €', '10 Mitarbeitende in der Zeiterfassung inklusive, jede weitere Person 3 € pro Monat']) assert.ok(price.includes(x), x);
+    assert.ok(!price.includes('Ein Preis. Alles drin.'));
+    assert.ok(!price.includes('mit KI'), 'no AI line on a server without AI');
+    const blocks = [...html.matchAll(/<script type="application\/ld\+json">(.*?)<\/script>/g)].map((m) => JSON.parse(m[1]));
+    const app = blocks.find((b) => b['@type'] === 'SoftwareApplication');
+    assert.deepEqual(app.offers.map((o) => [o.name, o.price]), [['NIVO SMART Start', '19.00'], ['NIVO SMART Business', '49.00'], ['NIVO SMART Team', '99.00']]);
+    const faq = blocks.find((b) => b['@type'] === 'FAQPage');
+    assert.ok(faq.mainEntity.some((q) => q.acceptedAnswer.text.includes('Start für 19 €, Business für 49 € und Team für 99 €')));
+    assert.ok(!/\{(start|business|team|worker|included|price)\}/.test(html), 'no placeholder left');
+    assert.ok(llmsTxt().includes('## Paket Team (99 € pro Monat)'));
+    // without a price for extra workers, the page does not promise one
+    delete process.env.STRIPE_PRICE_WORKER;
+    assert.ok(landingHtml(INDEX).includes('10 Mitarbeitende in der Zeiterfassung inklusive.'));
+  } finally {
+    for (const k of Object.keys(env)) delete process.env[k];
+  }
+  assert.ok(landingHtml(INDEX).includes('Ein Preis. Alles drin.'), 'one price again');
+});

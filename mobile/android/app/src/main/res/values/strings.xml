@@ -4,4 +4,8 @@
     <string name="title_activity_main">NIVO SMART</string>
     <string name="package_name">de.gotrend.buchhaltung</string>
     <string name="custom_url_scheme">de.gotrend.buchhaltung</string>
+    <!-- The notification that stays visible while a shift is running (working time with the site check) -->
+    <string name="capacitor_background_geolocation_notification_channel_name">Arbeitszeit</string>
+    <string name="capacitor_background_geolocation_notification_icon">drawable/ic_stat_notify</string>
+    <string name="capacitor_background_geolocation_notification_color">#0063f1</string>
 </resources>
