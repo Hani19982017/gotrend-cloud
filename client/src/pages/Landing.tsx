@@ -1,34 +1,46 @@
 // The marketing page: what a visitor who is not signed in sees at "/" (in the browser; the phone apps open the login).
-// Texts live in landing/content.json (German and Arabic) — the server reads the same file to give search engines and
+// Texts live in landing/content.json (German, Arabic and English) — the server reads the same file to give search engines and
 // AI assistants the page as plain HTML with its structured data. The pictures are real screenshots of the app.
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   AlarmClock, ArrowLeft, BellRing, Camera, Check, Database, EyeOff, FileCode2, FileSpreadsheet, FileX2, History, Lock, Mail, Menu, Package,
-  PackageCheck, Percent, Plus, Receipt, ScrollText, Server, ShieldCheck, Smartphone, Sparkles, Users, X, Home, LogIn, Minus,
+  PackageCheck, Percent, Plus, Receipt, Repeat, ScrollText, Server, ShieldCheck, Smartphone, Sparkles, Timer, Users, Wallet, X, Home, LogIn, Minus,
 } from 'lucide-react';
 import all from '../landing/content.json';
 import '../landing/landing.css';
 import { BrandLogo } from '../components/Brand';
-import { lang as appLang, type Lang } from '../lib/i18n';
+import { lang as appLang } from '../lib/i18n';
 import type { AuthState } from '../lib/types';
 
 type Content = (typeof all)['de'];
+/** The languages this page is written in (the app itself speaks many more). */
+type Lang = keyof typeof all;
+const PAGE_LANGS = Object.keys(all) as Lang[];
+const LANG_NAMES: Record<string, string> = { de: 'Deutsch', ar: 'العربية', en: 'English' };
 const ICONS: Record<string, React.ComponentType<{ className?: string }>> = {
   'file-code': FileCode2, sheet: FileSpreadsheet, server: Server, shield: ShieldCheck, box: Package, 'file-x': FileX2, clock: AlarmClock,
   receipt: Receipt, camera: Camera, package: PackageCheck, percent: Percent, bell: BellRing, sparkles: Sparkles, users: Users, mail: Mail,
   database: Database, smartphone: Smartphone, lock: Lock, history: History, scroll: ScrollText, 'eye-off': EyeOff,
+  timer: Timer, repeat: Repeat, wallet: Wallet,
 };
 const TINTS = ['bg-brand-50 text-brand-600', 'bg-emerald-50 text-emerald-600', 'bg-amber-50 text-amber-600', 'bg-violet-50 text-violet-600', 'bg-rose-50 text-rose-600', 'bg-sky-50 text-sky-600', 'bg-fuchsia-50 text-fuchsia-600', 'bg-teal-50 text-teal-600', 'bg-indigo-50 text-indigo-600'];
 
-/** The visitor's language: what they chose before, otherwise Arabic for an Arabic browser and German for everyone else. */
+const isPageLang = (v: unknown): v is Lang => PAGE_LANGS.includes(v as Lang);
+/**
+ * The visitor's language: what they chose before, otherwise the browser's. A language the page is not written in
+ * reads it in English (German for a German-speaking browser), and keeps its own language inside the app.
+ */
 function landingLang(): Lang {
+  const fallback = (isPageLang('en') ? 'en' : 'de') as Lang;
   try {
     const v = localStorage.getItem('gt-lang');
-    if (v === 'ar' || v === 'de') return v;
+    if (isPageLang(v)) return v;
+    if (v) return fallback;
   } catch { /* storage blocked */ }
-  const b = (typeof navigator !== 'undefined' ? [navigator.language, ...(navigator.languages || [])] : []).filter(Boolean).map((x) => x.toLowerCase());
-  return b.some((x) => x.startsWith('ar')) ? 'ar' : 'de';
+  const b = (typeof navigator !== 'undefined' ? [navigator.language, ...(navigator.languages || [])] : []).filter(Boolean).map((x) => x.toLowerCase().split('-')[0]);
+  for (const x of b) if (isPageLang(x)) return x;
+  return fallback;
 }
 /** A browser the app was never used in: the language of this page goes with the visitor into the app. */
 function isFreshBrowser() {
@@ -111,6 +123,9 @@ export default function Landing({ state }: { state?: AuthState }) {
   const users = flags?.maxUsers || 3;
   const ai = flags?.ai !== false;
   const signupOpen = flags?.signup !== false;
+  // three packages when the server sells them (their prices come from there), otherwise the one price
+  const pk = flags?.packages || null;
+  const [yearly, setYearly] = useState(false);
   const root = useReveal();
   const [stuck, setStuck] = useState(false);
   const [menu, setMenu] = useState(false);
@@ -136,7 +151,11 @@ export default function Landing({ state }: { state?: AuthState }) {
     if (!Number.isFinite(n) || n <= 0) return '';
     return `${(n / 30).toFixed(2).replace('.', ',')} €`;
   }, [price]);
-  const fillText = (s: string) => s.replace('{price}', price).replace('{users}', String(users)).replace('{day}', day);
+  const fillText = (s: string) => {
+    let t = s.replace('{price}', price).replace('{users}', String(users)).replace('{day}', day);
+    if (pk) t = t.replace('{start}', pk.start.month).replace('{business}', pk.business.month).replace('{team}', pk.team.month).replace('{worker}', pk.worker.month).replace('{included}', String(pk.included));
+    return t;
+  };
 
   /** Into the app. A visitor new to this browser keeps the language they just read; everyone else keeps their own. */
   const enter = (to: string) => (e: React.MouseEvent) => {
@@ -152,7 +171,7 @@ export default function Landing({ state }: { state?: AuthState }) {
     window.location.reload();
   };
   const toTop = (e: React.MouseEvent) => { e.preventDefault(); setMenu(false); window.scrollTo({ top: 0, behavior: 'smooth' }); };
-  const img = (name: string) => `/landing/${L}-${name}.webp`;
+  const img = (name: string) => `/landing/${L === 'ar' ? 'ar' : 'de'}-${name}.webp`;
   const alt = (name: string) => (c.alt as Record<string, string>)[name] || 'NIVO SMART';
   const NAV: [string, string][] = [['#features', c.nav.features], ['#einvoice', c.nav.einvoice], ['#security', c.nav.security], ['#pricing', c.nav.pricing], ['#faq', c.nav.faq]];
   const features = c.features.items.filter((f) => !('needs' in f && f.needs === 'ai') || ai);
@@ -181,7 +200,7 @@ export default function Landing({ state }: { state?: AuthState }) {
           </nav>
           <div className="ms-auto flex items-center gap-2">
             <div className="hidden rounded-xl bg-white p-0.5 text-sm font-semibold shadow-[0_6px_16px_-12px_rgb(2_17_45/0.5)] ring-1 ring-slate-200 sm:flex">
-              {(['de', 'ar'] as Lang[]).map((x) => <button key={x} type="button" onClick={() => switchLang(x)} aria-pressed={L === x} className={`rounded-[0.6rem] px-2.5 py-1 transition ${L === x ? 'bg-brand-600 text-white' : 'text-slate-600 hover:text-brand-600'}`}>{x === 'de' ? 'Deutsch' : 'العربية'}</button>)}
+              {PAGE_LANGS.map((x) => <button key={x} type="button" lang={x} onClick={() => switchLang(x)} aria-pressed={L === x} className={`rounded-[0.6rem] px-2.5 py-1 transition ${L === x ? 'bg-brand-600 text-white' : 'text-slate-600 hover:text-brand-600'}`}>{LANG_NAMES[x] || x}</button>)}
             </div>
             <Link to="/login" onClick={enter('/login')} className="lp-btn lp-btn-ghost hidden h-11 px-4 text-[15px] sm:inline-flex">{c.nav.login}</Link>
             <Cta head label={c.nav.cta} />
@@ -199,7 +218,7 @@ export default function Landing({ state }: { state?: AuthState }) {
               {signupOpen && <Link to="/signup" onClick={enter('/signup')} className="lp-btn lp-btn-primary h-12 flex-1 text-base">{c.nav.cta}</Link>}
             </div>
             <div className="mt-3 flex justify-center gap-2 text-sm font-semibold">
-              {(['de', 'ar'] as Lang[]).map((x) => <button key={x} type="button" onClick={() => switchLang(x)} className={`rounded-xl px-4 py-1.5 ${L === x ? 'bg-brand-600 text-white' : 'bg-slate-100 text-slate-600'}`}>{x === 'de' ? 'Deutsch' : 'العربية'}</button>)}
+              {PAGE_LANGS.map((x) => <button key={x} type="button" lang={x} onClick={() => switchLang(x)} className={`rounded-xl px-4 py-1.5 ${L === x ? 'bg-brand-600 text-white' : 'bg-slate-100 text-slate-600'}`}>{LANG_NAMES[x] || x}</button>)}
             </div>
           </div>
         )}
@@ -372,6 +391,53 @@ export default function Landing({ state }: { state?: AuthState }) {
 
         {/* ───────── price ───────── */}
         <section id="pricing" className="mx-auto max-w-6xl px-4 py-16 sm:px-6 lg:py-24">
+          {pk ? (
+            <>
+              <h2 className="lp-reveal text-center text-3xl font-bold text-brand-900 sm:text-4xl">{c.pricing.packages.title}</h2>
+              <p className="lp-reveal mx-auto mt-3 max-w-2xl text-center text-lg text-slate-600">{c.pricing.packages.sub}</p>
+              {pk.yearly && (
+                <div className="lp-reveal mt-7 flex flex-col items-center gap-2">
+                  <div className="inline-flex rounded-full border border-slate-200 bg-white p-1 shadow-sm" role="group">
+                    {([[false, c.pricing.packages.month], [true, c.pricing.packages.year]] as [boolean, string][]).map(([y, label]) => (
+                      <button key={label} type="button" aria-pressed={yearly === y} onClick={() => setYearly(y)} className={`rounded-full px-5 py-2 text-[15px] font-bold transition ${yearly === y ? 'bg-brand-600 text-white shadow' : 'text-slate-600 hover:text-brand-700'}`}>{label}</button>
+                    ))}
+                  </div>
+                  <span className="text-sm font-semibold text-emerald-700">{c.pricing.packages.yearNote}</span>
+                </div>
+              )}
+              <div className="mt-10 grid gap-5 lg:grid-cols-3">
+                {c.pricing.packages.list.map((x, i) => {
+                  const id = x.id as 'start' | 'business' | 'team';
+                  const I = [Receipt, PackageCheck, Users][i];
+                  const best = id === 'business';
+                  return (
+                    <div key={id} className={`lp-card lp-reveal relative flex flex-col p-6 sm:p-7 ${best ? 'lg:-mt-3 lg:pb-10 !border-brand-300' : ''}`} style={{ ['--rd' as string]: `${i * 90}ms` }}>
+                      {best && <span className="absolute -top-3 start-6 rounded-full bg-brand-600 px-3 py-1 text-xs font-bold text-white shadow">{c.pricing.packages.recommended}</span>}
+                      <div className="lp-hover flex items-center gap-3.5">
+                        <span className={`lp-icon size-12 shrink-0 ${TINTS[[5, 0, 1][i]]}`} style={{ ['--d' as string]: `${i * 0.45}s` }}><I className="size-6" /></span>
+                        <div className="min-w-0">
+                          <h3 className="text-xl font-bold text-brand-900">{x.name}</h3>
+                          <p className="text-[15px] text-slate-500">{x.who}</p>
+                        </div>
+                      </div>
+                      <div className="mt-5 flex items-end gap-2">
+                        <span className="lp-digit text-5xl font-bold text-brand-900">{yearly && pk.yearly ? pk[id].year : pk[id].month}</span>
+                        <span className="pb-1.5 text-base font-semibold text-slate-500">{yearly && pk.yearly ? c.pricing.packages.perYear : c.pricing.per}</span>
+                      </div>
+                      {'base' in x && x.base && <p className="mt-5 text-[15px] font-bold text-brand-700">{x.base}</p>}
+                      <ul className={`${'base' in x && x.base ? 'mt-3' : 'mt-5'} flex-1 space-y-2.5`}>
+                        {x.points.filter((_, j) => ai || !('aiIndex' in x) || j !== x.aiIndex).map((pt) => <li key={pt} className="lp-hover flex items-start gap-3 text-base text-slate-800"><span className="lp-icon mt-0.5 size-6 shrink-0 !rounded-full bg-emerald-50 text-emerald-600"><Check className="size-4" /></span>{pt}</li>)}
+                      </ul>
+                      {id === 'team' && pk.included > 0 && <p className="mt-4 rounded-2xl bg-emerald-50 px-4 py-3 text-sm font-semibold leading-relaxed text-emerald-800">{fillText(pk.seats ? c.pricing.packages.worker : c.pricing.packages.workerIncluded)}</p>}
+                      <div className="mt-6 flex"><span className="flex w-full [&>a]:w-full"><Cta big label={c.pricing.cta} /></span></div>
+                    </div>
+                  );
+                })}
+              </div>
+              <p className="lp-reveal mt-6 text-center text-sm text-slate-500">{c.pricing.note}</p>
+            </>
+          ) : (
+            <>
           <h2 className="lp-reveal text-center text-3xl font-bold text-brand-900 sm:text-4xl">{c.pricing.title}</h2>
           <p className="lp-reveal mx-auto mt-3 max-w-xl text-center text-lg text-slate-600">{c.pricing.sub}</p>
           <div className="lp-card lp-reveal relative mx-auto mt-10 max-w-lg overflow-hidden p-7 sm:p-9">
@@ -387,6 +453,8 @@ export default function Landing({ state }: { state?: AuthState }) {
               <p className="mt-3 text-center text-sm text-slate-500">{c.pricing.note}</p>
             </div>
           </div>
+            </>
+          )}
         </section>
 
         {/* ───────── questions ───────── */}
@@ -400,7 +468,7 @@ export default function Landing({ state }: { state?: AuthState }) {
                     <h3 className="min-w-0 flex-1 text-[1.08rem] font-bold leading-snug">{f.q}</h3>
                     <span className="lp-plus flex size-9 shrink-0 items-center justify-center rounded-full bg-brand-50 text-brand-600"><Plus className="size-5" /></span>
                   </summary>
-                  <p className="lp-answer px-5 pb-5 leading-relaxed text-slate-600">{fillText(f.a)}</p>
+                  <p className="lp-answer px-5 pb-5 leading-relaxed text-slate-600">{fillText(pk && 'ap' in f && f.ap ? f.ap : f.a)}</p>
                 </details>
               ))}
             </div>

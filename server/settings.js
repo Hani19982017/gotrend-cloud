@@ -100,6 +100,27 @@ export const DEFAULT_SETTINGS = {
     waitDays: 7, // days after the due date (or the last letter) before the next level is suggested
   },
   units: ['Stk.', 'Std.', 'Pauschal', 'Monat', 'Tag'],
+  // Working time (clocking in and out with the site check)
+  time: {
+    // metres around a site that still count as "at the site" (each site can have its own)
+    radius: 150,
+    // a start away from the site: 'flag' = allowed and marked red, 'block' = refused
+    enforce: 'flag',
+    // between start and end the phone tells whether the worker is still at the site (left, came back, no signal)
+    watch: true,
+    // breaks taken off by the length of the shift (German law: 30 minutes after 6 hours, 45 after 9); [] = none
+    breaks: [{ after: 360, minutes: 30 }, { after: 540, minutes: 45 }],
+    // time away from the site is taken off the paid time by itself
+    deductAway: false,
+    // a shift nobody ended is closed by the system after this many hours
+    autoCloseHours: 14,
+    // months after which the coordinates of start and end are erased (the times stay for the records)
+    keepLocationMonths: 6,
+    // a worker may start at every site (true) or only where the plan puts them that day (false)
+    anySite: true,
+    // what an hour costs the customer when a site has no price of its own (cents, for invoices from hours); 0 = none
+    hourlyRate: 0,
+  },
   // Texts of the e-mail that carries an invoice / quote. Placeholders: {greeting} {number} {date} {total} {due} {valid}
   // {client} {company} {sender} {related}. Language follows the document language.
   email: {

@@ -16,6 +16,7 @@ import { buildDatev, datevReadme } from './datev.js';
 import { bankCsv } from './bank.js';
 import { cashCsv, cashPdf } from './cashbook.js';
 import { staffCsv, staffPdf, payslipsOf } from './employees.js';
+import { trackedHours, timesheetCsv, timesheetPdf } from './time.js';
 
 export const exportRouter = Router();
 
@@ -427,6 +428,10 @@ exportRouter.get('/months/:ym/export', heavy(), wrap(async (req, res) => {
   const cashPdfBuf = cash ? await cashPdf(ym) : null;
   const staff = staffCsv(ym);
   const staffPdfBuf = staff ? await staffPdf(ym) : null;
+  // the record of the working time clocked with the app (start, end and length of every day)
+  const clocked = trackedHours(ym).size > 0;
+  const timePdfBuf = clocked ? await timesheetPdf(ym) : null;
+  const timeCsvText = clocked ? timesheetCsv(ym) : null;
 
   res.setHeader('Content-Type', 'application/zip');
   res.setHeader('Content-Disposition', `attachment; filename="${root}.zip"`);
@@ -461,6 +466,10 @@ exportRouter.get('/months/:ym/export', heavy(), wrap(async (req, res) => {
       seen.add(name);
       zip.file(p, { name: `${root}/09_Personal/${name}` });
     }
+  }
+  if (clocked) {
+    zip.append(timePdfBuf, { name: `${root}/09_Personal/Arbeitszeitnachweis_${ym}.pdf` });
+    zip.append(Buffer.from(timeCsvText, 'utf8'), { name: `${root}/09_Personal/Arbeitszeitnachweis_${ym}.csv` });
   }
   // the whole structure, also folders without files this month (the accountant sees nothing is missing)
   const dirs = ['01_Ausgangsrechnungen', '02_Einkaeufe', '03_Abonnements_Fixkosten', '04_Sonstige_Ausgaben', '05_Kontoauszug', '06_Darlehen'];

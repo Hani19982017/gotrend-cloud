@@ -8,7 +8,11 @@ import crypto from 'node:crypto';
 import { Router } from 'express';
 import multer from 'multer';
 import { fileTypeFromFile } from 'file-type';
-import { db, tx, filesDir, storedPath } from './db.js';
+import { db, tx, filesDir, storedPath, currentTenantId } from './db.js';
+import { trackedHours } from './time.js';
+import { workerOf, grantWorkerAccess, revokeWorkerAccess } from './auth.js';
+import { assertFeature, hasFeature, workerLimit } from './plans.js';
+import { workerCount, getTenant } from './platform.js';
 import { compressStoredImage } from './compress.js';
 import { aiEnabled, fileBlock, readPayslip } from './ai.js';
 import { getSettings } from './settings.js';
@@ -69,6 +73,8 @@ function present(e, { full = false } = {}) {
   const status = e.end_date && e.end_date < today ? 'left' : e.start_date && e.start_date > today ? 'upcoming' : 'active';
   const lastSlip = db.prepare("SELECT MAX(ym) AS ym FROM employee_files WHERE employee_id = ? AND kind = 'payslip' AND deleted_at IS NULL").get(e.id).ym;
   const out = { ...e, name: fullName(e), status, employment_label: EMPLOYMENT_DE[e.employment] || e.employment, vacation: vacationOf(e), lastPayslip: lastSlip };
+  // the app on the employee's phone (clocking in and out): the login name and whether it was used
+  out.access = workerOf(currentTenantId(), e.id);
   if (full) {
     out.files = db.prepare('SELECT * FROM employee_files WHERE employee_id = ? AND deleted_at IS NULL ORDER BY COALESCE(ym, substr(created_at,1,7)) DESC, id DESC').all(e.id).map(publicFile);
     out.months = db.prepare('SELECT * FROM employee_months WHERE employee_id = ? ORDER BY ym DESC LIMIT 24').all(e.id);
@@ -181,9 +187,37 @@ employeesRouter.delete('/employees/:id', wrap((req, res) => {
   if (db.prepare('SELECT 1 FROM employee_files WHERE employee_id = ? AND deleted_at IS NULL LIMIT 1').get(e.id)) {
     throw new HttpError(400, 'الموظف عندو أوراق محفوظة ولازم تنحفظ. حط آخر يوم شغل بدل الحذف');
   }
+  if (db.prepare("SELECT 1 FROM shifts WHERE employee_id = ? AND deleted_at IS NULL LIMIT 1").get(e.id)) {
+    throw new HttpError(400, 'الموظف عندو ساعات دوام مسجّلة ولازم تنحفظ. حط آخر يوم شغل بدل الحذف');
+  }
   db.prepare("UPDATE employees SET deleted_at = datetime('now') WHERE id = ?").run(e.id);
+  revokeWorkerAccess(req.tenant.id, e.id);
   audit(req, 'delete', 'employee', e.id);
   scheduleRefresh(req.tenant.id);
+  res.json({ ok: true });
+}));
+
+// ───────────── The app for the employee: a login that only clocks in and out ─────────────
+
+employeesRouter.get('/employees/access/seats', (req, res) => {
+  const t = getTenant(req.tenant.id);
+  res.json({ used: workerCount(t.id), limit: workerLimit(t), enabled: hasFeature(t, 'time') });
+});
+
+/** Gives the employee the app, or a fresh code (lost phone, forgotten password). The code is shown once. */
+employeesRouter.post('/employees/:id/access', wrap(async (req, res) => {
+  assertFeature(req, 'time');
+  const e = getEmployee(req.params.id);
+  if (e.end_date && e.end_date < todayLocal()) throw new HttpError(400, 'الموظف ترك الشغل. شيل تاريخ آخر يوم أول');
+  const invite = await grantWorkerAccess(getTenant(req.tenant.id), e);
+  audit(req, 'update', 'employee', e.id, 'app access');
+  res.json({ ...invite, access: workerOf(req.tenant.id, e.id) });
+}));
+
+employeesRouter.delete('/employees/:id/access', wrap((req, res) => {
+  const e = getEmployee(req.params.id);
+  revokeWorkerAccess(req.tenant.id, e.id);
+  audit(req, 'update', 'employee', e.id, 'app access removed');
   res.json({ ok: true });
 }));
 
@@ -288,8 +322,13 @@ employeesRouter.delete('/employees/files/:fid', wrap((req, res) => {
 // ───────────── The month: hours, overtime, holidays, sick days, bonus ─────────────
 
 export function staffMonth(ym) {
+  // hours clocked with the app: shown next to what the office typed, and used when nothing was typed
+  const tracked = trackedHours(ym);
   const rows = staffOf(ym).map((e) => {
-    const m = db.prepare('SELECT * FROM employee_months WHERE employee_id = ? AND ym = ?').get(e.id, ym) || null;
+    let m = db.prepare('SELECT * FROM employee_months WHERE employee_id = ? AND ym = ?').get(e.id, ym) || null;
+    const t = tracked.get(e.id) || null;
+    if (t && (m?.hours === null || m?.hours === undefined)) m = { ...(m || { employee_id: e.id, ym, overtime: null, vacation_days: null, sick_days: null, bonus_cents: null, notes: '' }), hours: t.hours, hours_tracked: true };
+    if (t) m = { ...m, tracked_hours: t.hours, tracked_shifts: t.shifts };
     const slip = db.prepare("SELECT id, gross_cents, net_cents, employer_cost_cents FROM employee_files WHERE employee_id = ? AND kind = 'payslip' AND ym = ? AND deleted_at IS NULL ORDER BY id DESC LIMIT 1").get(e.id, ym) || null;
     return { employee: present(e), month: m, payslip: slip };
   });

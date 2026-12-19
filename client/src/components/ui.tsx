@@ -1,10 +1,10 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
-import { ArrowRight, Check, X, AlertTriangle, Info, Loader2 } from 'lucide-react';
+import { ArrowRight, Check, X, AlertTriangle, Info, Loader2, Globe } from 'lucide-react';
 import { fmtEur } from '../lib/format';
 import { BrandMark } from './Brand';
-import { tr, lang, setLang, LANGS, type Lang } from '../lib/i18n';
+import { tr, lang, setLang, LANGS, type Lang, isFullLang } from '../lib/i18n';
 
 export function cx(...c: (string | false | null | undefined)[]) {
   return c.filter(Boolean).join(' ');
@@ -144,9 +144,41 @@ export function Rich({ text }: { text: string }) {
   return <>{text.split('**').map((part, i) => (i % 2 ? <b key={i}>{part}</b> : <React.Fragment key={i}>{part}</React.Fragment>))}</>;
 }
 
-/** Arabic / Deutsch switch. Switching reloads the app in the chosen language. */
+/** The languages as buttons, each written in its own language. */
+export function LanguageList({ onPick, className, note = true }: { onPick?: (l: Lang) => void; className?: string; note?: boolean }) {
+  return (
+    <div className={cx('grid grid-cols-2 gap-2 sm:grid-cols-3', className)}>
+      {LANGS.map((l) => (
+        <button key={l.value} type="button" lang={l.value} dir={l.value === 'ar' ? 'rtl' : 'ltr'} aria-pressed={l.value === lang}
+          onClick={() => (onPick ? onPick(l.value) : setLang(l.value))}
+          className={cx('group flex h-12 items-center justify-between gap-2 rounded-2xl border px-3.5 text-[15px] font-semibold shadow-[var(--shadow-card)] transition active:scale-[0.97]',
+            l.value === lang ? 'border-brand-600 bg-brand-50 text-brand-700' : 'border-gray-200 bg-white text-gray-800 hover:border-brand-300')}>
+          <span className="truncate">{l.label}{!isFullLang(l.value) && <span className="text-gray-400"> *</span>}</span>
+          {l.value === lang ? <Check className="icon-pop size-4.5 shrink-0" /> : <span className="text-[11px] font-bold uppercase text-gray-300">{l.value}</span>}
+        </button>
+      ))}
+      {note && LANGS.some((l) => !isFullLang(l.value)) && (
+        <p className="col-span-full px-1 pt-1 text-xs leading-relaxed text-gray-500">{tr('* بهاللغات تطبيق العمال وتسجيل الدخول كاملين. باقي البرنامج بيظهر بالإنجليزي لحد ما تخلص ترجمته.')}</p>
+      )}
+    </div>
+  );
+}
+
+/** The language button: shows the current one, opens the list. Switching reloads the app in the chosen language. */
 export function LanguageSwitch({ className }: { className?: string }) {
-  return <Segmented<Lang> size="sm" className={className} value={lang} onChange={setLang} options={LANGS} />;
+  const [open, setOpen] = useState(false);
+  const current = LANGS.find((l) => l.value === lang);
+  return (
+    <>
+      <button type="button" onClick={() => setOpen(true)} aria-label="Language"
+        className={cx('group flex h-9 items-center gap-1.5 rounded-xl bg-white px-3 text-sm font-semibold text-gray-600 shadow-[var(--shadow-card)] transition hover:text-brand-600', className)}>
+        <Globe className="icon-pop size-4" /> <span lang={lang}>{current?.label || lang}</span>
+      </button>
+      <Sheet open={open} onClose={() => setOpen(false)} title={<span className="flex items-center gap-2"><Globe className="size-5 text-brand-600" /> {tr('اللغة')}</span>} wide>
+        <LanguageList />
+      </Sheet>
+    </>
+  );
 }
 
 export function Chips<T extends string>({ value, onChange, options }: { value: T; onChange: (v: T) => void; options: { value: T; label: React.ReactNode; icon?: React.ReactNode }[] }) {

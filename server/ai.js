@@ -33,7 +33,11 @@ const costMicro = (model, inTok, outTok) => {
   return Math.round(inTok * pi + outTok * po);
 };
 
-export const LANGS = { ar: 'Arabic', de: 'German', en: 'English', tr: 'Turkish', fr: 'French', ru: 'Russian', uk: 'Ukrainian', fa: 'Persian', ku: 'Kurdish (Kurmanji)', es: 'Spanish', it: 'Italian', pl: 'Polish', ro: 'Romanian' };
+export const LANGS = {
+  ar: 'Arabic', de: 'German', en: 'English', tr: 'Turkish', fr: 'French', ru: 'Russian', uk: 'Ukrainian', fa: 'Persian', ku: 'Kurdish (Kurmanji)', es: 'Spanish', it: 'Italian', pl: 'Polish', ro: 'Romanian',
+  // every language the app itself speaks
+  pt: 'Portuguese', nl: 'Dutch', bg: 'Bulgarian', el: 'Greek', cs: 'Czech', sk: 'Slovak', hu: 'Hungarian', hr: 'Croatian', sl: 'Slovenian', da: 'Danish', sv: 'Swedish', fi: 'Finnish', et: 'Estonian', lv: 'Latvian', lt: 'Lithuanian', mt: 'Maltese', ga: 'Irish',
+};
 
 // ───────────── Transport (swappable in tests) ─────────────
 
@@ -166,12 +170,13 @@ const ANALYZE_TOOL = {
       payment_due: { ...nullableDate, description: 'For bills and letters asking for money: the date to pay by' },
       summary_ar: { type: 'string', description: '2–4 short, plain sentences in Arabic: what this is, the amounts and dates that matter, and what the owner has to do and by when' },
       summary_de: { type: 'string', description: 'The same in German' },
+      summary_en: { type: 'string', description: 'The same in English' },
       important_dates: {
         type: 'array',
         items: { type: 'object', properties: { date: { type: 'string' }, what: { type: 'string', description: 'in Arabic' } }, required: ['date', 'what'] },
       },
     },
-    required: ['doc_type', 'category', 'title', 'counterparty', 'summary_ar', 'summary_de'],
+    required: ['doc_type', 'category', 'title', 'counterparty', 'summary_ar', 'summary_de', 'summary_en'],
   },
 };
 
@@ -204,6 +209,7 @@ export function cleanAnalysis(x = {}) {
     payment_due: isoDate(x.payment_due),
     summary_ar: str(x.summary_ar, 1500),
     summary_de: str(x.summary_de, 1500),
+    summary_en: str(x.summary_en, 1500),
     important_dates: Array.isArray(x.important_dates)
       ? x.important_dates.filter((d) => isoDate(d?.date)).slice(0, 12).map((d) => ({ date: d.date, what: str(d.what, 200) }))
       : [],

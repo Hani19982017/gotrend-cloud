@@ -7,7 +7,7 @@ import {
 import { api } from '../lib/api';
 import type { AuthState, Reminder, ReminderKind, UpcomingItem } from '../lib/types';
 import { Badge, Button, Card, Chips, Empty, ErrorBox, Field, Loading, PageHeader, Segmented, Sheet, cx, useAsync, useUi } from '../components/ui';
-import { tr, lang } from '../lib/i18n';
+import { tr, lang, dateLocale } from '../lib/i18n';
 import { isNative, enableNativeAlarms, nativeAlarmsAllowed, syncNativeAlarms } from '../lib/native';
 import { pushState, enablePush, type PushState } from '../lib/push';
 import { todayIso, fmtDayMonth } from '../lib/format';
@@ -37,7 +37,7 @@ const REPEAT = [
 ];
 
 // Western digits like the rest of the app; Arabic weekday names
-const locale = lang === 'de' ? 'de-DE' : 'ar-u-nu-latn';
+const locale = dateLocale;
 
 /** "Today 14:30", "Tomorrow", "Mon 15.12. 09:00" — the time is German local time as stored. */
 export function whenLabel(local: string) {

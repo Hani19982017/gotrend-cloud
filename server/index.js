@@ -17,6 +17,8 @@ import { dunningRouter } from './dunning.js';
 import { recurringRouter } from './recurring.js';
 import { cashbookRouter } from './cashbook.js';
 import { employeesRouter } from './employees.js';
+import { timeRouter, pingByToken } from './time.js';
+import { planGuard } from './plans.js';
 import { router } from './routes.js';
 import { invoicesRouter } from './invoices.js';
 import { exportRouter } from './export.js';
@@ -65,7 +67,7 @@ app.use(helmet({
 }));
 // What scripts on the page may use at all: the camera (scanning receipts) on our own pages, nothing else
 app.use((_req, res, next) => {
-  res.setHeader('Permissions-Policy', 'camera=(self), microphone=(), geolocation=(), payment=(), usb=(), serial=(), bluetooth=(), interest-cohort=()');
+  res.setHeader('Permissions-Policy', 'camera=(self), microphone=(), geolocation=(self), payment=(), usb=(), serial=(), bluetooth=(), interest-cohort=()');
   next();
 });
 app.use(compression());
@@ -97,6 +99,8 @@ app.use('/api', apiLimiter);
 app.use('/api', csrfGuard);
 // Microsoft sends the browser back here after the owner allowed the mailbox (its one-time code says for which company)
 app.get('/api/oauth/microsoft/callback', mailOauthCallback);
+// Working time: the phone's "still at the site" while a shift runs, with the shift's own key (no login cookie)
+app.post('/api/time/ping/:token', pingByToken);
 app.use('/api/auth', authRouter);
 app.use('/api', requireAuth);
 // a new account works once its e-mail address is confirmed (the account pages above stay reachable)
@@ -153,6 +157,8 @@ app.use('/api', (req, _res, next) => {
   if (req.method === 'GET' && req.path === '/backup') return next(); // the customer can always take the data out
   next(new HttpError(402, 'locked'));
 });
+// The package: sections that are not in it answer "not in your package" (plans.js)
+app.use('/api', planGuard);
 // Uploads stop at the company's storage limit (counted every night and right after a restore). JSON is never blocked.
 const STORAGE_LIMIT = Number(process.env.STORAGE_LIMIT_GB || 2) * 1024 ** 3;
 app.use('/api', (req, _res, next) => {
@@ -177,6 +183,7 @@ app.use('/api', dunningRouter);
 app.use('/api', recurringRouter);
 app.use('/api', cashbookRouter);
 app.use('/api', employeesRouter);
+app.use('/api', timeRouter);
 app.use('/api', datevRouter);
 app.use('/api', ustvaRouter);
 app.use('/api', router);

@@ -9,6 +9,8 @@ import { Button, Card, Field, Loading, ErrorBox, Sheet, Badge, Segmented, cx, us
 import PasswordInput from '../components/PasswordInput';
 import { AREAS, useMe } from '../lib/perm';
 import { tr } from '../lib/i18n';
+import { Link } from 'react-router-dom';
+import { canPurchase } from '../lib/native';
 
 // ───────────── Team ─────────────
 export function Team() {
@@ -27,7 +29,10 @@ export function Team() {
           <span className="icon-pop flex size-11 shrink-0 items-center justify-center rounded-2xl bg-brand-50 text-brand-600"><Lock className="size-5.5" /></span>
           <div className="min-w-0 flex-1 text-[15px] leading-relaxed text-gray-600">
             <div className="font-bold text-gray-900">{tr('إنت بتقرر مين بيشوف شو')}</div>
-            {tr('فيك تفتح حساب لموظفَين، وتختار لكل واحد الأقسام اللي بيشوفها. اللي ما بتفتحه إلو ما بيظهر عنده أبداً — لا بالقائمة ولا بالأرقام.')}
+            {max > 1
+              ? tr('فيك تفتح حساب لموظفَين، وتختار لكل واحد الأقسام اللي بيشوفها. اللي ما بتفتحه إلو ما بيظهر عنده أبداً — لا بالقائمة ولا بالأرقام.')
+              : tr('باقة شركتك لمستخدم واحد. حسابات الموظفين بتيجي مع باقة أكبر.')}
+            {max <= 1 && canPurchase() && <Link to="/billing" className="ms-1 font-semibold text-brand-600 hover:underline">{tr('شوف الباقات')}</Link>}
           </div>
         </div>
       </Card>

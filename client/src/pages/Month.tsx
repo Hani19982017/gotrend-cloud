@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMe } from '../lib/perm';
 import { ChevronRight, ChevronLeft, Receipt, ShoppingBag, Repeat, Wallet, Landmark, CheckCircle2, Circle, Download, Share2, AlertTriangle, PackageCheck, Upload, CalendarCheck2, FileText, TrendingUp, TrendingDown, HandCoins, Images, BarChart3, StickyNote, Check, Calculator, Percent, FileSpreadsheet } from 'lucide-react';
 import { api, apiBlob, downloadFrom, shareBlob } from '../lib/api';
 import type { MonthData, Settings, Folder } from '../lib/types';
@@ -12,6 +13,7 @@ import { useUpcoming, ItemRow } from './Reminders';
 import { Bell } from 'lucide-react';
 
 export default function MonthPage() {
+  const me = useMe();
   const { ym = currentYm() } = useParams();
   const nav = useNavigate();
   const qc = useQueryClient();
@@ -65,8 +67,8 @@ export default function MonthPage() {
   const checklist = [
     { hide: noReceipts && !!data.hidden?.folders.includes('income'), ok: c.missingFiles === 0, label: c.missingFiles === 0 ? tr('كل المصاريف إلها إيصال') : tr('{0} مصروف بدون إيصال', [c.missingFiles]), to: firstMissing(data) },
     ...(data.subscriptions.length ? [{ hide: noReceipts, ok: c.missingSubs === 0, label: tr('إيصالات الاشتراكات {0}/{1}', [subsDone, data.subscriptions.length]), to: '#subs' }] : []),
-    { hide: noReceipts, ok: c.bankStatement, label: c.bankStatement ? tr('كشف الحساب مرفوع') : tr('كشف حساب البنك لسا ما انرفع'), to: c.bank?.lines ? `/bank?month=${ym}` : c.bankStatement ? `/month/${ym}/bank` : `/month/${ym}/bank` },
-    ...(c.bank?.missing ? [{ ok: false, label: tr('{0} مصروف بالبنك بدون إيصال', [c.bank.missing]), to: `/bank?month=${ym}` }] : []),
+    { hide: noReceipts, ok: c.bankStatement, label: c.bankStatement ? tr('كشف الحساب مرفوع') : tr('كشف حساب البنك لسا ما انرفع'), to: c.bank?.lines && me.has('bank') ? `/bank?month=${ym}` : c.bankStatement ? `/month/${ym}/bank` : `/month/${ym}/bank` },
+    ...(c.bank?.missing && me.has('bank') ? [{ ok: false, label: tr('{0} مصروف بالبنك بدون إيصال', [c.bank.missing]), to: `/bank?month=${ym}` }] : []),
     { hide: !!data.hidden?.invoices, ok: c.drafts === 0, label: c.drafts === 0 ? tr('ما في فواتير مسودة') : tr('{0} فاتورة مسودة لسا ما صدرت', [c.drafts]), to: '/invoices?tab=draft' },
     // a shop with a register: the month's file from the register for the accountant
     ...(c.register?.enabled ? [{
@@ -118,7 +120,7 @@ export default function MonthPage() {
           <div className="flex items-center justify-between gap-2">
             <div className="text-sm font-semibold text-gray-500">{t.profit_cents < 0 ? tr('خسارة هالشهر') : tr('الصافي لهالشهر')}</div>
             <span className="flex flex-wrap justify-end gap-1.5">
-              {german && <Link to={`/reports/vat?year=${y}&month=${Number(m)}`} className="group inline-flex items-center gap-1 rounded-full bg-emerald-50 px-3 py-1 text-xs font-bold text-emerald-700"><Percent className="icon-pop size-3.5" /> {tr('كشف الضريبة')}</Link>}
+              {german && me.has('vat') && <Link to={`/reports/vat?year=${y}&month=${Number(m)}`} className="group inline-flex items-center gap-1 rounded-full bg-emerald-50 px-3 py-1 text-xs font-bold text-emerald-700"><Percent className="icon-pop size-3.5" /> {tr('كشف الضريبة')}</Link>}
               <Link to={`/reports?year=${y}&month=${Number(m)}`} className="group inline-flex items-center gap-1 rounded-full bg-brand-50 px-3 py-1 text-xs font-bold text-brand-700"><BarChart3 className="icon-pop size-3.5" /> {tr('التقرير')}</Link>
             </span>
           </div>
@@ -161,8 +163,8 @@ export default function MonthPage() {
         </ul>
         {/* phone: export on its own line, the other two side by side under it; wider screens: one line */}
         <div className="mt-4 grid grid-cols-2 gap-2 sm:flex">
-          {!hid?.export && <Button block icon={<PackageCheck className="size-5" />} onClick={() => setExportOpen(true)} className="col-span-2 sm:flex-1">{tr('تصدير للمحاسب')}</Button>}
-          {!hid?.export && <Button variant="secondary" loading={docsBusy} onClick={downloadDocs} icon={<Images className="size-5" />} className="min-w-0 sm:shrink-0" title={tr('كل صور وملفات الشهر بملف واحد')}>{tr('المستندات')}</Button>}
+          {!hid?.export && me.has('export') && <Button block icon={<PackageCheck className="size-5" />} onClick={() => setExportOpen(true)} className="col-span-2 sm:flex-1">{tr('تصدير للمحاسب')}</Button>}
+          {!hid?.export && me.has('export') && <Button variant="secondary" loading={docsBusy} onClick={downloadDocs} icon={<Images className="size-5" />} className="min-w-0 sm:shrink-0" title={tr('كل صور وملفات الشهر بملف واحد')}>{tr('المستندات')}</Button>}
           <Button variant={data.done_at ? 'secondary' : 'soft'} loading={busy} onClick={toggleDone} icon={<CalendarCheck2 className="size-5" />} className="min-w-0 sm:shrink-0">
             {data.done_at ? tr('افتح') : tr('مكتمل')}
           </Button>

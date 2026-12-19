@@ -246,6 +246,97 @@ CREATE TABLE IF NOT EXISTS employee_months (
 );
 `;
 
+// Working time: the places people work at (sites of a customer), who is planned where, and every shift with the
+// moment and place it was started and ended. Between start and end only two things are kept: when the worker left
+// the site and came back, and when the phone sent no signal — never where the worker went.
+const TIME_SCHEMA = `
+CREATE TABLE IF NOT EXISTS sites (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  client_id INTEGER REFERENCES clients(id) ON DELETE SET NULL,
+  name TEXT NOT NULL,
+  street TEXT NOT NULL DEFAULT '',
+  zip TEXT NOT NULL DEFAULT '',
+  city TEXT NOT NULL DEFAULT '',
+  lat REAL,
+  lng REAL,
+  radius_m INTEGER NOT NULL DEFAULT 150,
+  qr_token TEXT NOT NULL,
+  rate_cents INTEGER,
+  notes TEXT NOT NULL DEFAULT '',
+  active INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+  deleted_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_sites_qr ON sites(qr_token);
+CREATE TABLE IF NOT EXISTS assignments (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  employee_id INTEGER NOT NULL REFERENCES employees(id),
+  site_id INTEGER NOT NULL REFERENCES sites(id),
+  kind TEXT NOT NULL DEFAULT 'weekly' CHECK (kind IN ('weekly','once')),
+  weekdays TEXT NOT NULL DEFAULT '',
+  date TEXT,
+  start_time TEXT NOT NULL,
+  end_time TEXT NOT NULL,
+  valid_from TEXT,
+  valid_to TEXT,
+  note TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  deleted_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_assignments_employee ON assignments(employee_id);
+CREATE TABLE IF NOT EXISTS shifts (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  employee_id INTEGER NOT NULL REFERENCES employees(id),
+  site_id INTEGER REFERENCES sites(id),
+  assignment_id INTEGER,
+  day TEXT NOT NULL,
+  started_at TEXT NOT NULL,
+  ended_at TEXT,
+  start_lat REAL, start_lng REAL, start_acc REAL, start_dist INTEGER, start_ok INTEGER,
+  start_method TEXT NOT NULL DEFAULT 'gps',
+  end_lat REAL, end_lng REAL, end_acc REAL, end_dist INTEGER, end_ok INTEGER,
+  end_method TEXT,
+  break_min INTEGER NOT NULL DEFAULT 0,
+  away_min INTEGER NOT NULL DEFAULT 0,
+  gap_min INTEGER NOT NULL DEFAULT 0,
+  deduct_min INTEGER NOT NULL DEFAULT 0,
+  minutes INTEGER,
+  status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open','closed','auto')),
+  monitor TEXT NOT NULL DEFAULT 'none',
+  last_ping_at TEXT,
+  inside INTEGER,
+  ping_token TEXT,
+  source TEXT NOT NULL DEFAULT 'worker',
+  note TEXT NOT NULL DEFAULT '',
+  edited_at TEXT,
+  invoice_id INTEGER,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  deleted_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_shifts_day ON shifts(day);
+CREATE INDEX IF NOT EXISTS idx_shifts_employee ON shifts(employee_id, day);
+CREATE INDEX IF NOT EXISTS idx_shifts_open ON shifts(status) WHERE status = 'open';
+CREATE INDEX IF NOT EXISTS idx_shifts_ping ON shifts(ping_token) WHERE ping_token IS NOT NULL;
+CREATE TABLE IF NOT EXISTS shift_events (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  shift_id INTEGER NOT NULL REFERENCES shifts(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL CHECK (kind IN ('left','returned','gap')),
+  at TEXT NOT NULL,
+  until TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_shift_events_shift ON shift_events(shift_id);
+CREATE TABLE IF NOT EXISTS shift_edits (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  shift_id INTEGER NOT NULL REFERENCES shifts(id) ON DELETE CASCADE,
+  at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  user_name TEXT NOT NULL DEFAULT '',
+  change TEXT NOT NULL,
+  reason TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_shift_edits_shift ON shift_edits(shift_id);
+`;
+
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS users (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -549,6 +640,15 @@ function addColumns(d) {
   add('entries', 'payroll', 'INTEGER NOT NULL DEFAULT 0');
 }
 
+/** Columns of tables that are created after the first schema (staff): run once those tables exist. */
+function addLateColumns(d) {
+  const has = (table, col) => d.pragma(`table_info(${table})`).some((c) => c.name === col);
+  const add = (table, col, def) => { if (!has(table, col)) d.exec(`ALTER TABLE ${table} ADD COLUMN ${col} ${def}`); };
+  // the worker read the notice about working time and the site check (which version, when)
+  add('employees', 'privacy_ack_at', 'TEXT');
+  add('employees', 'privacy_ack_version', 'TEXT');
+}
+
 /** Creates missing tables and upgrades old databases. Safe to run on every open and after a restore. */
 export function migrate(d) {
   d.exec(SCHEMA);
@@ -559,6 +659,8 @@ export function migrate(d) {
   addColumns(d);
   d.exec(BANK_SCHEMA);
   d.exec(BUSINESS_SCHEMA);
+  d.exec(TIME_SCHEMA);
+  addLateColumns(d);
   return d;
 }
 

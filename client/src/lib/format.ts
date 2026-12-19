@@ -1,5 +1,5 @@
 import type { Folder, PaymentMethod, InvoiceStatus, InvoiceKind } from './types';
-import { lang, tr } from './i18n';
+import { lang, tr, dateLocale } from './i18n';
 
 /** Month names in the UI language (Levantine Arabic names or German). */
 export const MONTHS_AR = [tr('كانون الثاني'), tr('شباط'), tr('آذار'), tr('نيسان'), tr('أيار'), tr('حزيران'), tr('تموز'), tr('آب'), tr('أيلول'), tr('تشرين الأول'), tr('تشرين الثاني'), tr('كانون الأول')];
@@ -38,7 +38,10 @@ export const fmtDate = (iso?: string | null) => {
 export const fmtDayMonth = (iso?: string | null) => {
   if (!iso) return '';
   const [, m, d] = iso.slice(0, 10).split('-');
-  return lang === 'de' ? `${Number(d)}. ${MONTHS_AR[Number(m) - 1]}` : `${Number(d)} ${MONTHS_AR[Number(m) - 1]}`;
+  if (lang === 'ar') return `${Number(d)} ${MONTHS_AR[Number(m) - 1]}`;
+  if (lang === 'de') return `${Number(d)}. ${MONTHS_AR[Number(m) - 1]}`;
+  // every other language orders day and month its own way
+  try { return new Intl.DateTimeFormat(dateLocale, { day: 'numeric', month: 'long', timeZone: 'UTC' }).format(new Date(Date.UTC(2024, Number(m) - 1, Number(d), 12))); } catch { return `${Number(d)} ${MONTHS_AR[Number(m) - 1]}`; }
 };
 
 // The company's clock (from its country): "today" and the times of reminders follow it, not the phone's own zone.

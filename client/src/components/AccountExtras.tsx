@@ -128,7 +128,8 @@ export function DeleteAccountCard() {
   const [f, setF] = useState({ password: '', confirm: '' });
   if (auth.data?.user?.role !== 'owner') return null;
   const del = () => run(async () => {
-    await api('/auth/delete-account', { body: f });
+    // the word was typed in the screen's language and checked above; the server knows it in three languages
+    await api('/auth/delete-account', { body: { password: f.password, confirm: 'DELETE' } });
     await stopDeviceNotifications();
     window.location.href = '/login';
   });

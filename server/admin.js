@@ -35,7 +35,7 @@ adminRouter.get('/tenants', (req, res) => {
   const q = str(req.query.q, 80);
   const ym = new Date().toISOString().slice(0, 7);
   const rows = pdb.prepare(`SELECT t.*, (SELECT email FROM users u WHERE u.tenant_id = t.id AND u.role = 'owner' ORDER BY u.id LIMIT 1) AS owner_email,
-      (SELECT COUNT(*) FROM users u WHERE u.tenant_id = t.id AND u.role != 'accountant') AS users,
+      (SELECT COUNT(*) FROM users u WHERE u.tenant_id = t.id AND u.role IN ('owner','member')) AS users,
       (SELECT COALESCE(SUM(input_tokens + output_tokens),0) FROM ai_usage a WHERE a.tenant_id = t.id AND a.ym = ?) AS ai_tokens
     FROM tenants t WHERE t.deleted_at IS NULL ${q ? "AND (t.name LIKE ? OR EXISTS (SELECT 1 FROM users u WHERE u.tenant_id = t.id AND u.email LIKE ?))" : ''}
     ORDER BY t.id DESC LIMIT 500`).all(ym, ...(q ? [`%${q}%`, `%${q}%`] : []));

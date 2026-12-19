@@ -8,8 +8,10 @@ import { Router } from 'express';
 import rateLimit from 'express-rate-limit';
 import {
   pdb, createTenant, getTenant, touchTenant, tenantSummary, adminEmails, isPlatformAdmin, dropOrphanPush, nowIso,
-  accountantCompanies, removeAccountantAccess, detachAccountantsFrom,
+  accountantCompanies, removeAccountantAccess, detachAccountantsFrom, workerCount,
 } from './platform.js';
+import { cleanLang, isUiLang, serverLang } from './langs.js';
+import { maxUsers, workerLimit, hasFeature, plansEnabled, yearlyEnabled, workerSeatsSold, includedWorkers, planLabels } from './plans.js';
 import { tenantPaths, closeTenantDb } from './db.js';
 import { seedSettings, keepLegacySettings } from './settings.js';
 import { COUNTRIES } from './countries.js';
@@ -31,6 +33,9 @@ const RESET_MINUTES = 30; // a password link works half an hour, once
 const SESSION_DAYS = Math.max(1, Number(process.env.SESSION_DAYS || 30));
 const SESSION_IDLE_DAYS = Math.max(1, Number(process.env.SESSION_IDLE_DAYS || 14));
 const MAX_USERS = () => Math.max(1, Number(process.env.MAX_USERS_PER_COMPANY || 3));
+// A worker's phone stays logged in for half a year (they open the app to clock in, often with weeks in between)
+const WORKER_SESSION_DAYS = Math.max(1, Number(process.env.WORKER_SESSION_DAYS || 180));
+const WORKER_IDLE_DAYS = Math.max(1, Number(process.env.WORKER_IDLE_DAYS || 60));
 // The accountant is free and not one of the users above
 const MAX_ACCOUNTANTS = () => Math.max(1, Number(process.env.MAX_ACCOUNTANTS_PER_COMPANY || 2));
 const INVITE_DAYS = 7; // the accountant's invitation link works a week, once
@@ -53,27 +58,28 @@ function parseCookies(header = '') {
   return out;
 }
 
-function setSessionCookie(req, res, token) {
+function setSessionCookie(req, res, token, days = SESSION_DAYS) {
   const parts = [
     `${COOKIE}=${token}`,
     'Path=/',
     'HttpOnly',
     'SameSite=Lax',
-    `Max-Age=${SESSION_DAYS * 86400}`,
+    `Max-Age=${days * 86400}`,
   ];
   // HTTPS only on the live server (behind Render's proxy req.secure is true; in production the cookie is never sent unencrypted)
   if (req.secure || process.env.NODE_ENV === 'production') parts.push('Secure');
   res.setHeader('Set-Cookie', parts.join('; '));
 }
 
-function createSession(req, res, userId) {
+function createSession(req, res, userId, { worker = false } = {}) {
   const ua = req.get('user-agent');
   const token = crypto.randomBytes(32).toString('base64url');
-  const expires = new Date(Date.now() + SESSION_DAYS * 86400 * 1000).toISOString();
+  const days = worker ? WORKER_SESSION_DAYS : SESSION_DAYS;
+  const expires = new Date(Date.now() + days * 86400 * 1000).toISOString();
   pdb.prepare('INSERT INTO sessions (id, user_id, expires_at, user_agent, last_used_at) VALUES (?,?,?,?,?)')
     .run(hashToken(token), userId, expires, str(ua, 200), nowIso());
   pdb.prepare('UPDATE users SET last_login_at = ? WHERE id = ?').run(nowIso(), userId);
-  setSessionCookie(req, res, token);
+  setSessionCookie(req, res, token, days);
 }
 
 /** Reads the session cookie: sets req.user and req.tenant (the company), nothing else. */
@@ -82,11 +88,12 @@ export function loadUser(req, _res, next) {
   if (token) {
     const sid = hashToken(token);
     const row = pdb.prepare(`SELECT u.id, u.name, u.email, u.role, u.email_verified_at, u.tenant_id, u.permissions, u.verify_required,
-        u.totp_enabled_at, s.expires_at, s.last_used_at, s.created_at AS session_created
+        u.totp_enabled_at, u.lang, u.login, u.employee_id, s.expires_at, s.last_used_at, s.created_at AS session_created
       FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.id = ?`).get(sid);
     const now = Date.now();
     const lastUsed = Date.parse(row?.last_used_at || row?.session_created || 0) || 0;
-    if (row && row.expires_at > nowIso() && now - lastUsed > SESSION_IDLE_DAYS * 86400_000) {
+    const idleDays = row?.role === 'worker' ? WORKER_IDLE_DAYS : SESSION_IDLE_DAYS;
+    if (row && row.expires_at > nowIso() && now - lastUsed > idleDays * 86400_000) {
       // not used for too long: this login is over (the next request asks for the password again)
       pdb.prepare('DELETE FROM sessions WHERE id = ?').run(sid);
       pdb.prepare('DELETE FROM push_subscriptions WHERE session_id = ?').run(sid);
@@ -105,6 +112,10 @@ export function loadUser(req, _res, next) {
           // signed up with e-mail confirmation on and has not opened the link yet: only the account pages work
           verifyRequired: !!row.verify_required && !row.email_verified_at,
           twoFactor: !!row.totp_enabled_at,
+          lang: cleanLang(row.lang),
+          // a worker: the name they log in with and the employee file they clock in for
+          login: row.login || null,
+          employeeId: row.role === 'worker' ? row.employee_id : null,
         };
         req.tenant = tenant;
         req.sessionId = sid;
@@ -185,9 +196,14 @@ authRouter.get('/state', wrap(async (req, res) => {
       id: req.user.id, name: req.user.name, email: req.user.email, role: req.user.role, isAdmin: req.user.isAdmin, adminPending: req.user.adminPending,
       permissions: req.user.permissions, needsVerify: req.user.verifyRequired, twoFactor: req.user.twoFactor,
       readOnly: req.user.role === 'accountant',
+      lang: req.user.lang,
+      ...(req.user.role === 'worker' ? { login: req.user.login } : {}),
       ...(req.user.role === 'accountant' ? { companies: accountantCompanies(req.user.id), companyId: req.user.tenantId } : {}),
     } : null,
-    tenant: req.tenant ? tenantSummary(req.tenant) : null,
+    // a worker learns the company's name and whether it is open, nothing about its subscription
+    tenant: !req.tenant ? null : req.user?.role === 'worker'
+      ? (({ id, name, access, status, features }) => ({ id, name, access, status, features: features.filter((f) => f === 'time') }))(tenantSummary(req.tenant))
+      : tenantSummary(req.tenant),
     flags: {
       signup: signupEnabled(),
       emailVerification: emailVerificationOn(),
@@ -200,6 +216,8 @@ authRouter.get('/state', wrap(async (req, res) => {
       appName: APP_NAME,
       supportEmail: process.env.SUPPORT_EMAIL || '',
       price: process.env.PRICE_LABEL || '99 €',
+      // the three packages as the front page shows them (labels only; the amounts live at Stripe)
+      packages: plansEnabled() ? { ...planLabels(), included: includedWorkers(), yearly: yearlyEnabled(), seats: workerSeatsSold() } : null,
       // Company behind the service, for Impressum / privacy policy / terms
       operator: {
         name: process.env.LEGAL_NAME || '',
@@ -225,7 +243,7 @@ authRouter.post('/signup', authLimiter, wrap(async (req, res) => {
   // one tick covers the terms, the privacy policy and the data processing agreement (Art. 28 GDPR)
   if (req.body.acceptTerms !== true) throw new HttpError(400, 'لازم توافق على الشروط وسياسة الخصوصية');
   if (pdb.prepare('SELECT 1 FROM users WHERE email = ?').get(email)) throw new HttpError(400, 'هالإيميل مستعمل. سجّل دخول أو غيّر كلمة السر');
-  const lang = req.body.lang === 'de' ? 'de' : 'ar';
+  const lang = cleanLang(req.body.lang);
   const taxMode = req.body.taxMode === 'kleinunternehmer' ? 'kleinunternehmer' : 'standard';
   const country = COUNTRIES[req.body.country] ? req.body.country : 'DE';
   const passwordHash = await hashPassword(req.body.password);
@@ -317,14 +335,23 @@ authRouter.post('/verify/email', requireAuth, accountLimiter, wrap(async (req, r
   res.json({ ok: true, email });
 }));
 
+/** Any signed-in person: the language of the screens, so e-mails and notifications follow it. */
+authRouter.post('/lang', requireAuth, wrap((req, res) => {
+  if (!isUiLang(req.body?.lang)) throw new HttpError(400, 'طلب غير صحيح');
+  pdb.prepare('UPDATE users SET lang = ? WHERE id = ?').run(req.body.lang, req.user.id);
+  res.json({ ok: true, lang: req.body.lang });
+}));
+
 authRouter.post('/login', authLimiter, wrap(async (req, res) => {
+  // the office logs in with an e-mail address, a worker with the login name on their invitation
   const email = str(req.body.email, 120).toLowerCase();
   // too many wrong passwords for this address (from any number of places): locked for a while, the password is not even tried
   if (email && failedLogins(email) >= LOCK_AFTER()) {
     logSecurity('login_blocked', { email, ip: req.ip });
     throw new HttpError(429, 'محاولات غلط كتيرة لهالحساب. جرّب بعد ربع ساعة، أو اعمل كلمة سر جديدة من «نسيت كلمة السر»');
   }
-  const user = pdb.prepare('SELECT * FROM users WHERE email = ?').get(email);
+  const user = email.includes('@') ? pdb.prepare('SELECT * FROM users WHERE email = ?').get(email)
+    : email ? pdb.prepare('SELECT * FROM users WHERE login = ? COLLATE NOCASE').get(email) : null;
   const ok = await checkPassword(req.body.password, user ? user.password_hash : DUMMY_HASH) && !!user;
   if (!ok) {
     logSecurity('login_failed', { email, ip: req.ip, userId: user?.id ?? null, tenantId: user?.tenant_id ?? null, detail: user ? 'password' : 'unknown address' });
@@ -345,7 +372,7 @@ authRouter.post('/login', authLimiter, wrap(async (req, res) => {
     pdb.prepare('INSERT INTO login_tickets (id, user_id, expires_at) VALUES (?,?,?)').run(hashToken(ticket), user.id, new Date(Date.now() + 5 * 60_000).toISOString());
     return res.json({ ok: true, twoFactor: true, ticket });
   }
-  createSession(req, res, user.id);
+  createSession(req, res, user.id, { worker: user.role === 'worker' });
   res.json({ ok: true });
 }));
 
@@ -540,9 +567,9 @@ authRouter.post('/accept-avv', requireAuth, requireOwner, wrap((req, res) => {
 
 // ───────────── Team: the owner adds up to two people and decides what each one sees ─────────────
 authRouter.get('/users', requireAuth, requireOwner, (req, res) => {
-  const rows = pdb.prepare("SELECT id, name, email, role, created_at, last_login_at, permissions, totp_enabled_at FROM users WHERE tenant_id = ? AND role != 'accountant' ORDER BY role = 'owner' DESC, id").all(req.user.tenantId);
+  const rows = pdb.prepare("SELECT id, name, email, role, created_at, last_login_at, permissions, totp_enabled_at FROM users WHERE tenant_id = ? AND role IN ('owner','member') ORDER BY role = 'owner' DESC, id").all(req.user.tenantId);
   res.json({
-    max: MAX_USERS(),
+    max: maxUsers(req.tenant),
     accountants: accountantsOf(req.user.tenantId),
     maxAccountants: MAX_ACCOUNTANTS(),
     areas: PERMISSIONS,
@@ -560,8 +587,8 @@ authRouter.post('/users', requireAuth, requireOwner, wrap(async (req, res) => {
   if (!name) throw new HttpError(400, 'الاسم والإيميل مطلوبين');
   validatePassword(req.body.password);
   if (pdb.prepare('SELECT 1 FROM users WHERE email = ?').get(email)) throw new HttpError(400, 'هالإيميل مستعمل');
-  const count = pdb.prepare("SELECT COUNT(*) AS c FROM users WHERE tenant_id = ? AND role != 'accountant'").get(req.user.tenantId).c;
-  if (count >= MAX_USERS()) throw new HttpError(400, 'وصلت للحد الأقصى من المستخدمين');
+  const count = pdb.prepare("SELECT COUNT(*) AS c FROM users WHERE tenant_id = ? AND role IN ('owner','member')").get(req.user.tenantId).c;
+  if (count >= maxUsers(req.tenant)) throw new HttpError(400, 'وصلت للحد الأقصى من المستخدمين');
   // what the owner ticked; nothing sent = the everyday areas without the company's figures
   const permissions = req.body.permissions === undefined ? DEFAULT_MEMBER_PERMISSIONS : cleanPermissions(req.body.permissions);
   const hash = await hashPassword(req.body.password);
@@ -689,6 +716,124 @@ authRouter.post('/switch-company', requireAuth, wrap((req, res) => {
   res.json({ ok: true });
 }));
 
+// ───────────── Workers: a login that only clocks in and out, made by the company for one employee file ─────────────
+// No e-mail address is needed: the owner hands over (or shows as QR code) a one-time code; the worker types it in the
+// app, chooses a password and stays logged in on that phone.
+const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // without 0/O and 1/I
+const WORKER_INVITE_DAYS = 7;
+const newInviteCode = () => Array.from(crypto.randomBytes(10), (b) => CODE_ALPHABET[b % 32]).join('');
+const cleanCode = (raw) => String(raw || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 20);
+export const prettyCode = (code) => `${code.slice(0, 5)}-${code.slice(5)}`;
+
+/** A login name from the first name ("lea4821"); names in other alphabets get a neutral one ("w482193"). */
+function newLoginName(firstName) {
+  const base = String(firstName || '').normalize('NFKD').replace(/[^A-Za-z]/g, '').toLowerCase().slice(0, 12);
+  for (let i = 0; i < 50; i++) {
+    const n = crypto.randomInt(base ? 1000 : 100000, base ? 10000 : 1000000);
+    const login = `${base || 'w'}${n}`;
+    if (!pdb.prepare('SELECT 1 FROM users WHERE login = ? COLLATE NOCASE').get(login)) return login;
+  }
+  return `w${crypto.randomBytes(5).toString('hex')}`;
+}
+
+function newWorkerInvite(userId) {
+  const code = newInviteCode();
+  pdb.prepare('DELETE FROM password_resets WHERE user_id = ?').run(userId);
+  pdb.prepare('INSERT INTO password_resets (token_hash, user_id, expires_at) VALUES (?,?,?)')
+    .run(hashToken(code), userId, new Date(Date.now() + WORKER_INVITE_DAYS * 86400_000).toISOString());
+  return code;
+}
+
+/** The worker login of an employee file, if there is one. */
+export function workerOf(tenantId, employeeId) {
+  const u = pdb.prepare("SELECT id, name, login, lang, last_login_at, email_verified_at, created_at FROM users WHERE tenant_id = ? AND role = 'worker' AND employee_id = ?").get(tenantId, Number(employeeId));
+  if (!u) return null;
+  const invite = pdb.prepare('SELECT expires_at, used_at FROM password_resets WHERE user_id = ?').get(u.id);
+  return {
+    id: u.id, login: u.login, lang: u.lang, lastLoginAt: u.last_login_at, joined: !!u.email_verified_at,
+    inviteOpen: !!invite && !invite.used_at && invite.expires_at > nowIso(),
+  };
+}
+
+/**
+ * Gives an employee the app (or a fresh code when the phone or the password is gone: all their logins end).
+ * Returns the login name and the one-time code; the code is shown this once and never stored readable.
+ */
+export async function grantWorkerAccess(tenant, employee) {
+  let user = pdb.prepare("SELECT * FROM users WHERE tenant_id = ? AND role = 'worker' AND employee_id = ?").get(tenant.id, employee.id);
+  const name = `${employee.first_name} ${employee.last_name}`.trim() || 'Mitarbeiter';
+  if (!user) {
+    if (!hasFeature(tenant, 'time')) throw new HttpError(403, 'هالقسم مو ضمن باقتك الحالية');
+    if (workerCount(tenant.id) >= workerLimit(tenant)) throw new HttpError(400, 'وصلت لعدد العمال اللي بباقتك');
+    const login = newLoginName(employee.first_name);
+    const hash = await hashPassword(crypto.randomBytes(32).toString('hex'));
+    const info = pdb.prepare("INSERT INTO users (tenant_id, name, email, password_hash, role, lang, login, employee_id, permissions) VALUES (?,?,?,?,'worker',?,?,?,'[]')")
+      .run(tenant.id, name, `${login}@worker.invalid`, hash, 'de', login, employee.id);
+    user = pdb.prepare('SELECT * FROM users WHERE id = ?').get(Number(info.lastInsertRowid));
+  } else {
+    // a new code replaces the password: whoever still holds the old phone is out
+    pdb.prepare('UPDATE users SET name = ?, password_hash = ?, email_verified_at = NULL WHERE id = ?').run(name, await hashPassword(crypto.randomBytes(32).toString('hex')), user.id);
+    pdb.prepare('DELETE FROM sessions WHERE user_id = ?').run(user.id);
+    dropOrphanPush();
+  }
+  const code = newWorkerInvite(user.id);
+  const link = `${APP_URL}/join?code=${code}`;
+  const qr = await QRCode.toDataURL(link, { errorCorrectionLevel: 'M', margin: 1, width: 440 });
+  return { login: user.login, code: prettyCode(code), link, qr, validDays: WORKER_INVITE_DAYS };
+}
+
+/** Takes the app away from an employee: the login and everything signed in with it are gone. */
+export function revokeWorkerAccess(tenantId, employeeId) {
+  const u = pdb.prepare("SELECT id FROM users WHERE tenant_id = ? AND role = 'worker' AND employee_id = ?").get(tenantId, Number(employeeId));
+  if (!u) return false;
+  pdb.transaction(() => {
+    pdb.prepare('DELETE FROM sessions WHERE user_id = ?').run(u.id);
+    pdb.prepare('DELETE FROM push_subscriptions WHERE user_id = ?').run(u.id);
+    pdb.prepare('DELETE FROM users WHERE id = ?').run(u.id);
+  })();
+  return true;
+}
+
+function inviteByCode(raw) {
+  const code = cleanCode(raw);
+  if (code.length !== 10) return null;
+  const row = pdb.prepare('SELECT * FROM password_resets WHERE token_hash = ?').get(hashToken(code));
+  if (!row || row.used_at || row.expires_at < nowIso()) return null;
+  const user = pdb.prepare("SELECT * FROM users WHERE id = ? AND role = 'worker'").get(row.user_id);
+  if (!user) return null;
+  const tenant = getTenant(user.tenant_id);
+  if (!tenant || tenant.deleted_at) return null;
+  return { row, user, tenant };
+}
+
+const BAD_CODE = 'الرمز غلط أو انتهى. اطلب رمز جديد من صاحب الشغل';
+
+/** The code from the invitation: who it is for (so the screen can greet by name before a password is chosen). */
+authRouter.post('/join/check', authLimiter, wrap((req, res) => {
+  const inv = inviteByCode(req.body?.code);
+  if (!inv) throw new HttpError(400, BAD_CODE);
+  res.json({ name: inv.user.name, company: inv.tenant.name, login: inv.user.login });
+}));
+
+/** The worker chooses a password (6 characters or more) and is logged in on this phone. */
+authRouter.post('/join', authLimiter, wrap(async (req, res) => {
+  const inv = inviteByCode(req.body?.code);
+  if (!inv) throw new HttpError(400, BAD_CODE);
+  const pw = req.body?.password;
+  if (typeof pw !== 'string' || pw.length < 6) throw new HttpError(400, 'كلمة السر لازم تكون ٦ أحرف أو أرقام على الأقل');
+  if (pw.length > 200) throw new HttpError(400, 'كلمة السر طويلة كتير');
+  const hash = await hashPassword(pw);
+  const used = pdb.transaction(() => {
+    if (!pdb.prepare('UPDATE password_resets SET used_at = ? WHERE token_hash = ? AND used_at IS NULL').run(nowIso(), inv.row.token_hash).changes) return false;
+    pdb.prepare('UPDATE users SET password_hash = ?, email_verified_at = ?, lang = ? WHERE id = ?').run(hash, nowIso(), cleanLang(req.body?.lang, inv.user.lang || 'de'), inv.user.id);
+    pdb.prepare('DELETE FROM sessions WHERE user_id = ?').run(inv.user.id);
+    return true;
+  })();
+  if (!used) throw new HttpError(400, BAD_CODE);
+  createSession(req, res, inv.user.id, { worker: true });
+  res.json({ ok: true, login: inv.user.login });
+}));
+
 /** Deletes a deleted company's folder and archive as soon as no request or job holds its database (tries for 2 minutes). */
 function removeCompanyFiles(tenant, tries = 0) {
   if (!closeTenantDb(tenant.id) && tries < 240) {
@@ -715,7 +860,7 @@ authRouter.post('/delete-account', requireAuth, requireOwner, accountLimiter, wr
   const tenant = getTenant(req.tenant.id);
   // Stripe first: if the subscription cannot be stopped, nothing is deleted (otherwise Stripe keeps charging)
   await cancelSubscriptionNow(tenant);
-  const emails = pdb.prepare("SELECT email FROM users WHERE tenant_id = ? AND role != 'accountant'").all(tenant.id).map((r) => r.email);
+  const emails = pdb.prepare("SELECT email FROM users WHERE tenant_id = ? AND role IN ('owner','member')").all(tenant.id).map((r) => r.email);
   pdb.transaction(() => {
     detachAccountantsFrom(tenant.id);
     pdb.prepare('DELETE FROM sessions WHERE user_id IN (SELECT id FROM users WHERE tenant_id = ?)').run(tenant.id);

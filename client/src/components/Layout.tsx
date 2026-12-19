@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
-import { Landmark, CalendarDays, FileText, Plus, Users, Settings as SettingsIcon, Camera, Paperclip, PenLine, Receipt, FileSignature, LogOut, BarChart3, Mail, Menu, HandCoins, Bell, ScanSearch, Shield, Sparkles, AlertTriangle, Calculator, FileCode2, ScrollText, Wallet, Users2, Briefcase, ChevronDown, Eye } from 'lucide-react';
+import { Landmark, CalendarDays, FileText, Plus, Users, Settings as SettingsIcon, Camera, Paperclip, PenLine, Receipt, FileSignature, LogOut, BarChart3, Mail, Menu, HandCoins, Bell, ScanSearch, Shield, Sparkles, AlertTriangle, Calculator, FileCode2, ScrollText, Wallet, Users2, Briefcase, ChevronDown, Eye, Timer, Lock } from 'lucide-react';
 import { cx, Sheet, releaseIdleScrollLock } from './ui';
 import { BrandLogo } from './Brand';
 import AlarmOverlay from './AlarmOverlay';
@@ -9,8 +9,8 @@ import { currentYm, defaultDateFor, setCurrency, setTimeZone, todayIso } from '.
 import { api } from '../lib/api';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { tr } from '../lib/i18n';
-import type { AuthState, Permission, Settings } from '../lib/types';
-import { can as canDo, isOwner } from '../lib/perm';
+import type { AuthState, Feature, Permission, Settings } from '../lib/types';
+import { can as canDo, has as inPackage, isOwner } from '../lib/perm';
 import { Link } from 'react-router-dom';
 import { Button, useAsync } from './ui';
 import { canPurchase } from '../lib/native';
@@ -18,21 +18,24 @@ import { logout as signOut } from '../lib/session';
 import { useCamera } from '../lib/camera';
 import { useUpcoming } from '../pages/Reminders';
 
-// `area`: a team member sees the page only when the owner opened that area for them
-const NAV: { to: string; label: string; icon: React.ComponentType<{ className?: string }>; area?: Permission }[] = [
+// `area`: a team member sees the page only when the owner opened that area for them.
+// `feature`: the page belongs to a package; a company without it does not see it (the owner sees it with a lock, on
+// the website only — the phone apps never point at buying).
+const NAV: { to: string; label: string; icon: React.ComponentType<{ className?: string }>; area?: Permission; feature?: Feature }[] = [
   { to: '/month', label: tr('الشهر'), icon: CalendarDays },
   { to: '/reminders', label: tr('التذكيرات'), icon: Bell, area: 'reminders' },
-  { to: '/documents', label: tr('المستندات'), icon: ScanSearch, area: 'documents' },
+  { to: '/documents', label: tr('المستندات'), icon: ScanSearch, area: 'documents', feature: 'documents' },
   { to: '/invoices', label: tr('الفواتير'), icon: FileText, area: 'invoices' },
   { to: '/reports', label: tr('التقارير'), icon: BarChart3, area: 'finance' },
-  { to: '/mail', label: tr('الإيميل'), icon: Mail, area: 'mail' },
+  { to: '/mail', label: tr('الإيميل'), icon: Mail, area: 'mail', feature: 'mail' },
   { to: '/clients', label: tr('العملاء'), icon: Users, area: 'clients' },
-  { to: '/cashbook', label: tr('الصندوق'), icon: Wallet, area: 'cashbook' },
-  { to: '/employees', label: tr('الموظفين'), icon: Users2, area: 'employees' },
+  { to: '/cashbook', label: tr('الصندوق'), icon: Wallet, area: 'cashbook', feature: 'cashbook' },
+  { to: '/time', label: tr('الدوام'), icon: Timer, area: 'time', feature: 'time' },
+  { to: '/employees', label: tr('الموظفين'), icon: Users2, area: 'employees', feature: 'employees' },
   { to: '/settings', label: tr('الإعدادات'), icon: SettingsIcon },
 ];
 // Phone: three places + the big plus + "More"; these three when the person may use them, otherwise the next ones
-const MOBILE_FIRST = ['/month', '/reminders', '/invoices', '/documents', '/clients', '/mail', '/reports', '/cashbook', '/employees', '/settings'];
+const MOBILE_FIRST = ['/month', '/reminders', '/invoices', '/documents', '/clients', '/mail', '/reports', '/cashbook', '/time', '/employees', '/settings'];
 
 export function useMailUnread() {
   const q = useQuery<{ count: number | null }>({ queryKey: ['mail-unread'], queryFn: () => api('/mail/unread'), refetchInterval: 60_000, staleTime: 30_000, retry: false });
@@ -86,9 +89,12 @@ export default function Layout() {
   const isAdmin = !!auth.data?.user?.isAdmin;
   const me = auth.data?.user;
   const may = (a?: Permission) => !a || canDo(me, a);
-  const nav2 = NAV.filter((n) => may(n.area));
+  const tenant = auth.data?.tenant;
+  const inPlan = (f?: Feature) => !f || inPackage(tenant, f);
+  const showLocked = isOwner(me) && canPurchase();
+  const nav2 = NAV.filter((n) => may(n.area) && (inPlan(n.feature) || showLocked));
   const navItems = isAdmin ? [...nav2, { to: '/admin', label: tr('الإدارة'), icon: Shield }] : nav2;
-  const bottom = MOBILE_FIRST.map((to) => nav2.find((n) => n.to === to)).filter((n): n is (typeof NAV)[number] => !!n).slice(0, 3);
+  const bottom = MOBILE_FIRST.map((to) => nav2.find((n) => n.to === to)).filter((n): n is (typeof NAV)[number] => !!n && inPlan(n.feature)).slice(0, 3);
   const moreItems = navItems.filter((n) => !bottom.includes(n));
   const third = bottom[2] || null;
   const inMore = moreItems.some((n) => loc.pathname.startsWith(n.to));
@@ -124,21 +130,21 @@ export default function Layout() {
     });
   };
 
-  const allActions: { label: string; sub: string; icon: React.ComponentType<{ className?: string }>; color: string; onClick?: () => void; htmlFor?: string; area?: Permission }[] = [
+  const allActions: { label: string; sub: string; icon: React.ComponentType<{ className?: string }>; color: string; onClick?: () => void; htmlFor?: string; area?: Permission; feature?: Feature }[] = [
     { label: tr('صوّر إيصال'), sub: tr('بالكاميرا فوراً'), icon: Camera, color: 'bg-brand-600 text-white', onClick: takePhoto, area: 'receipts' },
     ...(settings.data?.register?.enabled ? [{ label: tr('إقفال الكاسة'), sub: tr('مبيعات اليوم'), icon: Calculator, color: 'bg-fuchsia-100 text-fuchsia-700', area: 'income' as Permission, onClick: () => go(`/entry/new?folder=register&date=${defaultDateFor(capture.viewedYm())}`) }] : []),
     { label: tr('ارفع ملف'), sub: tr('صورة أو PDF'), icon: Paperclip, color: 'bg-sky-100 text-sky-700', htmlFor: 'gt-file', area: 'receipts' },
     { label: tr('فاتورة إلكترونية'), sub: tr('من مورّد: XML أو PDF'), icon: FileCode2, color: 'bg-indigo-100 text-indigo-700', htmlFor: 'gt-einvoice', area: 'receipts' },
-    { label: tr('كشف البنك'), sub: tr('ملف CSV أو CAMT من البنك'), icon: Landmark, color: 'bg-slate-100 text-slate-700', area: 'finance', onClick: () => go(`/bank?month=${capture.viewedYm()}`) },
+    { label: tr('كشف البنك'), sub: tr('ملف CSV أو CAMT من البنك'), icon: Landmark, color: 'bg-slate-100 text-slate-700', area: 'finance', feature: 'bank', onClick: () => go(`/bank?month=${capture.viewedYm()}`) },
     { label: tr('مصروف بدون ملف'), sub: tr('إدخال يدوي'), icon: PenLine, color: 'bg-amber-100 text-amber-700', area: 'receipts', onClick: () => go(`/entry/new?date=${defaultDateFor(capture.viewedYm())}`) },
     { label: tr('فاتورة جديدة'), sub: tr('لعميل'), icon: Receipt, color: 'bg-emerald-100 text-emerald-700', area: 'invoices', onClick: () => go('/invoices/new') },
     { label: tr('عرض سعر'), sub: 'Angebot', icon: FileSignature, color: 'bg-violet-100 text-violet-700', area: 'invoices', onClick: () => go('/invoices/new?kind=quote') },
-    { label: tr('كاش دخل أو طلع'), sub: tr('دفتر الصندوق'), icon: Wallet, color: 'bg-emerald-100 text-emerald-700', area: 'cashbook', onClick: () => go('/cashbook') },
+    { label: tr('كاش دخل أو طلع'), sub: tr('دفتر الصندوق'), icon: Wallet, color: 'bg-emerald-100 text-emerald-700', area: 'cashbook', feature: 'cashbook', onClick: () => go('/cashbook') },
     { label: tr('قرض أو تمويل'), sub: tr('مو دخل ولا مصروف'), icon: HandCoins, color: 'bg-teal-100 text-teal-700', area: 'finance', onClick: () => go(`/entry/new?folder=loan&date=${defaultDateFor(capture.viewedYm())}`) },
     { label: tr('تذكير أو موعد'), sub: tr('التلفون بيرن بوقتو'), icon: Bell, color: 'bg-rose-100 text-rose-700', area: 'reminders', onClick: () => go('/reminders?new=1') },
-    { label: tr('عقد أو رسالة'), sub: tr('الذكاء الاصطناعي بيقراه'), icon: ScanSearch, color: 'bg-brand-100 text-brand-700', area: 'documents', onClick: () => go('/documents') },
+    { label: tr('عقد أو رسالة'), sub: tr('الذكاء الاصطناعي بيقراه'), icon: ScanSearch, color: 'bg-brand-100 text-brand-700', area: 'documents', feature: 'documents', onClick: () => go('/documents') },
   ];
-  const actions = me?.readOnly ? [] : allActions.filter((a) => may(a.area));
+  const actions = me?.readOnly ? [] : allActions.filter((a) => may(a.area) && inPlan(a.feature));
 
   // An e-invoice of a supplier (XRechnung XML or a ZUGFeRD PDF): the server reads supplier, number, amounts and VAT from
   // the file itself and files it as a receipt; then the receipt opens to check it.
@@ -176,6 +182,7 @@ export default function Layout() {
           {navItems.map((n) => (
             <NavLink key={n.to} to={n.to} className={({ isActive }) => cx('group flex items-center gap-3 rounded-xl px-3 py-2.5 font-semibold transition', isActive ? 'bg-brand-50 text-brand-700' : 'text-gray-600 hover:bg-gray-100')}>
               <n.icon className="icon-pop size-5" /> {n.label}
+              {'feature' in n && !inPlan(n.feature) && <Lock className="ms-auto size-3.5 text-gray-300" aria-label={tr('مو ضمن الباقة')} />}
               {n.to === '/mail' && <Badge n={unread} className="ms-auto" />}
               {n.to === '/reminders' && <Badge n={dueNow} className="ms-auto" />}
             </NavLink>
@@ -225,6 +232,7 @@ export default function Layout() {
             <button key={n.to} type="button" onClick={() => go(n.to)} className="group card card-hover relative flex flex-col items-center gap-2 p-4 text-center">
               <span className="icon-pop flex size-11 items-center justify-center rounded-2xl bg-brand-50 text-brand-700"><n.icon className="size-5.5" /></span>
               <span className="text-sm font-bold text-gray-900">{n.label}</span>
+              {'feature' in n && !inPlan(n.feature) && <Lock className="absolute end-2.5 top-2.5 size-3.5 text-gray-300" aria-label={tr('مو ضمن الباقة')} />}
               {n.to === '/mail' && <Badge n={unread} className="absolute end-2 top-2" />}
             </button>
           ))}

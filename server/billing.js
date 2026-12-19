@@ -1,14 +1,16 @@
-// Subscriptions with Stripe: 99 € per month, monthly only. The first 14 days are free without a card.
+// Subscriptions with Stripe. Either one price for everything (STRIPE_PRICE_ID), or three packages paid by the month
+// or the year plus extra worker logins (see plans.js). The first 14 days are free without a card.
 // Whoever subscribes during the free days is charged automatically when they end (Stripe trial_end); after that
 // Stripe charges every month. Purchases happen on the website only — the phone apps never show a buy button
 // (App Store / Google Play rules), see client/src/lib/native.ts.
 import Stripe from 'stripe';
 import { Router } from 'express';
-import { pdb, getTenant, tenantSummary, nowIso } from './platform.js';
+import { pdb, getTenant, tenantSummary, nowIso, workerCount } from './platform.js';
+import { PLANS, priceIds, plansEnabled, yearlyEnabled, workerSeatsSold, planLabels, includedWorkers, planOf } from './plans.js';
 import { HttpError, wrap } from './util.js';
 import { APP_URL, sendPlatformMail, tenantEmails, APP_NAME } from './notify.js';
 
-export const billingEnabled = () => Boolean(process.env.STRIPE_SECRET_KEY && process.env.STRIPE_PRICE_ID);
+export const billingEnabled = () => Boolean(process.env.STRIPE_SECRET_KEY && (process.env.STRIPE_PRICE_ID || plansEnabled()));
 
 let client = null;
 export function stripe() {
@@ -27,6 +29,29 @@ export function stripe() {
 export function setStripeClient(c) { client = c; }
 
 const isoFromUnix = (s) => (s ? new Date(s * 1000).toISOString() : null);
+
+const priceOf = (item) => (typeof item?.price === 'string' ? item.price : item?.price?.id) || '';
+
+/** Which package, interval and number of extra workers a Stripe subscription holds (null: one of the old single price). */
+export function readPlan(sub) {
+  const ids = priceIds();
+  let plan = null;
+  let interval = null;
+  let seats = 0;
+  let planItem = null;
+  let workerItem = null;
+  for (const it of sub?.items?.data || []) {
+    const pid = priceOf(it);
+    if (!pid) continue;
+    for (const p of PLANS) {
+      for (const iv of ['month', 'year']) {
+        if (ids[p][iv] === pid) { plan = p; interval = iv; planItem = it; }
+      }
+    }
+    if (pid === ids.worker.month || pid === ids.worker.year) { seats = Math.max(0, Number(it.quantity || 0)); workerItem = it; }
+  }
+  return { plan, interval, seats, planItem, workerItem };
+}
 
 /** Copies a Stripe subscription onto the company. */
 export function applySubscription(sub, tenantIdHint) {
@@ -48,6 +73,11 @@ export function applySubscription(sub, tenantIdHint) {
   pdb.prepare(`UPDATE tenants SET sub_status = ?, stripe_subscription_id = ?, stripe_customer_id = COALESCE(stripe_customer_id, ?),
     current_period_end = ?, cancel_at_period_end = ?, past_due_since = ? WHERE id = ?`)
     .run(sub.status, sub.id, customerId || null, isoFromUnix(periodEnd), sub.cancel_at_period_end ? 1 : 0, pastDueSince, tenant.id);
+  // the package this subscription pays for (a subscription of the single old price keeps "everything")
+  const bought = readPlan(sub);
+  if (bought.plan) {
+    pdb.prepare('UPDATE tenants SET plan = ?, plan_interval = ?, worker_seats = ? WHERE id = ?').run(bought.plan, bought.interval, bought.seats, tenant.id);
+  }
   return getTenant(tenant.id);
 }
 
@@ -91,8 +121,41 @@ export async function cancelSubscriptionNow(tenant) {
 
 export const billingRouter = Router();
 
+/** What the buyer picked: a package, how to pay it and how many workers beyond the included ones. */
+function pickedPlan(body, tenant) {
+  const plan = PLANS.includes(body?.plan) ? body.plan : 'team';
+  const interval = body?.interval === 'year' ? 'year' : 'month';
+  if (interval === 'year' && !yearlyEnabled()) throw new HttpError(400, 'الدفع السنوي مو متوفر حالياً');
+  let workers = Math.floor(Number(body?.workers || 0));
+  if (!Number.isFinite(workers) || workers < 0 || workers > 500) throw new HttpError(400, 'عدد العمال مو صحيح');
+  if (plan !== 'team') workers = 0;
+  if (workers > 0 && !workerSeatsSold(interval)) throw new HttpError(400, 'العمال الإضافيين مو متوفرين حالياً');
+  // nobody loses a login without knowing: first take the access away from workers, then buy fewer seats
+  const used = workerCount(tenant.id);
+  const allowed = plan === 'team' ? includedWorkers() + workers : 0;
+  if (used > allowed) throw new HttpError(400, `عندك ${used} عامل مفعّل دخولهم. وقّف دخول ${used - allowed} منهم أول، أو زيد عدد العمال`);
+  const ids = priceIds();
+  const items = [{ price: ids[plan][interval], quantity: 1 }];
+  if (workers > 0) items.push({ price: ids.worker[interval], quantity: workers });
+  return { plan, interval, workers, items };
+}
+
 billingRouter.get('/status', (req, res) => {
-  res.json({ ...tenantSummary(req.tenant), enabled: billingEnabled(), price: process.env.PRICE_LABEL || '99 €', isOwner: req.user.role === 'owner' });
+  const t = getTenant(req.tenant.id);
+  const labels = planLabels();
+  res.json({
+    ...tenantSummary(t), enabled: billingEnabled(), price: process.env.PRICE_LABEL || '99 €', isOwner: req.user.role === 'owner',
+    packages: plansEnabled() ? {
+      list: PLANS.map((id) => ({ id, month: labels[id].month, year: yearlyEnabled() ? labels[id].year : null })),
+      worker: { month: workerSeatsSold('month') ? labels.worker.month : null, year: workerSeatsSold('year') ? labels.worker.year : null },
+      includedWorkers: includedWorkers(),
+      current: planOf(t),
+      bought: PLANS.includes(t.plan) ? t.plan : null,
+      interval: t.plan_interval === 'year' ? 'year' : 'month',
+      seats: Math.max(0, Number(t.worker_seats || 0)),
+      workersActive: workerCount(t.id),
+    } : null,
+  });
 });
 
 billingRouter.post('/checkout', wrap(async (req, res) => {
@@ -112,7 +175,7 @@ billingRouter.post('/checkout', wrap(async (req, res) => {
     mode: 'subscription',
     customer,
     client_reference_id: String(tenant.id),
-    line_items: [{ price: process.env.STRIPE_PRICE_ID, quantity: 1 }],
+    line_items: plansEnabled() ? pickedPlan(req.body, tenant).items : [{ price: process.env.STRIPE_PRICE_ID, quantity: 1 }],
     subscription_data: subscriptionData,
     payment_method_collection: 'always',
     billing_address_collection: 'required',
@@ -125,6 +188,28 @@ billingRouter.post('/checkout', wrap(async (req, res) => {
     cancel_url: `${APP_URL}/billing`,
   });
   res.json({ url: session.url });
+}));
+
+/** Another package, another interval or more / fewer workers on a running subscription. Stripe settles the difference. */
+billingRouter.post('/plan', wrap(async (req, res) => {
+  if (req.user.role !== 'owner') throw new HttpError(403, 'بس صاحب الحساب فيه يدير الاشتراك');
+  if (!plansEnabled()) throw new HttpError(400, 'الباقات مو مفعّلة على الخادم');
+  const tenant = getTenant(req.tenant.id);
+  if (!tenant.stripe_subscription_id || !['active', 'trialing', 'past_due'].includes(tenant.sub_status)) throw new HttpError(400, 'ما في اشتراك لسا');
+  const want = pickedPlan(req.body, tenant);
+  const sub = await stripe().subscriptions.retrieve(tenant.stripe_subscription_id);
+  const have = readPlan(sub);
+  const items = [];
+  // the old single price is replaced by the package; other lines of the subscription stay as they are
+  const base = have.planItem || (sub.items?.data || []).find((it) => priceOf(it) === process.env.STRIPE_PRICE_ID) || null;
+  items.push(base ? { id: base.id, price: want.items[0].price, quantity: 1 } : want.items[0]);
+  if (want.workers > 0) items.push(have.workerItem ? { id: have.workerItem.id, price: want.items[1].price, quantity: want.workers } : want.items[1]);
+  else if (have.workerItem) items.push({ id: have.workerItem.id, deleted: true });
+  const updated = await stripe().subscriptions.update(sub.id, { items, proration_behavior: 'create_prorations', metadata: { ...(sub.metadata || {}), tenant_id: String(tenant.id) } });
+  applySubscription(updated, tenant.id);
+  // Stripe answers with the subscription; if a fake or an old API version left the lines out, what was asked counts
+  if (!readPlan(updated).plan) pdb.prepare('UPDATE tenants SET plan = ?, plan_interval = ?, worker_seats = ? WHERE id = ?').run(want.plan, want.interval, want.workers, tenant.id);
+  res.json({ ok: true, ...tenantSummary(getTenant(tenant.id)) });
 }));
 
 billingRouter.post('/portal', wrap(async (req, res) => {

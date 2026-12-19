@@ -330,7 +330,7 @@ export function upcoming({ days = HORIZON_DAYS, includeOverdue = true, lang = 'a
 export function refreshTenantSchedule(tenantId) {
   if (pdb.prepare('SELECT status FROM tenants WHERE id = ?').get(tenantId)?.status !== 'active') return 0;
   if (!tenantExistsOnDisk(tenantId)) return 0;
-  const owner = pdb.prepare("SELECT lang FROM users WHERE tenant_id = ? AND role != 'accountant' ORDER BY role = 'owner' DESC, id LIMIT 1").get(tenantId);
+  const owner = pdb.prepare("SELECT lang FROM users WHERE tenant_id = ? AND role IN ('owner','member') ORDER BY role = 'owner' DESC, id LIMIT 1").get(tenantId);
   const items = runInTenant(tenantId, () => upcoming({ lang: owner?.lang === 'de' ? 'de' : 'ar', alarms: true }));
   const oldest = new Date(Date.now() - 24 * 3600_000).toISOString();
   const rows = items.filter((i) => i.notifyAt >= oldest);

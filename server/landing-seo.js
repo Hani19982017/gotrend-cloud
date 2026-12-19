@@ -9,6 +9,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { APP_URL } from './notify.js';
 import { aiEnabled } from './ai.js';
+import { plansEnabled, planLabels, includedWorkers, workerSeatsSold } from './plans.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const CONTENT_FILE = path.join(here, '..', 'client', 'src', 'landing', 'content.json');
@@ -19,17 +20,24 @@ try { content = JSON.parse(fs.readFileSync(CONTENT_FILE, 'utf8')); } catch { con
 const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 const priceLabel = () => process.env.PRICE_LABEL || '99 €';
 const MAX_USERS = () => Math.max(1, Number(process.env.MAX_USERS_PER_COMPANY || 3));
-function priceNumber() {
-  const n = Number(priceLabel().replace(/[^\d.,]/g, '').replace(/\.(?=\d{3})/g, '').replace(',', '.'));
+const numberOf = (label) => {
+  const n = Number(String(label).replace(/[^\d.,]/g, '').replace(/\.(?=\d{3})/g, '').replace(',', '.'));
   return Number.isFinite(n) && n > 0 ? n : null;
-}
+};
+const priceNumber = () => numberOf(priceLabel());
+/** The three packages with their price labels when the server sells them, otherwise null (one price for everything). */
+const packs = () => (plansEnabled() ? { ...planLabels(), included: includedWorkers(), seats: workerSeatsSold() } : null);
 function fill(s) {
   const n = priceNumber();
   return String(s ?? '')
     .replaceAll('{price}', priceLabel())
     .replaceAll('{users}', String(MAX_USERS()))
-    .replaceAll('{day}', n ? `${(n / 30).toFixed(2).replace('.', ',')} €` : '');
+    .replaceAll('{day}', n ? `${(n / 30).toFixed(2).replace('.', ',')} €` : '')
+    .replace(/\{(start|business|team|worker)\}/g, (m, k) => packs()?.[k]?.month ?? m)
+    .replaceAll('{included}', String(includedWorkers()));
 }
+/** The answer to a question: the one written for the packages where there is one and they are sold. */
+const answer = (f) => fill(packs() && f.ap ? f.ap : f.a);
 /** JSON for a <script type="application/ld+json"> block: nothing in it may end the block. */
 const ld = (o) => `<script type="application/ld+json">${JSON.stringify(o).replace(/</g, '\\u003c')}</script>`;
 
@@ -39,6 +47,17 @@ function parts() {
   const features = c.features.items.filter((f) => f.needs !== 'ai' || ai);
   const priceItems = c.pricing.items.filter((_, i) => i !== c.pricing.aiIndex || ai);
   return { c, features, priceItems };
+}
+
+/** What a package contains (without the AI line on a server that has no AI). */
+const points = (x) => x.points.filter((_, i) => aiEnabled() || i !== x.aiIndex);
+
+function pricingHtml(c, priceItems, n) {
+  const pk = packs();
+  const list = (items) => `<ul>${items.map((x) => `<li>${esc(fill(x))}</li>`).join('')}</ul>`;
+  if (!pk) return `<section id="pricing"><h2>${esc(c.pricing.title)}</h2><p>${esc(c.pricing.sub)}</p><p><strong>${esc(priceLabel())}</strong> ${esc(c.pricing.per)}${n ? ` – ${esc(fill(c.pricing.frame))}` : ''}</p>${list(priceItems)}<p><a href="/signup">${esc(c.pricing.cta)}</a> – ${esc(c.pricing.note)}</p></section>`;
+  const k = c.pricing.packages;
+  return `<section id="pricing"><h2>${esc(k.title)}</h2><p>${esc(k.sub)}</p>${k.list.map((x) => `<article><h3>${esc(x.name)} – ${esc(pk[x.id].month)} ${esc(c.pricing.per)}</h3><p>${esc(x.who)}</p>${x.base ? `<p>${esc(x.base)}</p>` : ''}${list(points(x))}${x.id === 'team' && pk.included > 0 ? `<p>${esc(fill(pk.seats ? k.worker : k.workerIncluded))}</p>` : ''}</article>`).join('')}<p><a href="/signup">${esc(c.pricing.cta)}</a> – ${esc(c.pricing.note)}</p></section>`;
 }
 
 function staticBody() {
@@ -56,12 +75,21 @@ ${c.showcase.map((s) => `<section><p>${esc(s.kicker)}</p><h2>${esc(s.title)}</h2
 <section id="einvoice"><h2>${esc(c.einvoice.title)}</h2><p>${esc(c.einvoice.sub)}</p><ol>${c.einvoice.steps.map((s) => `<li><strong>${esc(s.date)}</strong>: ${esc(s.text)}</li>`).join('')}</ol><p>${esc(c.einvoice.note)}</p></section>
 <section><h2>${esc(c.compare.title)}</h2><h3>${esc(c.compare.before.title)}</h3>${list(c.compare.before.items)}<h3>${esc(c.compare.after.title)}</h3>${list(c.compare.after.items)}</section>
 <section id="security"><h2>${esc(c.security.title)}</h2><p>${esc(c.security.sub)}</p>${cards(c.security.items)}</section>
-<section id="pricing"><h2>${esc(c.pricing.title)}</h2><p>${esc(c.pricing.sub)}</p><p><strong>${esc(priceLabel())}</strong> ${esc(c.pricing.per)}${n ? ` – ${esc(fill(c.pricing.frame))}` : ''}</p>${list(priceItems)}<p><a href="/signup">${esc(c.pricing.cta)}</a> – ${esc(c.pricing.note)}</p></section>
-<section id="faq"><h2>${esc(c.faq.title)}</h2>${c.faq.items.map((f) => `<article><h3>${esc(f.q)}</h3><p>${esc(fill(f.a))}</p></article>`).join('')}</section>
+${pricingHtml(c, priceItems, n)}
+<section id="faq"><h2>${esc(c.faq.title)}</h2>${c.faq.items.map((f) => `<article><h3>${esc(f.q)}</h3><p>${esc(answer(f))}</p></article>`).join('')}</section>
 <section><h2>${esc(c.final.title)}</h2><p>${esc(c.final.sub)}</p><p><a href="/signup">${esc(c.final.cta)}</a></p></section>
 </main>
 <footer><p>${esc(c.footer.slogan)}</p><nav aria-label="${esc(c.footer.legal)}"><a href="/">${esc(c.nav.home)}</a> <a href="/legal/imprint">${esc(c.footer.imprint)}</a> <a href="/legal/privacy">${esc(c.footer.privacy)}</a> <a href="/legal/terms">${esc(c.footer.terms)}</a> <a href="/legal/avv">${esc(c.footer.avv)}</a></nav></footer>
 </div>`;
+}
+
+/** What it costs, for the structured data: one offer, or one per package. */
+function offers(c, n) {
+  const offer = (price, name) => ({ '@type': 'Offer', ...(name ? { name } : {}), price: price.toFixed(2), priceCurrency: 'EUR', url: `${APP_URL}/signup`, category: 'Abonnement, monatlich kündbar' });
+  const pk = packs();
+  if (!pk) return n ? offer(n) : null;
+  const list = c.pricing.packages.list.map((x) => [numberOf(pk[x.id].month), `NIVO SMART ${x.name}`]).filter(([p]) => p);
+  return list.length ? list.map(([p, name]) => offer(p, name)) : null;
 }
 
 function headTags() {
@@ -71,15 +99,15 @@ function headTags() {
   const app = {
     '@context': 'https://schema.org', '@type': 'SoftwareApplication', name: 'NIVO SMART', url,
     applicationCategory: 'BusinessApplication', applicationSubCategory: 'Buchhaltungssoftware', operatingSystem: 'Web',
-    inLanguage: ['de', 'ar'], description: c.meta.description, image: `${APP_URL}/landing/og.jpg`,
+    inLanguage: ['de', 'en', 'ar'], description: c.meta.description, image: `${APP_URL}/landing/og.jpg`,
     featureList: features.map((f) => f.title),
-    ...(n ? { offers: { '@type': 'Offer', price: n.toFixed(2), priceCurrency: 'EUR', url: `${APP_URL}/signup`, category: 'Abonnement, monatlich kündbar' } } : {}),
+    ...(offers(c, n) ? { offers: offers(c, n) } : {}),
   };
   const faq = {
     '@context': 'https://schema.org', '@type': 'FAQPage',
-    mainEntity: c.faq.items.map((f) => ({ '@type': 'Question', name: f.q, acceptedAnswer: { '@type': 'Answer', text: fill(f.a) } })),
+    mainEntity: c.faq.items.map((f) => ({ '@type': 'Question', name: f.q, acceptedAnswer: { '@type': 'Answer', text: answer(f) } })),
   };
-  const site = { '@context': 'https://schema.org', '@type': 'WebSite', name: 'NIVO SMART', url, inLanguage: ['de', 'ar'] };
+  const site = { '@context': 'https://schema.org', '@type': 'WebSite', name: 'NIVO SMART', url, inLanguage: ['de', 'en', 'ar'] };
   return [
     `<meta name="description" content="${esc(c.meta.description)}" />`,
     '<meta name="robots" content="index, follow, max-image-preview:large" />',
@@ -87,6 +115,7 @@ function headTags() {
     '<meta property="og:type" content="website" />',
     '<meta property="og:site_name" content="NIVO SMART" />',
     '<meta property="og:locale" content="de_DE" />',
+    '<meta property="og:locale:alternate" content="en_GB" />',
     '<meta property="og:locale:alternate" content="ar_AR" />',
     `<meta property="og:url" content="${esc(url)}" />`,
     `<meta property="og:title" content="${esc(c.meta.title)}" />`,
@@ -106,7 +135,7 @@ export function landingHtml(indexFile) {
   if (!content) return null;
   try {
     const stat = fs.statSync(indexFile);
-    const key = `${stat.mtimeMs}|${stat.size}|${priceLabel()}|${APP_URL}|${aiEnabled()}|${MAX_USERS()}`;
+    const key = `${stat.mtimeMs}|${stat.size}|${priceLabel()}|${APP_URL}|${aiEnabled()}|${MAX_USERS()}|${JSON.stringify(packs())}`;
     if (cache.key === key) return cache.html;
     let html = fs.readFileSync(indexFile, 'utf8');
     const marks = [/<html lang="[^"]*" dir="[^"]*">/, /\s*<meta name="description"[^>]*>/, /\s*<meta name="robots"[^>]*>/, /<title>[^<]*<\/title>/, /<div id="root"><\/div>/];
@@ -135,13 +164,18 @@ export function sitemapXml() {
 export function llmsTxt() {
   if (!content) return null;
   const { c, features, priceItems } = parts();
+  const pk = packs();
+  const k = c.pricing.packages;
   return [
     '# NIVO SMART', '', `> ${c.meta.description}`, '',
-    `Website: ${APP_URL}/`, 'Sprachen: Deutsch, Arabisch', `Preis: ${priceLabel()} ${c.pricing.per}`, '',
+    `Website: ${APP_URL}/`, 'Sprachen: Deutsch, Englisch, Arabisch (App für Mitarbeitende: alle EU-Sprachen, Türkisch, Ukrainisch)',
+    pk ? `Preise: ${k.list.map((x) => `${x.name} ${pk[x.id].month}`).join(', ')} ${c.pricing.per}` : `Preis: ${priceLabel()} ${c.pricing.per}`, '',
     '## Funktionen', ...features.map((f) => `- ${f.title}: ${fill(f.text)}`), '',
     '## E-Rechnung', ...c.einvoice.steps.map((s) => `- ${s.date}: ${s.text}`), '',
-    '## Im Preis enthalten', ...priceItems.map((x) => `- ${fill(x)}`), '',
+    ...(pk
+      ? k.list.flatMap((x) => [`## Paket ${x.name} (${pk[x.id].month} ${c.pricing.per})`, x.who, ...(x.base ? [x.base] : []), ...points(x).map((y) => `- ${y}`), ...(x.id === 'team' && pk.included > 0 ? [fill(pk.seats ? k.worker : k.workerIncluded)] : []), ''])
+      : ['## Im Preis enthalten', ...priceItems.map((x) => `- ${fill(x)}`), '']),
     '## Sicherheit', ...c.security.items.map((s) => `- ${s.title}: ${s.text}`), '',
-    '## Häufige Fragen', ...c.faq.items.flatMap((f) => [`### ${f.q}`, fill(f.a), '']),
+    '## Häufige Fragen', ...c.faq.items.flatMap((f) => [`### ${f.q}`, answer(f), '']),
   ].join('\n');
 }

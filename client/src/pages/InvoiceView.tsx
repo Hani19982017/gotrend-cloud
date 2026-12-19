@@ -5,7 +5,7 @@ import { Download, Share2, CheckCircle2, Undo2, PencilLine, Ban, Copy, FileCheck
 import { api, apiBlob, downloadFrom, shareBlob } from '../lib/api';
 import type { Invoice } from '../lib/types';
 import { clientName, fmtDate, fmtDateTime, statusInfo, todayIso, KIND_LABEL } from '../lib/format';
-import { Rich, Button, Card, Loading, ErrorBox, PageHeader, Badge, Money, useUi, Sheet, Field } from '../components/ui';
+import { Rich, Button, Card, Loading, ErrorBox, PageHeader, Badge, Money, useUi, Sheet, Field, cx } from '../components/ui';
 import PdfPreview from '../components/PdfPreview';
 import { tr, tServer } from '../lib/i18n';
 import { useMe } from '../lib/perm';
@@ -201,14 +201,14 @@ export default function InvoiceView() {
             <Button variant="success" block size="lg" icon={<CheckCircle2 className="size-5" />} onClick={() => { setPaidDate(todayIso()); setPaidOpen(true); }}>{tr('تم الدفع')}</Button>
           )}
           {inv.kind === 'quote' && !inv.convertedTo && inv.status !== 'declined' && (
-            <div className="grid grid-cols-2 gap-2">
+            <div className={cx('grid gap-2', me.has('paperdocs') && 'grid-cols-2')}>
               <Button variant="success" size="lg" icon={<FileCheck2 className="size-5" />} loading={busy === 'convert-invoice'} onClick={() => convert('invoice')}>{tr('حوّل لفاتورة')}</Button>
-              <Button variant="secondary" size="lg" icon={<ClipboardCheck className="size-5" />} loading={busy === 'convert-order'} onClick={() => convert('order')}>{tr('تأكيد طلبية')}</Button>
+              {me.has('paperdocs') && <Button variant="secondary" size="lg" icon={<ClipboardCheck className="size-5" />} loading={busy === 'convert-order'} onClick={() => convert('order')}>{tr('تأكيد طلبية')}</Button>}
             </div>
           )}
           {inv.kind === 'order' && inv.status !== 'cancelled' && (
-            <div className="grid grid-cols-2 gap-2">
-              <Button variant="secondary" size="lg" icon={<Truck className="size-5" />} loading={busy === 'convert-delivery'} onClick={() => convert('delivery')}>{tr('إشعار تسليم')}</Button>
+            <div className={cx('grid gap-2', me.has('paperdocs') && 'grid-cols-2')}>
+              {me.has('paperdocs') && <Button variant="secondary" size="lg" icon={<Truck className="size-5" />} loading={busy === 'convert-delivery'} onClick={() => convert('delivery')}>{tr('إشعار تسليم')}</Button>}
               <Button variant="success" size="lg" icon={<FileCheck2 className="size-5" />} loading={busy === 'convert-invoice'} onClick={() => convert('invoice')}>{tr('حوّل لفاتورة')}</Button>
             </div>
           )}

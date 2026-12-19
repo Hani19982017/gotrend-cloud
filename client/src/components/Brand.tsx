@@ -2,7 +2,7 @@
 // the line, "NIVO", "SMART") so it can move; the styles and animations are in index.html, next to the start screen
 // that uses the same pictures (they are cached by the time the app draws).
 import React from 'react';
-import { lang } from '../lib/i18n';
+import { lang, tr } from '../lib/i18n';
 
 const join = (...c: (string | false | undefined)[]) => c.filter(Boolean).join(' ');
 
@@ -56,10 +56,9 @@ export const SLOGANS = {
   nl: 'Je bedrijf. Je bonnen. Je administratie – alles op één plek.',
 } as const;
 
-/** The slogan in the app's language. */
+/** The slogan in the app's language (Arabic and German as the brand guide has them, the others translated). */
 export function Slogan({ className }: { className?: string }) {
-  const de = lang === 'de';
-  return <p className={className} dir={de ? 'ltr' : 'rtl'}>{de ? SLOGANS.de : SLOGANS.ar}</p>;
+  return <p className={className}>{lang === 'ar' ? SLOGANS.ar : lang === 'de' ? SLOGANS.de : tr(SLOGANS.ar)}</p>;
 }
 
 /** Tells the start screen (index.html) that the app is ready to be seen. */

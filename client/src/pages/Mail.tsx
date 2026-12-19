@@ -9,7 +9,7 @@ import { api, ApiError, downloadFrom } from '../lib/api';
 import type { MailFolder, MailList, MailMessage, MailAddress, Folder } from '../lib/types';
 import { FOLDERS, fileSize, todayIso, parseAmount, currencySymbol } from '../lib/format';
 import { Button, Card, Empty, ErrorBox, Field, IconButton, Loading, PageHeader, Sheet, cx, useUi, Chips } from '../components/ui';
-import { lang, tr } from '../lib/i18n';
+import { tr, dateLocale } from '../lib/i18n';
 
 const ROLE_ICON: Record<MailFolder['role'], React.ComponentType<{ className?: string }>> = {
   inbox: Inbox, sent: Send, drafts: FileEdit, archive: Archive, junk: ShieldAlert, trash: Trash2, other: FolderIcon,
@@ -19,7 +19,7 @@ const ROLE_LABEL: Record<MailFolder['role'], string> = {
 };
 const folderName = (f: MailFolder) => ROLE_LABEL[f.role] || f.name;
 const who = (list: MailAddress[]) => list.map((a) => a.name || a.address).join(', ') || '—';
-const locale = lang === 'de' ? 'de-DE' : 'ar';
+const locale = dateLocale;
 
 function shortDate(iso: string) {
   if (!iso) return '';

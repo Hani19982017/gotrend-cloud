@@ -11,13 +11,13 @@ import PdfPreview from '../components/PdfPreview';
 import { DOC_META, keyDate } from './Documents';
 import { ReminderSheet } from './Reminders';
 import { fmtDate, fmtEur, centsToInput, currencySymbol } from '../lib/format';
-import { tr, lang } from '../lib/i18n';
+import { tr, lang, ALL_LANGS } from '../lib/i18n';
 import { syncNativeAlarms } from '../lib/native';
 
-const TARGETS = [
-  { value: 'ar', label: 'العربية' }, { value: 'de', label: 'Deutsch' }, { value: 'en', label: 'English' }, { value: 'tr', label: 'Türkçe' },
-  { value: 'fr', label: 'Français' }, { value: 'ru', label: 'Русский' }, { value: 'uk', label: 'Українська' }, { value: 'fa', label: 'فارسی' },
-  { value: 'ku', label: 'Kurdî' }, { value: 'es', label: 'Español' }, { value: 'it', label: 'Italiano' }, { value: 'pl', label: 'Polski' }, { value: 'ro', label: 'Română' },
+// Every language the app speaks, plus three more that people here often read (the server knows the same list)
+const TARGETS: { value: string; label: string }[] = [
+  ...ALL_LANGS.map((l) => ({ value: l.value as string, label: l.label })),
+  { value: 'ru', label: 'Русский' }, { value: 'fa', label: 'فارسی' }, { value: 'ku', label: 'Kurdî' },
 ];
 
 function Fact({ label, value }: { label: string; value: React.ReactNode }) {
@@ -54,7 +54,7 @@ function Preview({ doc }: { doc: SmartDoc }) {
 }
 
 function Translate({ doc, aiOn }: { doc: SmartDoc; aiOn: boolean }) {
-  const [target, setTarget] = useState(lang === 'de' ? 'de' : 'ar');
+  const [target, setTarget] = useState<string>(lang);
   const { toast } = useUi();
   const cached = useQuery<{ text: string; truncated: boolean } | null>({
     queryKey: ['translation', doc.id, target],
@@ -246,7 +246,8 @@ export default function DocumentView() {
     const ok = await run(() => api(`/documents/${d.id}`, { method: 'DELETE' }), tr('انحذف'));
     if (ok) { refresh(); nav('/documents'); }
   };
-  const summary = lang === 'de' ? d.summary_de || d.summary_ar : d.summary_ar || d.summary_de;
+  // the AI writes the summary in Arabic, German and English; every other language reads the English one
+  const summary = lang === 'ar' ? d.summary_ar || d.summary_de : lang === 'de' ? d.summary_de || d.summary_ar : d.summary_en || d.summary_de || d.summary_ar;
 
   return (
     <div className="animate-fade-up space-y-4">

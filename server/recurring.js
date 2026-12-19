@@ -4,6 +4,7 @@
 import { Router } from 'express';
 import { db, tx, runInTenant, tenantExistsOnDisk } from './db.js';
 import { pdb, accessOf } from './platform.js';
+import { hasFeature } from './plans.js';
 import { getSettings } from './settings.js';
 import { normaliseItems, computeTotals } from './calc.js';
 import { ratesOf, isInvoiceLang } from './countries.js';
@@ -161,7 +162,7 @@ export async function runRecurringAll() {
   const tenants = pdb.prepare("SELECT * FROM tenants WHERE status = 'active' AND deleted_at IS NULL").all();
   let n = 0;
   for (const t of tenants) {
-    if (accessOf(t).state === 'locked' || !tenantExistsOnDisk(t.id)) continue;
+    if (accessOf(t).state === 'locked' || !hasFeature(t, 'recurring') || !tenantExistsOnDisk(t.id)) continue;
     try {
       const results = await runInTenant(t.id, async () => {
         const has = db.prepare('SELECT 1 FROM recurring_invoices WHERE active = 1 AND next_date <= ? LIMIT 1').get(todayLocal());

@@ -4,7 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { pdb, kvGet, kvSet, nowIso } from './platform.js';
-import { runInTenant, tenantExistsOnDisk, tenantPaths } from './db.js';
+import { db, runInTenant, tenantExistsOnDisk, tenantPaths } from './db.js';
 import { tick, refreshTenantSchedule, upcoming, utcToLocal, localToUtcIso, TIME_ZONE } from './reminders.js';
 import { runDailyBackup } from './export.js';
 import { runArchiving } from './archive.js';
@@ -12,6 +12,7 @@ import { sendPlatformMail, platformMailReady, tenantEmails, APP_URL, APP_NAME } 
 import { todayLocal, addDays } from './util.js';
 import { checkDisk, recordError } from './monitor.js';
 import { runRecurringAll } from './recurring.js';
+import { closeStaleShifts, eraseOldPositions } from './time.js';
 
 const pause = () => new Promise((r) => setImmediate(r));
 
@@ -106,6 +107,24 @@ export async function sendDigests(now = Date.now()) {
   return n;
 }
 
+/** Working time: shifts nobody ended are closed, and old coordinates are erased (the times stay). */
+export async function tidyTime() {
+  let n = 0;
+  for (const t of recentTenants(60)) {
+    if (!tenantExistsOnDisk(t.id)) continue;
+    try {
+      n += runInTenant(t.id, () => {
+        if (!db.prepare('SELECT 1 FROM shifts LIMIT 1').get()) return 0;
+        const closed = closeStaleShifts();
+        eraseOldPositions();
+        return closed;
+      });
+    } catch (e) { console.error('[jobs] time', t.id, e.message); }
+    await pause();
+  }
+  return n;
+}
+
 const platformHour = () => Number(utcToLocal(Date.now(), TIME_ZONE).slice(11, 13));
 
 /** Runs `fn` once per day, at or after `hour` (the platform's time; companies' own clocks do not matter here). */
@@ -146,6 +165,7 @@ async function hourly() {
     await daily('schedules', 5, refreshAllSchedules);
     // recurring invoices go out in the morning (6 o'clock), before the customer's working day starts
     await daily('recurring', 6, runRecurringAll);
+    await daily('time', 4, tidyTime);
     const mails = await sendDigests(); // every round: each company gets it at 7 by its own clock
     if (mails) console.log(`[jobs] digest sent to ${mails} companies`);
   } finally {

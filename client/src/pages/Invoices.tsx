@@ -19,7 +19,7 @@ export default function InvoicesPage() {
   const { data, isLoading, error } = useQuery<InvoiceListItem[]>({ queryKey: ['invoices'], queryFn: () => api('/invoices') });
   const today = todayIso();
   const me = useMe();
-  const dun = useQuery<{ ready: number }>({ queryKey: ['dunning'], queryFn: () => api('/dunning'), staleTime: 60_000 });
+  const dun = useQuery<{ ready: number }>({ queryKey: ['dunning'], queryFn: () => api('/dunning'), staleTime: 60_000, enabled: me.has('dunning') });
 
   const list = useMemo(() => {
     let l = data || [];
@@ -56,12 +56,12 @@ export default function InvoicesPage() {
       {/* the other papers and tools of the invoices */}
       <div className="mb-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
         {[
-          ...(!me.readOnly ? [
+          ...(!me.readOnly && me.has('paperdocs') ? [
             { to: '/invoices/new?kind=order', label: tr('تأكيد طلبية'), icon: ClipboardCheck, tone: 'bg-teal-50 text-teal-700' },
             { to: '/invoices/new?kind=delivery', label: tr('إشعار تسليم'), icon: Truck, tone: 'bg-orange-50 text-orange-700' },
           ] : []),
-          { to: '/recurring', label: tr('فواتير دورية'), icon: Repeat, tone: 'bg-indigo-50 text-indigo-700' },
-          { to: '/dunning', label: tr('التذكير بالدفع'), icon: BellRing, tone: 'bg-rose-50 text-rose-700', badge: dun.data?.ready || 0 },
+          ...(me.has('recurring') ? [{ to: '/recurring', label: tr('فواتير دورية'), icon: Repeat, tone: 'bg-indigo-50 text-indigo-700' }] : []),
+          ...(me.has('dunning') ? [{ to: '/dunning', label: tr('التذكير بالدفع'), icon: BellRing, tone: 'bg-rose-50 text-rose-700', badge: dun.data?.ready || 0 }] : []),
         ].map((x) => (
           <Link key={x.to} to={x.to} className="card-hover flex items-center gap-2.5 rounded-2xl bg-white p-3 ring-1 ring-gray-100 shadow-[0_6px_18px_-12px_rgb(17_24_39/0.35)] transition hover:-translate-y-0.5">
             <span className={cx('icon-pop flex size-9 shrink-0 items-center justify-center rounded-xl', x.tone)}><x.icon className="size-4.5" /></span>

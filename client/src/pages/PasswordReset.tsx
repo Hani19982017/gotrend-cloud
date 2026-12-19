@@ -1,10 +1,10 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { KeyRound, MailCheck } from 'lucide-react';
 import { api } from '../lib/api';
 import { Button, Field, ErrorBox } from '../components/ui';
 import { AuthShell } from './Login';
-import { tr, setLang } from '../lib/i18n';
+import { tr } from '../lib/i18n';
 import PasswordInput from '../components/PasswordInput';
 
 export function Forgot() {
@@ -53,10 +53,6 @@ export function Forgot() {
 export function Reset({ onDone }: { onDone: () => void }) {
   const [params] = useSearchParams();
   const invite = params.get('invite') === '1';
-  // the accountant's invitation: German unless the person picked a language on this device before
-  useEffect(() => {
-    try { if (invite && !localStorage.getItem('gt-lang')) setLang('de'); } catch { /* storage blocked */ }
-  }, [invite]);
   const [changed, setChanged] = useState(false);
   const [pw, setPw] = useState({ password: '', password2: '' });
   const [err, setErr] = useState<unknown>(null);

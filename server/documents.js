@@ -36,7 +36,7 @@ function getDoc(id) {
   let ai = null;
   try { ai = d.ai_json ? JSON.parse(d.ai_json) : null; } catch { /* ignore */ }
   const { ai_json: _omit, stored_name: _s, ...rest } = d;
-  return { ...rest, hasFile: !!d.stored_name, summary_ar: ai?.summary_ar || '', summary_de: ai?.summary_de || '', important_dates: ai?.important_dates || [] };
+  return { ...rest, hasFile: !!d.stored_name, summary_ar: ai?.summary_ar || '', summary_de: ai?.summary_de || '', summary_en: ai?.summary_en || '', important_dates: ai?.important_dates || [] };
 }
 
 function applyAnalysis(id, a) {

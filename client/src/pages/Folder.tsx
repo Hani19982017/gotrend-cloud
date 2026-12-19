@@ -148,7 +148,7 @@ export default function FolderPage() {
         <input id="gt-cam-folder" type="file" accept="image/*" capture="environment" className="hidden"
           onChange={(e) => { const f = Array.from(e.target.files || []); e.target.value = ''; if (f.length) capture.openWithFiles(f, { folder }, { scan: true }); }} />
       </div>
-      {folder === 'bank' && me.can('finance') && (
+      {folder === 'bank' && me.can('finance') && me.has('bank') && (
         <Card className="mb-4 flex flex-col gap-3 p-4 sm:flex-row sm:items-center">
           {bankUpload.input}
           <div className="min-w-0 flex-1">

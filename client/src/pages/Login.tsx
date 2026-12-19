@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Lock, Sparkles, ShieldCheck, Home } from 'lucide-react';
+import { Lock, Sparkles, ShieldCheck, Home, KeyRound } from 'lucide-react';
 import { api } from '../lib/api';
 import { Button, Field, ErrorBox, LanguageSwitch } from '../components/ui';
 import { BrandLogo, Slogan } from '../components/Brand';
@@ -98,8 +98,8 @@ export default function Login({ state, onDone }: { state?: AuthState; onDone: ()
         <h1 className="text-xl font-bold">{tr('أهلاً فيك')}</h1>
         <p className="mb-5 mt-1 text-sm text-gray-500">{tr('سجّل دخول لتكمل.')}</p>
         <div className="space-y-3.5">
-          <Field label={tr('الإيميل')}>
-            <input className="field" type="email" dir="ltr" value={f.email} onChange={set('email')} autoComplete="username" required />
+          <Field label={tr('الإيميل أو اسم الدخول')}>
+            <input className="field" type="text" inputMode="email" dir="ltr" value={f.email} onChange={set('email')} autoComplete="username" autoCapitalize="none" autoCorrect="off" spellCheck={false} required />
           </Field>
           <Field label={tr('كلمة السر')}>
             <PasswordInput value={f.password} onChange={set('password')} autoComplete="current-password" required />
@@ -111,6 +111,14 @@ export default function Login({ state, onDone }: { state?: AuthState; onDone: ()
           </div>
         </div>
       </form>
+      {/* a worker's first time: the invitation code from the employer */}
+      <Link to="/join" className="group mt-5 flex items-center gap-3 rounded-2xl bg-emerald-50 p-3.5 transition hover:bg-emerald-100 active:scale-[0.98]">
+        <span className="icon-pop grid size-10 shrink-0 place-items-center rounded-xl bg-white text-emerald-600 shadow-[var(--shadow-card)] group-hover:scale-110"><KeyRound className="size-5" /></span>
+        <span className="min-w-0 text-start">
+          <span className="block text-sm font-bold text-emerald-900">{tr('معك رمز دعوة من صاحب الشغل؟')}</span>
+          <span className="block text-xs text-emerald-800/80">{tr('اكبس هون لتفعّل دخولك')}</span>
+        </span>
+      </Link>
       {signup && (
         <div className="mt-6 rounded-2xl bg-brand-50 p-4 text-center">
           <div className="text-sm font-semibold text-gray-700">{tr('أول مرة هون؟')}</div>

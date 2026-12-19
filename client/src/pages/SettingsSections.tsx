@@ -13,7 +13,7 @@ import EntryRow from '../components/EntryRow';
 import { SECTIONS, sectionAllowed } from './Settings';
 import { Team, TwoFactorCard, AccountantSettings } from './SettingsTeam';
 import { useMe } from '../lib/perm';
-import { lang, tr } from '../lib/i18n';
+import { lang, tr, dateLocale } from '../lib/i18n';
 import { syncNativeAlarms } from '../lib/native';
 import { countryName, langName, sortedCountries, sortedLangs } from '../lib/countries';
 import PasswordInput from '../components/PasswordInput';
@@ -559,7 +559,7 @@ function RegisterSettings() {
   };
   const set = (v: boolean) => save({ enabled: v }, v ? tr('تمام، الكاسة صارت بالبرنامج') : tr('انشالت الكاسة من القوائم'));
   // weekdays in the app's language, starting Monday
-  const dayName = (d: number) => new Intl.DateTimeFormat(lang === 'de' ? 'de' : 'ar', { weekday: 'short' }).format(new Date(Date.UTC(2024, 0, 7 + d, 12)));
+  const dayName = (d: number) => new Intl.DateTimeFormat(dateLocale, { weekday: 'short' }).format(new Date(Date.UTC(2024, 0, 7 + d, 12)));
   const days = reg.days?.length ? reg.days : [1, 2, 3, 4, 5, 6];
   const toggleDay = (d: number) => {
     if (days.length === 1 && days[0] === d) return toast(tr('اختار يوم واحد عالأقل، أو طفّي التذكير'), 'error');

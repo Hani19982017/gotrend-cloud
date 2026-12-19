@@ -6,6 +6,7 @@ import nodemailer from 'nodemailer';
 import { generateVAPIDKeys, sendNotification, setVapidDetails } from 'web-push';
 import { pdb, kvGet, kvSet } from './platform.js';
 import { permissionsOf } from './permissions.js';
+import { serverLang } from './langs.js';
 
 export const APP_URL = (process.env.APP_URL || 'http://localhost:3000').replace(/\/+$/, '');
 // The product's name. An APP_NAME still set to the old name (Go.Trend, before NIVO SMART) does not count.
@@ -86,7 +87,7 @@ export function removePushSubscription(user, endpoint) {
  * `permission`: only to people who may see that area (a member without the invoices never gets "invoice due").
  */
 export async function pushToTenant(tenantId, payload, { permission = null } = {}) {
-  const subs = pdb.prepare(`SELECT p.*, u.role, u.permissions FROM push_subscriptions p JOIN users u ON u.id = p.user_id WHERE p.tenant_id = ? AND u.role != 'accountant'`).all(tenantId)
+  const subs = pdb.prepare(`SELECT p.*, u.role, u.permissions FROM push_subscriptions p JOIN users u ON u.id = p.user_id WHERE p.tenant_id = ? AND u.role IN ('owner','member')`).all(tenantId)
     .filter((s) => isPushEndpoint(s.endpoint) && (!permission || permissionsOf(s).includes(permission)));
   if (!subs.length) return 0;
   vapidKeys();
@@ -98,6 +99,31 @@ export async function pushToTenant(tenantId, payload, { permission = null } = {}
     if (r.status === 'fulfilled') return void sent++;
     const e = r.reason;
     // 404/410: the browser dropped the subscription — forget it
+    if (e?.statusCode === 404 || e?.statusCode === 410) pdb.prepare('DELETE FROM push_subscriptions WHERE id = ?').run(subs[i].id);
+    else console.error('[push]', e?.statusCode || '', e?.message);
+  });
+  return sent;
+}
+
+/**
+ * The same notification in each person's language: `make('ar' | 'de' | 'en')` gives the payload. Sent like
+ * pushToTenant, to the office people who may see the area.
+ */
+export async function pushToTenantL(tenantId, make, { permission = null } = {}) {
+  const subs = pdb.prepare(`SELECT p.*, u.role, u.permissions, u.lang FROM push_subscriptions p JOIN users u ON u.id = p.user_id WHERE p.tenant_id = ? AND u.role IN ('owner','member')`).all(tenantId)
+    .filter((s) => isPushEndpoint(s.endpoint) && (!permission || permissionsOf(s).includes(permission)));
+  if (!subs.length) return 0;
+  vapidKeys();
+  const payloads = {};
+  const results = await Promise.allSettled(subs.map((s) => {
+    const l = serverLang(s.lang);
+    payloads[l] ||= JSON.stringify(make(l));
+    return sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, payloads[l], { TTL: 6 * 3600, timeout: 10_000 });
+  }));
+  let sent = 0;
+  results.forEach((r, i) => {
+    if (r.status === 'fulfilled') return void sent++;
+    const e = r.reason;
     if (e?.statusCode === 404 || e?.statusCode === 410) pdb.prepare('DELETE FROM push_subscriptions WHERE id = ?').run(subs[i].id);
     else console.error('[push]', e?.statusCode || '', e?.message);
   });
@@ -149,5 +175,5 @@ export async function sendPlatformMail({ to, subject, text }) {
 
 /** The e-mail addresses of a company's users. */
 export function tenantEmails(tenantId) {
-  return pdb.prepare("SELECT email FROM users WHERE tenant_id = ? AND role != 'accountant' ORDER BY role = 'owner' DESC, id").all(tenantId).map((r) => r.email);
+  return pdb.prepare("SELECT email FROM users WHERE tenant_id = ? AND role IN ('owner','member') ORDER BY role = 'owner' DESC, id").all(tenantId).map((r) => r.email);
 }

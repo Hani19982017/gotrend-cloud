@@ -325,7 +325,11 @@ export interface User {
   id: number;
   name: string;
   email: string;
-  role?: 'owner' | 'member' | 'accountant';
+  role?: 'owner' | 'member' | 'accountant' | 'worker';
+  /** the language of the screens as the account remembers it */
+  lang?: string;
+  /** a worker: the name they log in with */
+  login?: string;
   isAdmin?: boolean;
   /** the accountant: reads and downloads, changes nothing */
   readOnly?: boolean;
@@ -342,7 +346,11 @@ export interface User {
   twoFactor?: boolean;
 }
 
-export type Permission = 'receipts' | 'invoices' | 'clients' | 'income' | 'finance' | 'export' | 'documents' | 'reminders' | 'mail' | 'settings' | 'cashbook' | 'employees';
+export type Permission = 'receipts' | 'invoices' | 'clients' | 'income' | 'finance' | 'export' | 'documents' | 'reminders' | 'mail' | 'settings' | 'cashbook' | 'employees' | 'time';
+
+/** Sections that belong to a package (everything else is in every package). */
+export type Feature = 'documents' | 'paperdocs' | 'dunning' | 'recurring' | 'cashbook' | 'bank' | 'vat' | 'export' | 'mail' | 'team' | 'employees' | 'time';
+export type PlanId = 'start' | 'business' | 'team';
 
 export interface TeamUser {
   id: number; name: string; email: string; role: 'owner' | 'member'; permissions: Permission[]; twoFactor: boolean; lang?: string; created_at?: string;
@@ -394,6 +402,8 @@ export interface Employee {
   email: string; phone: string; address: string; iban: string; notes: string; status: 'active' | 'left' | 'upcoming';
   vacation: { year: string; entitled: number; taken: number; left: number } | null; lastPayslip: string | null;
   files?: EmployeeFile[]; months?: EmployeeMonth[];
+  /** The employee's own login for the phone app (working time), when one was given. */
+  access?: WorkerAccess | null;
 }
 
 export type Access = 'trial' | 'active' | 'grace' | 'locked';
@@ -411,6 +421,80 @@ export interface TenantInfo {
   status: string;
   /** the owner accepted the data-processing agreement in its current version */
   avvAccepted?: boolean;
+  /** packages are sold on this server (otherwise one price opens everything) */
+  plans?: boolean;
+  /** the package that counts now and the sections it opens */
+  plan?: PlanId;
+  features?: Feature[];
+  maxUsers?: number;
+  workerLimit?: number;
+}
+
+export interface Packages {
+  list: { id: PlanId; month: string; year: string | null }[];
+  worker: { month: string | null; year: string | null };
+  includedWorkers: number;
+  current: PlanId;
+  bought: PlanId | null;
+  interval: 'month' | 'year';
+  seats: number;
+  workersActive: number;
+}
+
+// ───────── Working time ─────────
+export interface Site {
+  id: number; client_id: number | null; client: string; name: string; street: string; zip: string; city: string; address: string;
+  lat: number | null; lng: number | null; radius_m: number; rate_cents: number | null; notes: string; active: boolean;
+  qr_link?: string; qr?: string;
+}
+export interface Assignment {
+  id: number; employee_id: number; employee: string; site_id: number; site: string; address: string;
+  kind: 'weekly' | 'once'; weekdays: number[]; date: string | null; start_time: string; end_time: string;
+  valid_from: string | null; valid_to: string | null; note: string;
+  status?: 'upcoming' | 'working' | 'done' | 'late' | 'missed'; shift_id?: number | null;
+}
+export type ShiftFlag = 'manual' | 'mock' | 'start_far' | 'start_unknown' | 'end_far' | 'end_unknown' | 'away' | 'gap' | 'auto' | 'edited';
+export interface ShiftPlace { ok: 0 | 1 | null; dist: number | null; method: string | null; lat?: number | null; lng?: number | null; acc?: number | null }
+export interface ShiftEvent { kind: 'left' | 'returned' | 'gap'; at: string; until: string | null; at_local: string; until_local: string | null }
+export interface Shift {
+  id: number; employee_id: number; employee: string; site_id: number | null; site: string; client_id: number | null; client: string;
+  day: string; started_at: string; ended_at: string | null; start_local: string; end_local: string | null;
+  start: ShiftPlace; end: ShiftPlace | null;
+  gross_min: number; break_min: number; away_min: number; gap_min: number; deduct_min: number; minutes: number;
+  status: 'open' | 'closed' | 'auto'; monitor: string; source: string; note: string; flags: ShiftFlag[]; invoice_id: number | null; radius: number | null;
+  live: { state: 'inside' | 'outside' | 'nosignal' | 'unknown' | 'off'; silent: number; lastPing: string | null } | null;
+  events?: ShiftEvent[]; edits?: { at: string; user_name: string; change: string; reason: string }[];
+  site_lat?: number | null; site_lng?: number | null;
+}
+export interface TimeNow {
+  today: string; now: string; watch: boolean; working: Shift[]; plan: Assignment[]; done: Shift[];
+  counts: { working: number; outside: number; nosignal: number; late: number; flagged: number };
+}
+export interface TimeSheet {
+  month: string; shifts: Shift[]; total_minutes: number;
+  by_employee: { id: number; name: string; minutes: number; shifts: number }[];
+  by_site: { id: number; name: string; minutes: number; shifts: number }[];
+  by_client: { id: number; name: string; minutes: number; shifts: number }[];
+}
+export interface TimeSettings {
+  radius: number; enforce: 'flag' | 'block'; watch: boolean; breaks: { after: number; minutes: number }[]; deductAway: boolean;
+  autoCloseHours: number; keepLocationMonths: number; anySite: boolean; hourlyRate: number; noticeVersion: string; gapMinutes: number; geocode: boolean;
+}
+export interface WorkerAccess { id: number; login: string; lang: string; lastLoginAt: string | null; joined: boolean; inviteOpen: boolean }
+export interface WorkerInvite { login: string; code: string; link: string; qr: string; validDays: number; access: WorkerAccess }
+export interface WorkerSite { id: number; name: string; address: string; lat: number | null; lng: number | null; radius_m: number }
+export interface WorkerMe {
+  name: string; company: string; today: string; needsNotice: boolean;
+  notice: { version: string; watch: boolean; keepMonths: number };
+  rules: { watch: boolean; enforce: 'flag' | 'block'; pingMinutes: number };
+  jobs: { assignment_id: number; start_time: string; end_time: string; note: string; done: boolean; site: WorkerSite }[];
+  sites: WorkerSite[];
+  open: { id: number; started_at: string; start_local: string; start_ok: 0 | 1 | null; start_dist: number | null; site: WorkerSite | null; inside: 0 | 1 | null; ping_token: string | null } | null;
+}
+export interface TimeOptions { employees: { id: number; name: string; app: boolean }[]; clients: { id: number; name: string }[] }
+export interface WorkerMonth {
+  month: string; total_minutes: number;
+  shifts: { id: number; day: string; site: string; start_local: string; end_local: string | null; minutes: number; break_min: number; deduct_min: number; away_min: number; status: string; edited: boolean }[];
 }
 
 export interface Operator {
@@ -429,6 +513,8 @@ export interface AuthState {
   flags: {
     signup: boolean; billing: boolean; ai: boolean; pushKey: string; appName: string; supportEmail: string; price: string; operator?: Operator;
     emailVerification?: boolean; maxUsers?: number; microsoftMail?: boolean; avvVersion?: string;
+    /** The three packages with their price labels, when the server sells them (null: one price for everything). */
+    packages?: (Record<'start' | 'business' | 'team' | 'worker', { month: string; year: string }> & { included: number; yearly: boolean; seats: boolean }) | null;
   };
 }
 
@@ -485,6 +571,7 @@ export interface SmartDoc {
   notes?: string;
   summary_ar?: string;
   summary_de?: string;
+  summary_en?: string;
   important_dates?: { date: string; what: string }[];
   hasFile?: boolean;
   created_at: string;

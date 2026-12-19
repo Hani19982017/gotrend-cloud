@@ -10,6 +10,7 @@ import { currentYm, shiftYm, ymLabel, fmtDate, fmtEur, centsToInput } from '../l
 import { Badge, Button, Card, Empty, ErrorBox, Field, IconButton, Loading, Money, PageHeader, Segmented, Sheet, cx, useUi } from '../components/ui';
 import { tr } from '../lib/i18n';
 import { useMe } from '../lib/perm';
+import WorkerAccessCard from '../components/WorkerAccessCard';
 
 const EMPLOYMENT: Record<Employment, string> = {
   fulltime: tr('دوام كامل'), parttime: tr('دوام جزئي'), minijob: tr('ميني جوب'), student: tr('طالب شغّال'), trainee: tr('متدرّب'), other: tr('غير شي'),
@@ -172,7 +173,9 @@ export function EmployeeDetail() {
           )}
         </Card>
 
-        <Card className="p-4">
+        <WorkerAccessCard employee={e} readOnly={ro} />
+
+        <Card className="p-4 lg:col-span-2">
           <div className="mb-3 flex items-center justify-between">
             <span className="font-bold text-gray-800">{tr('أوراق الراتب')}</span>
             {!ro && <Button size="sm" icon={<Upload className="size-4" />} onClick={() => setUploading('payslip')}>{tr('ارفع ورقة راتب')}</Button>}

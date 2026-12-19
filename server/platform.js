@@ -5,6 +5,7 @@ import Database from 'better-sqlite3';
 import path from 'node:path';
 import fs from 'node:fs';
 import { DATA_DIR, runInTenant, tenantPaths, setOpenGate } from './db.js';
+import { planOf, featuresOf, maxUsers, workerLimit, plansEnabled } from './plans.js';
 
 export const TRIAL_DAYS = Number(process.env.TRIAL_DAYS || 14);
 /** Days a failed payment keeps access open while Stripe retries the charge. */
@@ -185,6 +186,16 @@ function open() {
   add('tenants', 'avv_accepted_at', 'TEXT');
   add('tenants', 'avv_version', 'TEXT');
   add('tenants', 'avv_accepted_by', 'TEXT');
+  // The package bought at Stripe (start | business | team; NULL = from before packages: everything), how it is
+  // paid (month | year) and the extra worker logins bought with it
+  add('tenants', 'plan', 'TEXT');
+  add('tenants', 'plan_interval', 'TEXT');
+  add('tenants', 'worker_seats', 'INTEGER NOT NULL DEFAULT 0');
+  // Workers (people who only clock in and out): they log in with a name instead of an e-mail address and belong to
+  // one employee file of the company
+  add('users', 'login', 'TEXT');
+  add('users', 'employee_id', 'INTEGER');
+  d.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_users_login ON users(login COLLATE NOCASE) WHERE login IS NOT NULL');
   d.exec('CREATE INDEX IF NOT EXISTS idx_push_session ON push_subscriptions(session_id)');
   return d;
 }
@@ -331,8 +342,22 @@ export function tenantSummary(t) {
     currentPeriodEnd: t.current_period_end,
     cancelAtPeriodEnd: !!t.cancel_at_period_end,
     status: t.status,
+    // the package: what counts now, which sections it opens, and its limits
+    plans: plansEnabled(),
+    plan: planOf(t),
+    features: featuresOf(t),
+    maxUsers: maxUsers(t),
+    workerLimit: workerLimit(t),
   };
 }
+
+/** Logins of workers (clocking in and out only) a company has given out. */
+export function workerCount(tenantId) {
+  return pdb.prepare("SELECT COUNT(*) AS c FROM users WHERE tenant_id = ? AND role = 'worker'").get(tenantId).c;
+}
+
+/** Office people of a company: the owner and the team members (never accountants or workers). */
+export const OFFICE_ROLES = "('owner','member')";
 
 export function recordAiUsage({ tenantId, userId, feature, model, inputTokens, outputTokens, costMicroUsd }) {
   pdb.prepare(`INSERT INTO ai_usage (tenant_id, user_id, ym, feature, model, input_tokens, output_tokens, cost_micro_usd)

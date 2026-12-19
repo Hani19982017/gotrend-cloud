@@ -1,6 +1,7 @@
 import React from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
+import { useMe } from '../lib/perm';
 import { ChevronLeft, ChevronRight, Download, TrendingUp, TrendingDown, Receipt, Percent, HandCoins, Users, Store, ArrowUpRight, ArrowDownRight, ShieldCheck, AlertTriangle } from 'lucide-react';
 import { api, downloadFrom } from '../lib/api';
 import type { Report, Settings } from '../lib/types';
@@ -12,6 +13,7 @@ const CAT_LABEL = { purchase: tr('المشتريات'), subscription: tr('الا
 const CAT_COLOR = { purchase: 'bg-amber-500', subscription: 'bg-violet-500', other: 'bg-sky-500' };
 
 export default function ReportsPage() {
+  const me = useMe();
   const [sp, setSp] = useSearchParams();
   const now = currentYm();
   const year = Number(sp.get('year')) || Number(now.slice(0, 4));
@@ -32,7 +34,7 @@ export default function ReportsPage() {
     <div className="animate-fade-up">
       <PageHeader title={tr('التقارير')} subtitle={tr('الدخل والمصاريف والربح والضريبة')}
         actions={<span className="flex gap-2">
-          {german && <Link to={`/reports/vat?year=${year}${month ? `&month=${month}` : ''}`} className="group inline-flex h-9 items-center gap-1.5 rounded-xl bg-emerald-50 px-3 text-sm font-bold text-emerald-700 transition hover:bg-emerald-100"><Percent className="icon-pop size-4" /> {tr('كشف الضريبة')}</Link>}
+          {german && me.has('vat') && <Link to={`/reports/vat?year=${year}${month ? `&month=${month}` : ''}`} className="group inline-flex h-9 items-center gap-1.5 rounded-xl bg-emerald-50 px-3 text-sm font-bold text-emerald-700 transition hover:bg-emerald-100"><Percent className="icon-pop size-4" /> {tr('كشف الضريبة')}</Link>}
           <Button size="sm" variant="secondary" loading={pdf.busy} onClick={downloadPdf} icon={<Download className="size-4" />}>PDF</Button>
         </span>} />
 

@@ -9,6 +9,7 @@ import { renderInvoicePdf } from './pdf/invoice.js';
 import { textFor } from './pdf/invoice-i18n.js';
 import { ratesOf, isInvoiceLang } from './countries.js';
 import { HttpError, wrap, str, assertDate, isDate, addDays, todayLocal, audit, safeFileName } from './util.js';
+import { assertFeature } from './plans.js';
 import { buildInvoiceXml, eInvoiceProblems, toXRechnung } from './einvoice.js';
 
 /** The reminders already written for an invoice (newest last). */
@@ -285,6 +286,7 @@ invoicesRouter.post('/', wrap((req, res) => {
   const settings = getSettings();
   const data = buildFromBody(req.body, null, settings);
   if (data.kind === 'storno') throw new HttpError(400, 'نوع غير مسموح');
+  if (PAPER_KINDS.includes(data.kind)) assertFeature(req, 'paperdocs');
   const id = insertInvoice(data);
   audit(req, 'create', data.kind, id);
   res.json({ id });
@@ -498,6 +500,8 @@ invoicesRouter.post('/:id/quote-status', wrap((req, res) => {
 const FROM_NOTE = { quote: 'Angebot', order: 'Auftragsbestätigung', delivery: 'Lieferschein' };
 const TEXT_BASE = { invoice: ['intro', 'outro'], quote: ['quoteIntro', 'quoteOutro'], order: ['orderIntro', 'orderOutro'], delivery: ['deliveryIntro', 'deliveryOutro'] };
 function copyToDraft(req, row, kind) {
+  // order confirmations and delivery notes belong to the bigger packages
+  if (PAPER_KINDS.includes(kind)) assertFeature(req, 'paperdocs');
   const settings = getSettings();
   const issue = todayLocal();
   const items = JSON.parse(row.items).map((it) => ({ ...it, price_cents: Math.abs(it.price_cents), total_cents: Math.abs(it.total_cents) }));
