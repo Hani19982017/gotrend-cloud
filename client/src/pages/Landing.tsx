@@ -6,6 +6,7 @@ import { Link } from 'react-router-dom';
 import {
   AlarmClock, ArrowLeft, BellRing, Camera, Check, Database, EyeOff, FileCode2, FileSpreadsheet, FileX2, History, Lock, Mail, Menu, Package,
   PackageCheck, Percent, Play, Plus, Receipt, Repeat, ScrollText, Server, ShieldCheck, Smartphone, Sparkles, Timer, Users, Wallet, X, Home, LogIn, Minus,
+  Car, ScanLine, ChevronLeft, ChevronRight,
 } from 'lucide-react';
 import all from '../landing/content.json';
 import videos from '../landing/videos.json';
@@ -23,11 +24,112 @@ const ICONS: Record<string, React.ComponentType<{ className?: string }>> = {
   'file-code': FileCode2, sheet: FileSpreadsheet, server: Server, shield: ShieldCheck, box: Package, 'file-x': FileX2, clock: AlarmClock,
   receipt: Receipt, camera: Camera, package: PackageCheck, percent: Percent, bell: BellRing, sparkles: Sparkles, users: Users, mail: Mail,
   database: Database, smartphone: Smartphone, lock: Lock, history: History, scroll: ScrollText, 'eye-off': EyeOff,
-  timer: Timer, repeat: Repeat, wallet: Wallet,
+  timer: Timer, repeat: Repeat, wallet: Wallet, car: Car, scan: ScanLine,
 };
 const TINTS = ['bg-brand-50 text-brand-600', 'bg-emerald-50 text-emerald-600', 'bg-amber-50 text-amber-600', 'bg-violet-50 text-violet-600', 'bg-rose-50 text-rose-600', 'bg-sky-50 text-sky-600', 'bg-fuchsia-50 text-fuchsia-600', 'bg-teal-50 text-teal-600', 'bg-indigo-50 text-indigo-600'];
 
 const isPageLang = (v: unknown): v is Lang => PAGE_LANGS.includes(v as Lang);
+
+/** "19,99 €" → 19.99 (null when the label carries no number). */
+const numberOf = (label: string) => {
+  const n = Number(String(label).replace(/[^\d.,]/g, '').replace(/\.(?=\d{3})/g, '').replace(',', '.'));
+  return Number.isFinite(n) && n > 0 ? n : null;
+};
+const euro = (n: number) => `${n.toFixed(2).replace('.', ',').replace(/,00$/, '')} €`;
+
+/**
+ * The features as a row of cards that moves by itself and follows the finger: one card further every few seconds
+ * while it is on the screen, stopping as soon as somebody touches, hovers or focuses it. Dots and arrows for those
+ * who want to steer. Works in both writing directions (it moves by measured distances, never by scroll positions).
+ */
+function FeatureSlider({ items, rtl, prev, next }: { items: { icon: string; title: string; text: string }[]; rtl: boolean; prev: string; next: string }) {
+  const track = useRef<HTMLDivElement>(null);
+  const [active, setActive] = useState(0);
+  const hold = useRef(0); // until when (ms) the row stays where the visitor left it
+  const seen = useRef(false);
+  const nearest = () => {
+    const el = track.current;
+    if (!el) return 0;
+    const mid = el.getBoundingClientRect().left + el.clientWidth / 2;
+    let best = 0;
+    let dist = Infinity;
+    Array.from(el.children).forEach((c, i) => {
+      const r = (c as HTMLElement).getBoundingClientRect();
+      const d = Math.abs(r.left + r.width / 2 - mid);
+      if (d < dist) { dist = d; best = i; }
+    });
+    return best;
+  };
+  const go = (i: number, smooth = true) => {
+    const el = track.current;
+    const card = el?.children[(i + items.length) % items.length] as HTMLElement | undefined;
+    if (!el || !card) return;
+    const r = card.getBoundingClientRect();
+    const e = el.getBoundingClientRect();
+    // on wide screens three cards show: the chosen one goes to the start edge; on phones it sits in the middle
+    const wide = el.clientWidth > r.width * 1.9;
+    const delta = wide ? (rtl ? r.right - e.right : r.left - e.left) : r.left + r.width / 2 - (e.left + e.width / 2);
+    el.scrollBy({ left: delta, behavior: smooth ? 'smooth' : 'auto' });
+  };
+  useEffect(() => {
+    const el = track.current;
+    if (!el) return undefined;
+    let raf = 0;
+    const onScroll = () => { cancelAnimationFrame(raf); raf = requestAnimationFrame(() => setActive(nearest())); };
+    const touch = () => { hold.current = Date.now() + 9000; };
+    el.addEventListener('scroll', onScroll, { passive: true });
+    for (const ev of ['pointerdown', 'touchstart', 'wheel', 'focusin', 'mouseenter'] as const) el.addEventListener(ev, touch, { passive: true });
+    const io = new IntersectionObserver(([e]) => { seen.current = e.isIntersecting; }, { threshold: 0.35 });
+    io.observe(el);
+    const calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const timer = calm ? 0 : window.setInterval(() => {
+      if (!seen.current || Date.now() < hold.current || document.hidden) return;
+      const at = nearest();
+      // from the last card back to the first one
+      const r = (el.lastElementChild as HTMLElement).getBoundingClientRect();
+      const e = el.getBoundingClientRect();
+      const atEnd = rtl ? r.left >= e.left - 4 : r.right <= e.right + 4;
+      go(atEnd ? 0 : at + 1);
+    }, 3600);
+    return () => {
+      el.removeEventListener('scroll', onScroll);
+      for (const ev of ['pointerdown', 'touchstart', 'wheel', 'focusin', 'mouseenter'] as const) el.removeEventListener(ev, touch);
+      io.disconnect();
+      cancelAnimationFrame(raf);
+      if (timer) window.clearInterval(timer);
+    };
+  }, [items.length, rtl]); // eslint-disable-line react-hooks/exhaustive-deps
+  const step = (d: number) => { hold.current = Date.now() + 9000; go(active + d); };
+  const Back = rtl ? ChevronRight : ChevronLeft;
+  const Fwd = rtl ? ChevronLeft : ChevronRight;
+  return (
+    <div className="relative mt-10">
+      <div ref={track} tabIndex={0} role="group" aria-roledescription="carousel"
+        className="-mx-4 flex snap-x snap-mandatory gap-4 overflow-x-auto px-4 pb-6 pt-2 [scrollbar-width:none] sm:-mx-6 sm:px-6 lg:mx-0 lg:px-1 [&::-webkit-scrollbar]:hidden">
+        {items.map((f, i) => {
+          const I = ICONS[f.icon] || Check;
+          return (
+            <article key={f.title} aria-label={`${i + 1} / ${items.length}`} className="lp-card w-[82%] shrink-0 snap-center p-6 min-[520px]:w-[58%] md:w-[44%] lg:w-[calc(33.333%-0.67rem)] lg:snap-start">
+              <span className={`lp-icon size-12 ${TINTS[i % TINTS.length]}`} style={{ ['--d' as string]: `${(i % 5) * 0.45}s` }}><I className="size-6" /></span>
+              <h3 className="mt-4 text-[1.2rem] font-bold">{f.title}</h3>
+              <p className="mt-1.5 leading-relaxed text-slate-600">{f.text}</p>
+            </article>
+          );
+        })}
+      </div>
+      <div className="flex items-center justify-center gap-3">
+        <button type="button" aria-label={prev} onClick={() => step(-1)} className="lp-btn lp-btn-ghost size-11 !p-0"><Back className="size-5" /></button>
+        <div className="flex max-w-[60vw] flex-wrap items-center justify-center gap-1.5">
+          {items.map((f, i) => (
+            <button key={f.title} type="button" aria-label={f.title} aria-current={i === active} onClick={() => { hold.current = Date.now() + 9000; go(i); }}
+              className={`h-2.5 rounded-full transition-all duration-300 ${i === active ? 'w-7 bg-brand-600' : 'w-2.5 bg-slate-300 hover:bg-brand-300'}`} />
+          ))}
+        </div>
+        <button type="button" aria-label={next} onClick={() => step(1)} className="lp-btn lp-btn-ghost size-11 !p-0"><Fwd className="size-5" /></button>
+      </div>
+    </div>
+  );
+}
 /**
  * The visitor's language: what they chose before, otherwise the browser's. A language the page is not written in
  * reads it in English (German for a German-speaking browser), and keeps its own language inside the app.
@@ -159,6 +261,9 @@ export default function Landing({ state }: { state?: AuthState }) {
   const [yearly, setYearly] = useState(false);
   const root = useReveal();
   const [stuck, setStuck] = useState(false);
+  // only necessary cookies: a short note instead of a consent window, shown until it was read once
+  const [cookieNote, setCookieNote] = useState(() => { try { return localStorage.getItem('gt-cookie-note') !== '1'; } catch { return false; } });
+  const closeCookieNote = () => { setCookieNote(false); try { localStorage.setItem('gt-cookie-note', '1'); } catch { /* shown again next time */ } };
   const [menu, setMenu] = useState(false);
 
   // the page speaks its own language whatever the app's is (and hands the document back when it leaves)
@@ -184,7 +289,7 @@ export default function Landing({ state }: { state?: AuthState }) {
   }, [price]);
   const fillText = (s: string) => {
     let t = s.replace('{price}', price).replace('{users}', String(users)).replace('{day}', day);
-    if (pk) t = t.replace('{start}', pk.start.month).replace('{business}', pk.business.month).replace('{team}', pk.team.month).replace('{worker}', pk.worker.month).replace('{included}', String(pk.included));
+    if (pk) t = t.replace('{start}', pk.start.month).replace('{business}', pk.business.month).replace('{team}', pk.team.month).replace('{worker}', pk.worker.month).replace('{included}', String(pk.included)).replace('{aidocs}', String(pk.aiDocs ?? 5));
     return t;
   };
 
@@ -274,7 +379,7 @@ export default function Landing({ state }: { state?: AuthState }) {
               <p className="lp-reveal mt-5 max-w-xl text-lg leading-relaxed text-slate-600" style={{ ['--rd' as string]: '160ms' }}>{c.hero.sub}</p>
               <div className="lp-reveal mt-7 flex flex-wrap gap-3" style={{ ['--rd' as string]: '240ms' }}>
                 <Cta big label={c.hero.cta} />
-                <a href="#features" className="lp-btn lp-btn-ghost h-14 px-6 text-lg">{c.hero.cta2}</a>
+                <a href={vids.length ? '#videos' : '#features'} className="lp-btn lp-btn-ghost h-14 px-6 text-lg">{vids.length > 0 && <Play className="size-5" />}{c.hero.cta2}</a>
               </div>
               <p className="lp-reveal mt-4 flex items-center gap-2 text-sm font-semibold text-slate-500" style={{ ['--rd' as string]: '320ms' }}><Check className="size-4 shrink-0 text-emerald-600" /> {c.hero.note}</p>
             </div>
@@ -301,6 +406,26 @@ export default function Landing({ state }: { state?: AuthState }) {
           </div>
         </section>
 
+        {/* ───────── short videos: a question, and under it the video that answers it ───────── */}
+        {vids.length > 0 && (
+          <section id="videos" className="scroll-mt-20 bg-white">
+            <div className="mx-auto max-w-6xl px-4 py-16 sm:px-6 lg:py-24">
+              <h2 className="lp-reveal text-center text-3xl font-bold text-brand-900 sm:text-4xl">{c.videos.title}</h2>
+              <p className="lp-reveal mx-auto mt-3 max-w-2xl text-center text-lg text-slate-600">{c.videos.sub}</p>
+              {vids.some((v) => v.tall) ? (
+                // upright videos (phone format): a row to swipe on phones, a grid from tablets up
+                <div className="-mx-4 mt-10 flex snap-x snap-mandatory gap-4 overflow-x-auto px-4 pb-4 [scrollbar-width:none] sm:mx-0 sm:grid sm:grid-cols-2 sm:gap-5 sm:overflow-visible sm:px-0 sm:pb-0 lg:grid-cols-4 [&::-webkit-scrollbar]:hidden">
+                  {vids.map((v, i) => <VideoCard key={v.src} v={v} play={c.videos.play} delay={(i % 4) * 90} />)}
+                </div>
+              ) : (
+                <div className={`mt-10 grid gap-6 ${vids.length > 1 ? 'lg:grid-cols-2' : 'mx-auto max-w-3xl'}`}>
+                  {vids.map((v, i) => <VideoCard key={v.src} v={v} play={c.videos.play} delay={(i % 2) * 100} />)}
+                </div>
+              )}
+            </div>
+          </section>
+        )}
+
         {/* ───────── the pain ───────── */}
         <section className="mx-auto max-w-6xl px-4 py-16 sm:px-6 lg:py-24">
           <h2 className="lp-reveal text-center text-3xl font-bold text-brand-900 sm:text-4xl">{c.pain.title}</h2>
@@ -324,40 +449,9 @@ export default function Landing({ state }: { state?: AuthState }) {
           <div className="mx-auto max-w-6xl px-4 py-16 sm:px-6 lg:py-24">
             <h2 className="lp-reveal text-center text-3xl font-bold text-brand-900 sm:text-4xl">{c.features.title}</h2>
             <p className="lp-reveal mx-auto mt-3 max-w-2xl text-center text-lg text-slate-600">{c.features.sub}</p>
-            <div className="mt-10 flex flex-wrap justify-center gap-4">
-              {features.map((f, i) => {
-                const I = ICONS[f.icon] || Check;
-                return (
-                  <article key={f.title} className="lp-card lp-reveal w-full p-6 sm:w-[calc(50%-0.5rem)] lg:w-[calc(33.333%-0.67rem)]" style={{ ['--rd' as string]: `${(i % 3) * 100}ms` }}>
-                    <span className={`lp-icon size-12 ${TINTS[i % TINTS.length]}`} style={{ ['--d' as string]: `${(i % 5) * 0.45}s` }}><I className="size-6" /></span>
-                    <h3 className="mt-4 text-[1.2rem] font-bold">{f.title}</h3>
-                    <p className="mt-1.5 leading-relaxed text-slate-600">{f.text}</p>
-                  </article>
-                );
-              })}
-            </div>
+            <FeatureSlider items={features} rtl={rtl} prev={c.features.prev} next={c.features.next} />
           </div>
         </section>
-
-        {/* ───────── short videos: a question, and under it the video that answers it ───────── */}
-        {vids.length > 0 && (
-          <section id="videos" className="bg-white">
-            <div className="mx-auto max-w-6xl px-4 py-16 sm:px-6 lg:py-24">
-              <h2 className="lp-reveal text-center text-3xl font-bold text-brand-900 sm:text-4xl">{c.videos.title}</h2>
-              <p className="lp-reveal mx-auto mt-3 max-w-2xl text-center text-lg text-slate-600">{c.videos.sub}</p>
-              {vids.some((v) => v.tall) ? (
-                // upright videos (phone format): a row to swipe on phones, a grid from tablets up
-                <div className="-mx-4 mt-10 flex snap-x snap-mandatory gap-4 overflow-x-auto px-4 pb-4 [scrollbar-width:none] sm:mx-0 sm:grid sm:grid-cols-2 sm:gap-5 sm:overflow-visible sm:px-0 sm:pb-0 lg:grid-cols-4 [&::-webkit-scrollbar]:hidden">
-                  {vids.map((v, i) => <VideoCard key={v.src} v={v} play={c.videos.play} delay={(i % 4) * 90} />)}
-                </div>
-              ) : (
-                <div className={`mt-10 grid gap-6 ${vids.length > 1 ? 'lg:grid-cols-2' : 'mx-auto max-w-3xl'}`}>
-                  {vids.map((v, i) => <VideoCard key={v.src} v={v} play={c.videos.play} delay={(i % 2) * 100} />)}
-                </div>
-              )}
-            </div>
-          </section>
-        )}
 
         {/* ───────── the app, screen by screen ───────── */}
         <section className="mx-auto max-w-6xl space-y-16 px-4 py-16 sm:px-6 lg:space-y-28 lg:py-24">
@@ -472,12 +566,21 @@ export default function Landing({ state }: { state?: AuthState }) {
                         </div>
                       </div>
                       <div className="mt-5 flex items-end gap-2">
-                        <span className="lp-digit text-5xl font-bold text-brand-900">{yearly && pk.yearly ? pk[id].year : pk[id].month}</span>
-                        <span className="pb-1.5 text-base font-semibold text-slate-500">{yearly && pk.yearly ? c.pricing.packages.perYear : c.pricing.per}</span>
+                        <span className="lp-digit text-5xl font-bold text-brand-900">{yearly && pk.yearly ? pk[id].yearMonth || pk[id].year : pk[id].month}</span>
+                        <span className="pb-1.5 text-base font-semibold text-slate-500">{yearly && pk.yearly && !pk[id].yearMonth ? c.pricing.packages.perYear : c.pricing.per}</span>
                       </div>
+                      <p className="mt-1 text-[13px] font-semibold text-slate-500">
+                        {c.pricing.packages.net}
+                        {yearly && pk.yearly && pk[id].yearMonth && <> · {c.pricing.packages.yearly.replace('{yearprice}', pk[id].year)}</>}
+                      </p>
+                      {yearly && pk.yearly && (() => {
+                        const m = numberOf(pk[id].month);
+                        const y = numberOf(pk[id].year);
+                        return m && y && m * 12 - y > 0.5 ? <p className="mt-1 inline-flex self-start rounded-full bg-emerald-50 px-2.5 py-1 text-[13px] font-bold text-emerald-700">{c.pricing.packages.save.replace('{save}', euro(m * 12 - y))}</p> : null;
+                      })()}
                       {'base' in x && x.base && <p className="mt-5 text-[15px] font-bold text-brand-700">{x.base}</p>}
                       <ul className={`${'base' in x && x.base ? 'mt-3' : 'mt-5'} flex-1 space-y-2.5`}>
-                        {x.points.filter((_, j) => ai || !('aiIndex' in x) || j !== x.aiIndex).map((pt) => <li key={pt} className="lp-hover flex items-start gap-3 text-base text-slate-800"><span className="lp-icon mt-0.5 size-6 shrink-0 !rounded-full bg-emerald-50 text-emerald-600"><Check className="size-4" /></span>{pt}</li>)}
+                        {x.points.filter((_, j) => ai || !(x.ai as number[]).includes(j)).map((pt) => <li key={pt} className="lp-hover flex items-start gap-3 text-[15px] leading-snug text-slate-800"><span className="lp-icon mt-0.5 size-6 shrink-0 !rounded-full bg-emerald-50 text-emerald-600"><Check className="size-4" /></span>{fillText(pt)}</li>)}
                       </ul>
                       {id === 'team' && pk.included > 0 && <p className="mt-4 rounded-2xl bg-emerald-50 px-4 py-3 text-sm font-semibold leading-relaxed text-emerald-800">{fillText(pk.seats ? c.pricing.packages.worker : c.pricing.packages.workerIncluded)}</p>}
                       <div className="mt-6 flex"><span className="flex w-full [&>a]:w-full"><Cta big label={c.pricing.cta} /></span></div>
@@ -541,6 +644,13 @@ export default function Landing({ state }: { state?: AuthState }) {
         </section>
       </main>
 
+      {cookieNote && (
+        <div role="region" aria-label={c.footer.cookies} className="fixed inset-x-3 bottom-3 z-40 mx-auto flex max-w-xl flex-wrap items-center gap-x-3 gap-y-2 rounded-2xl border border-slate-200 bg-white/95 px-4 py-3 text-sm text-slate-700 shadow-[0_18px_40px_-18px_rgb(11_18_32/0.45)] backdrop-blur">
+          <span className="min-w-0 flex-1 basis-56">{c.footer.cookieNote} <Link to="/legal/cookies" onClick={enter('/legal/cookies')} className="font-semibold text-brand-700 underline">{c.footer.cookieMore}</Link></span>
+          <button type="button" onClick={closeCookieNote} className="lp-btn lp-btn-primary h-10 px-4 text-sm">{c.footer.cookieOk}</button>
+        </div>
+      )}
+
       {/* ───────── footer ───────── */}
       <footer className="border-t border-slate-100 bg-white">
         <div className="mx-auto grid max-w-6xl gap-8 px-4 py-12 sm:px-6 md:grid-cols-[1.4fr_1fr_1fr]">
@@ -563,6 +673,7 @@ export default function Landing({ state }: { state?: AuthState }) {
               <li><Link to="/legal/privacy" onClick={enter('/legal/privacy')} className="lp-navlink">{c.footer.privacy}</Link></li>
               <li><Link to="/legal/terms" onClick={enter('/legal/terms')} className="lp-navlink">{c.footer.terms}</Link></li>
               <li><Link to="/legal/avv" onClick={enter('/legal/avv')} className="lp-navlink">{c.footer.avv}</Link></li>
+              <li><Link to="/legal/cookies" onClick={enter('/legal/cookies')} className="lp-navlink">{c.footer.cookies}</Link></li>
             </ul>
           </nav>
         </div>

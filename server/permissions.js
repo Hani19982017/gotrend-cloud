@@ -19,15 +19,16 @@ import { logSecurity } from './security-log.js';
  * cashbook  – the cash book (cash in and out, closing the day)
  * employees – the staff: their files, payslips, hours and absences (salaries: sensitive)
  * time      – working time: who works where, the sites, the plan, the time sheets (sensitive: where people were)
+ * trips     – the logbook of trips: the company's cars and every trip (who drove where and when)
  */
-export const PERMISSIONS = ['receipts', 'invoices', 'clients', 'income', 'finance', 'export', 'documents', 'reminders', 'mail', 'settings', 'cashbook', 'employees', 'time'];
+export const PERMISSIONS = ['receipts', 'invoices', 'clients', 'income', 'finance', 'export', 'documents', 'reminders', 'mail', 'settings', 'cashbook', 'employees', 'time', 'trips'];
 /** What a new team member starts with when the owner changes nothing: day-to-day work, no figures. */
-export const DEFAULT_MEMBER_PERMISSIONS = ['receipts', 'invoices', 'clients', 'documents', 'reminders', 'cashbook'];
+export const DEFAULT_MEMBER_PERMISSIONS = ['receipts', 'invoices', 'clients', 'documents', 'reminders', 'cashbook', 'trips'];
 /**
  * The accountant reads and downloads everything the books are made of: never the mailbox, the contracts archive,
  * the reminders or the settings, and never changes anything (see permissionGuard).
  */
-export const ACCOUNTANT_PERMISSIONS = ['receipts', 'invoices', 'clients', 'income', 'finance', 'export', 'cashbook', 'employees'];
+export const ACCOUNTANT_PERMISSIONS = ['receipts', 'invoices', 'clients', 'income', 'finance', 'export', 'cashbook', 'employees', 'trips'];
 
 export const FOLDER_PERMISSION = {
   purchase: 'receipts', subscription: 'receipts', other: 'receipts', bank: 'receipts',
@@ -94,6 +95,7 @@ const RULES = [
   ['*', /^\/cashbook(\/|$)/, 'cashbook'],
   ['*', /^\/employees(\/|$)/, 'employees'],
   ['*', /^\/time(\/|$)/, 'time'],
+  ['*', /^\/trips(\/|$)/, 'trips'],
   ['*', /^\/einvoice(\/|$)/, 'receipts'],
   // bank lines show the money that came in: the figures area
   ['*', /^\/bank(\/|$)/, 'finance'],
@@ -102,11 +104,13 @@ const RULES = [
   ['*', /^\/loans$/, 'finance'],
   ['*', /^\/months\/[^/]+\/(export|summary\.pdf|documents|datev)(\/|$)/, 'export'],
   ['*', /^\/datev(\/|$)/, 'export'],
+  ['*', /^\/periods(\/|$)/, 'export'],
   ['*', /^\/backup(\/|$)/, OWNER],
   ['*', /^\/audit$/, OWNER],
   ['*', /^\/documents(\/|$)/, 'documents'],
   ['*', /^\/ai\/zbon$/, 'income'],
-  ['*', /^\/ai\/(translate|translation|chat)$/, 'documents'],
+  ['*', /^\/ai\/(translate|translation|chat|reply)$/, 'documents'],
+  ['*', /^\/ai\/receipt$/, 'receipts'],
   ['*', /^\/reminders\/upcoming$/, OPEN],
   ['*', /^\/reminders(\/|$)/, 'reminders'],
   ['*', /^\/mail\/unread$/, OPEN],
@@ -140,7 +144,7 @@ export function ruleFor(method, path) {
 const ACCOUNTANT_WRITES = [/^\/push\/(subscribe|unsubscribe)$/];
 const READ_ONLY = 'المحاسب بيقدر يشوف وينزّل بس، ما بيقدر يغيّر شي';
 // A worker's login reaches their own clock and nothing else of the company
-const WORKER_PATHS = [/^\/time\/me(\/|$)/, /^\/push\/(key|subscribe|unsubscribe)$/];
+const WORKER_PATHS = [/^\/time\/me(\/|$)/, /^\/trips\/me(\/|$)/, /^\/push\/(key|subscribe|unsubscribe)$/];
 
 /** Express middleware under /api, after the user and the company are known. */
 export function permissionGuard(req, _res, next) {
@@ -151,7 +155,7 @@ export function permissionGuard(req, _res, next) {
     return next(denied());
   }
   // the clock of a worker belongs to workers (an owner has no employee file to clock in with)
-  if (/^\/time\/me(\/|$)/.test(req.path)) return next(denied());
+  if (/^\/(time|trips)\/me(\/|$)/.test(req.path)) return next(denied());
   if (isOwner(req)) return next();
   if (isAccountant(req) && !['GET', 'HEAD'].includes(req.method) && !ACCOUNTANT_WRITES.some((re) => re.test(req.path))) {
     logSecurity('denied', { email: req.user.email, ip: req.ip, userId: req.user.id, tenantId: req.user.tenantId, detail: `accountant ${req.method} ${req.path}`.slice(0, 200) });

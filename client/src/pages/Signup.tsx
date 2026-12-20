@@ -18,7 +18,7 @@ const PERKS = [
 ];
 
 export default function Signup({ onDone }: { onDone: () => void }) {
-  const [f, setF] = useState({ company: '', name: '', email: '', password: '', password2: '', taxMode: 'standard', country: guessCountry(), hasRegister: 'no', acceptTerms: false });
+  const [f, setF] = useState({ company: '', name: '', email: '', password: '', password2: '', taxMode: 'standard', country: guessCountry(), hasRegister: 'no', acceptTerms: false, business: false });
   const [err, setErr] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
   const set = (k: 'company' | 'name' | 'email' | 'password' | 'password2') => (e: React.ChangeEvent<HTMLInputElement>) => setF({ ...f, [k]: e.target.value });
@@ -27,6 +27,7 @@ export default function Signup({ onDone }: { onDone: () => void }) {
     e.preventDefault();
     setErr(null);
     if (f.password !== f.password2) return setErr(new Error(tr('كلمتين السر مو متطابقين')));
+    if (!f.business) return setErr(new Error(tr('البرنامج للشركات والمستقلين بس. أكّد إنك عم تسجّل كصاحب عمل')));
     if (!f.acceptTerms) return setErr(new Error(tr('لازم توافق على الشروط وسياسة الخصوصية واتفاقية معالجة البيانات')));
     setBusy(true);
     try {
@@ -82,6 +83,10 @@ export default function Signup({ onDone }: { onDone: () => void }) {
               { value: 'yes', label: tr('أي، عندي كاسة') },
             ]} />
           </Field>
+          <label className="flex items-start gap-2.5 text-sm text-gray-600">
+            <input type="checkbox" className="mt-1 size-4 accent-brand-600" checked={f.business} onChange={(e) => setF({ ...f, business: e.target.checked })} />
+            <span>{tr('عم سجّل كصاحب عمل (شركة أو مستقل)، مش كمستهلك. الأسعار بدون ضريبة القيمة المضافة.')}</span>
+          </label>
           <label className="flex items-start gap-2.5 text-sm text-gray-600">
             <input type="checkbox" className="mt-1 size-4 accent-brand-600" checked={f.acceptTerms} onChange={(e) => setF({ ...f, acceptTerms: e.target.checked })} />
             <span>

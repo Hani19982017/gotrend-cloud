@@ -8,7 +8,7 @@ import { getSettings } from './settings.js';
 import { monthData } from './routes.js';
 import { getInvoicePdf, parseInvoice } from './invoices.js';
 import { registerFonts, pdfToBuffer, safeHex } from './pdf/common.js';
-import { csvEscape, wrap, assertYm, monthRange, fmtEur, fmtNum, fmtDate, safeFileName, audit, todayLocal, moneyContext } from './util.js';
+import { HttpError, csvEscape, wrap, assertYm, monthRange, fmtEur, fmtNum, fmtDate, safeFileName, audit, todayLocal, moneyContext } from './util.js';
 import { vatPart, registerOf, vatLinesOf, expenseVatLines } from './ledger.js';
 import { countryOf, currencyOf, countryInfo, countryName, smallRefOf, formatVatId } from './countries.js';
 import { heavy, breathe } from './queue.js';
@@ -17,6 +17,8 @@ import { bankCsv } from './bank.js';
 import { cashCsv, cashPdf } from './cashbook.js';
 import { staffCsv, staffPdf, payslipsOf } from './employees.js';
 import { trackedHours, timesheetCsv, timesheetPdf } from './time.js';
+import { tripsOfMonth, tripsCsv, tripsPdf } from './trips.js';
+import { buildReport, reportPdf } from './reports.js';
 
 export const exportRouter = Router();
 
@@ -402,28 +404,26 @@ async function buildSummaryPdf(data, settings) {
   return pdfToBuffer(doc);
 }
 
-exportRouter.get('/months/:ym/export', heavy(), wrap(async (req, res) => {
-  const ym = assertYm(req.params.ym);
-  const settings = getSettings();
+/**
+ * Everything of one month that goes into the accountant's package, built before a single byte is sent (so an error
+ * can still be answered as JSON). `withDatev`: the month's own booking file (a longer period gets one file for all).
+ */
+async function monthParts(ym, settings, { withDatev = true } = {}) {
   const data = monthData(ym);
   const plan = planFiles(data);
-  const root = `NIVO_Buchhaltung_${ym}`;
   const summary = await buildSummaryPdf(data, settings);
   const csv = buildCsv(data);
   let datev = null;
-  if (countryOf(settings) === 'DE') {
+  if (withDatev && countryOf(settings) === 'DE') {
     const { start, end } = monthRange(ym);
     datev = buildDatev(start, end, { settings });
   }
-
-  // Generate invoice PDFs before streaming so errors can still return JSON
   const invoicePdfs = {};
   for (const item of plan.filter((p) => p.type === 'invoice')) {
     const inv = parseInvoice(db.prepare('SELECT * FROM invoices WHERE id = ?').get(item.id));
     invoicePdfs[item.id] = await getInvoicePdf(inv);
     await breathe(); // other requests get their turn between two invoices
   }
-
   const cash = cashCsv(ym);
   const cashPdfBuf = cash ? await cashPdf(ym) : null;
   const staff = staffCsv(ym);
@@ -432,31 +432,33 @@ exportRouter.get('/months/:ym/export', heavy(), wrap(async (req, res) => {
   const clocked = trackedHours(ym).size > 0;
   const timePdfBuf = clocked ? await timesheetPdf(ym) : null;
   const timeCsvText = clocked ? timesheetCsv(ym) : null;
+  // the logbook of the company's cars (trips of the month)
+  const trips = tripsOfMonth(ym).length > 0;
+  const tripsPdfBuf = trips ? await tripsPdf(ym) : null;
+  const tripsCsvText = trips ? tripsCsv(ym) : null;
+  return { ym, data, plan, summary, csv, datev, invoicePdfs, cash, cashPdfBuf, staff, staffPdfBuf, clocked, timePdfBuf, timeCsvText, trips, tripsPdfBuf, tripsCsvText, bankLines: bankCsv(ym) };
+}
 
-  res.setHeader('Content-Type', 'application/zip');
-  res.setHeader('Content-Disposition', `attachment; filename="${root}.zip"`);
-  res.setHeader('Cache-Control', 'no-store');
-  const zip = new ZipArchive({ zlib: { level: 6 } });
-  zip.on('error', (e) => { console.error(e); res.destroy(e); });
-  zip.pipe(res);
-  zip.append(summary, { name: `${root}/00_Monatsuebersicht_${ym}.pdf` });
-  zip.append(csv, { name: `${root}/00_Buchungsliste_${ym}.csv` });
-  const bankLines = bankCsv(ym);
-  if (bankLines) zip.append(Buffer.from(bankLines, 'utf8'), { name: `${root}/05_Kontoauszug/Kontoumsaetze_${ym}.csv` });
+/** Writes one month into the zip below `root`. */
+function appendMonth(zip, root, m, settings) {
+  const { ym, data, plan } = m;
+  zip.append(m.summary, { name: `${root}/00_Monatsuebersicht_${ym}.pdf` });
+  zip.append(m.csv, { name: `${root}/00_Buchungsliste_${ym}.csv` });
+  if (m.bankLines) zip.append(Buffer.from(m.bankLines, 'utf8'), { name: `${root}/05_Kontoauszug/Kontoumsaetze_${ym}.csv` });
   // Germany: the same bookings as a DATEV file the accountant can import, with a page that says what is in it
-  if (datev?.count) {
-    zip.append(datev.buffer, { name: `${root}/00_DATEV/${datev.name}` });
-    zip.append(Buffer.from(`\ufeff${datevReadme(datev, settings)}`, 'utf8'), { name: `${root}/00_DATEV/LIESMICH.txt` });
+  if (m.datev?.count) {
+    zip.append(m.datev.buffer, { name: `${root}/00_DATEV/${m.datev.name}` });
+    zip.append(Buffer.from(`\ufeff${datevReadme(m.datev, settings)}`, 'utf8'), { name: `${root}/00_DATEV/LIESMICH.txt` });
   }
   // the cash book of the month (PDF and CSV), when the company keeps one
-  if (cash) {
-    zip.append(Buffer.from(cash, 'utf8'), { name: `${root}/08_Kassenbuch/Kassenbuch_${ym}.csv` });
-    zip.append(cashPdfBuf, { name: `${root}/08_Kassenbuch/Kassenbuch_${ym}.pdf` });
+  if (m.cash) {
+    zip.append(Buffer.from(m.cash, 'utf8'), { name: `${root}/08_Kassenbuch/Kassenbuch_${ym}.csv` });
+    zip.append(m.cashPdfBuf, { name: `${root}/08_Kassenbuch/Kassenbuch_${ym}.pdf` });
   }
   // staff: hours and absences for the payroll, and the month's payslips
-  if (staff) {
-    zip.append(Buffer.from(staff, 'utf8'), { name: `${root}/09_Personal/Stundenliste_${ym}.csv` });
-    zip.append(staffPdfBuf, { name: `${root}/09_Personal/Stundenliste_${ym}.pdf` });
+  if (m.staff) {
+    zip.append(Buffer.from(m.staff, 'utf8'), { name: `${root}/09_Personal/Stundenliste_${ym}.csv` });
+    zip.append(m.staffPdfBuf, { name: `${root}/09_Personal/Stundenliste_${ym}.pdf` });
     const seen = new Set();
     for (const f of payslipsOf(ym)) {
       const p = storedPath(filesDir(), f.stored_name);
@@ -467,9 +469,13 @@ exportRouter.get('/months/:ym/export', heavy(), wrap(async (req, res) => {
       zip.file(p, { name: `${root}/09_Personal/${name}` });
     }
   }
-  if (clocked) {
-    zip.append(timePdfBuf, { name: `${root}/09_Personal/Arbeitszeitnachweis_${ym}.pdf` });
-    zip.append(Buffer.from(timeCsvText, 'utf8'), { name: `${root}/09_Personal/Arbeitszeitnachweis_${ym}.csv` });
+  if (m.clocked) {
+    zip.append(m.timePdfBuf, { name: `${root}/09_Personal/Arbeitszeitnachweis_${ym}.pdf` });
+    zip.append(Buffer.from(m.timeCsvText, 'utf8'), { name: `${root}/09_Personal/Arbeitszeitnachweis_${ym}.csv` });
+  }
+  if (m.trips) {
+    zip.append(m.tripsPdfBuf, { name: `${root}/10_Fahrtenbuch/Fahrtenbuch_${ym}.pdf` });
+    zip.append(Buffer.from(m.tripsCsvText, 'utf8'), { name: `${root}/10_Fahrtenbuch/Fahrtenbuch_${ym}.csv` });
   }
   // the whole structure, also folders without files this month (the accountant sees nothing is missing)
   const dirs = ['01_Ausgangsrechnungen', '02_Einkaeufe', '03_Abonnements_Fixkosten', '04_Sonstige_Ausgaben', '05_Kontoauszug', '06_Darlehen'];
@@ -477,16 +483,129 @@ exportRouter.get('/months/:ym/export', heavy(), wrap(async (req, res) => {
   for (const d of dirs) if (!plan.some((p) => p.dir === d)) zip.append(null, { name: `${root}/${d}/`, type: 'directory' });
   for (const item of plan) {
     if (item.type === 'invoice') {
-      zip.append(invoicePdfs[item.id], { name: `${root}/${item.dir}/${item.name}` });
+      zip.append(m.invoicePdfs[item.id], { name: `${root}/${item.dir}/${item.name}` });
     } else {
       const f = db.prepare('SELECT stored_name FROM files WHERE id = ?').get(item.id);
       const p = f && storedPath(filesDir(), f.stored_name);
       if (p && fs.existsSync(p) && fs.statSync(p).isFile()) zip.file(p, { name: `${root}/${item.dir}/${item.name}` });
     }
   }
+}
+
+function startZip(res, root) {
+  res.setHeader('Content-Type', 'application/zip');
+  res.setHeader('Content-Disposition', `attachment; filename="${root}.zip"`);
+  res.setHeader('Cache-Control', 'no-store');
+  const zip = new ZipArchive({ zlib: { level: 6 } });
+  zip.on('error', (e) => { console.error(e); res.destroy(e); });
+  zip.pipe(res);
+  return zip;
+}
+
+exportRouter.get('/months/:ym/export', heavy(), wrap(async (req, res) => {
+  const ym = assertYm(req.params.ym);
+  const settings = getSettings();
+  const m = await monthParts(ym, settings);
+  const root = `NIVO_Buchhaltung_${ym}`;
+  const zip = startZip(res, root);
+  appendMonth(zip, root, m, settings);
   await zip.finalize();
   db.prepare("INSERT INTO months (ym, exported_at) VALUES (?, datetime('now')) ON CONFLICT(ym) DO UPDATE SET exported_at = excluded.exported_at").run(ym);
   audit(req, 'export', 'month', null, ym);
+}));
+
+// ───────────── A longer period for the accountant: a quarter or a whole year (up to twelve months) ─────────────
+
+/** The months from..to (both YYYY-MM, at most twelve, not in the future beyond the current month). */
+export function monthsBetween(from, to) {
+  assertYm(from);
+  assertYm(to);
+  if (from > to) throw new HttpError(400, 'الفترة مو صحيحة');
+  const out = [];
+  let [y, mo] = from.split('-').map(Number);
+  while (out.length < 13) {
+    const ym = `${y}-${String(mo).padStart(2, '0')}`;
+    if (ym > to) break;
+    out.push(ym);
+    mo += 1;
+    if (mo > 12) { mo = 1; y += 1; }
+  }
+  if (out.length > 12) throw new HttpError(400, 'أكتر شي ١٢ شهر بملف واحد');
+  return out;
+}
+
+/** "2026-Q1", "2026" or "2026-02_bis_2026-05": how the package of a period is called. */
+export function periodLabel(months) {
+  const [first] = months;
+  const last = months[months.length - 1];
+  const y = first.slice(0, 4);
+  const m1 = Number(first.slice(5));
+  if (months.length === 12 && m1 === 1) return y;
+  if (months.length === 3 && (m1 - 1) % 3 === 0 && last.slice(0, 4) === y) return `${y}-Q${(m1 - 1) / 3 + 1}`;
+  return months.length === 1 ? first : `${first}_bis_${last}`;
+}
+
+/** One line per month and a line of sums: what came in, what went out, VAT both ways, the result. */
+function periodOverviewCsv(parts, label) {
+  const head = ['Monat', 'Einnahmen (brutto)', 'Einnahmen (netto)', 'Ausgaben (brutto)', 'Ausgaben (netto)', 'Umsatzsteuer', 'Vorsteuer', 'Ergebnis', 'Belege ohne Datei'];
+  const keys = ['income_cents', 'income_net_cents', 'expenses_cents', 'expenses_net_cents', 'vat_out_cents', 'vat_in_cents', 'profit_cents'];
+  const sum = Object.fromEntries(keys.map((k) => [k, 0]));
+  const rows = [[`Zeitraum ${label}`], [], head];
+  for (const m of parts) {
+    const t = m.data.totals;
+    for (const k of keys) sum[k] += Number(t[k] || 0);
+    rows.push([monthLabel(m.ym), ...keys.map((k) => fmtNum(Number(t[k] || 0))), String(m.data.checks.missingFiles || 0)]);
+  }
+  rows.push(['Summe', ...keys.map((k) => fmtNum(sum[k])), String(parts.reduce((a, m) => a + (m.data.checks.missingFiles || 0), 0))]);
+  return '\ufeff' + rows.map((r) => r.map(csvEscape).join(';')).join('\r\n');
+}
+
+/** The booking lists of all months in one file: the head once, then every month under its name. */
+function periodBookingsCsv(parts) {
+  const out = [];
+  parts.forEach((m, i) => {
+    const lines = m.csv.replace(/^\ufeff/, '').split('\r\n');
+    if (i === 0) out.push(lines[0]);
+    out.push(csvEscape(`— ${monthLabel(m.ym)} —`));
+    out.push(...lines.slice(1));
+  });
+  return '\ufeff' + out.join('\r\n');
+}
+
+exportRouter.get('/periods/export', heavy(), wrap(async (req, res) => {
+  const months = monthsBetween(String(req.query.from || ''), String(req.query.to || ''));
+  const settings = getSettings();
+  const label = periodLabel(months);
+  const root = `NIVO_Buchhaltung_${label}`;
+  const parts = [];
+  for (const ym of months) {
+    parts.push(await monthParts(ym, settings, { withDatev: false }));
+    await breathe();
+  }
+  // Germany: one booking file for the whole period
+  let datev = null;
+  if (countryOf(settings) === 'DE') {
+    const { start } = monthRange(months[0]);
+    const { end } = monthRange(months[months.length - 1]);
+    datev = buildDatev(start, end, { settings });
+  }
+  // a whole calendar year: the year's report on top
+  const wholeYear = months.length === 12 && months[0].endsWith('-01');
+  const yearReport = wholeYear ? await reportPdf(buildReport({ year: Number(months[0].slice(0, 4)), month: null }), settings) : null;
+
+  const zip = startZip(res, root);
+  zip.append(Buffer.from(periodOverviewCsv(parts, label), 'utf8'), { name: `${root}/00_Uebersicht_${label}.csv` });
+  zip.append(Buffer.from(periodBookingsCsv(parts), 'utf8'), { name: `${root}/00_Buchungsliste_${label}.csv` });
+  if (yearReport) zip.append(yearReport, { name: `${root}/00_Jahresbericht_${label}.pdf` });
+  if (datev?.count) {
+    zip.append(datev.buffer, { name: `${root}/00_DATEV/${datev.name}` });
+    zip.append(Buffer.from(`\ufeff${datevReadme(datev, settings)}`, 'utf8'), { name: `${root}/00_DATEV/LIESMICH.txt` });
+  }
+  for (const m of parts) appendMonth(zip, `${root}/${m.ym}_${MONTHS_DE[Number(m.ym.slice(5)) - 1]}`, m, settings);
+  await zip.finalize();
+  const mark = db.prepare("INSERT INTO months (ym, exported_at) VALUES (?, datetime('now')) ON CONFLICT(ym) DO UPDATE SET exported_at = excluded.exported_at");
+  for (const ym of months) mark.run(ym);
+  audit(req, 'export', 'period', null, label);
 }));
 
 exportRouter.get('/months/:ym/summary.pdf', heavy(), wrap(async (req, res) => {

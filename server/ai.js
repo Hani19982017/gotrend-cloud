@@ -14,6 +14,7 @@ import { imageForAi } from './compress.js';
 import { HttpError, wrap, str, todayLocal, moneyContext } from './util.js';
 import { countryName, ratesOf } from './countries.js';
 import { getSettings } from './settings.js';
+import { aiDocLimit } from './plans.js';
 
 export const aiEnabled = () => Boolean(process.env.ANTHROPIC_API_KEY);
 export const MODEL = process.env.AI_MODEL || 'claude-haiku-5-5';
@@ -105,6 +106,27 @@ async function callClaude({ feature, model, req, ...body }) {
   const outTok = usage.output_tokens || 0;
   recordAiUsage({ tenantId, userId: req?.user?.id, feature, model, inputTokens: inTok, outputTokens: outTok, costMicroUsd: costMicro(model, inTok, outTok) });
   return json;
+}
+
+// ───────────── The smallest package: a few documents a month ─────────────
+// A document counts once, however often it is read, translated, asked about or answered. It is counted when the
+// first request about it worked, so a failed try costs nothing.
+const ym = () => todayLocal().slice(0, 7);
+export function aiDocsUsed() {
+  return db.prepare('SELECT COUNT(*) AS c FROM ai_docs WHERE ym = ?').get(ym()).c;
+}
+/** Runs `fn` (one AI request about a document or a receipt file) inside the package's monthly number of documents. */
+export async function withAiDoc(req, source, id, fn) {
+  const limit = aiDocLimit(req.tenant);
+  if (limit === null) return fn();
+  const key = [ym(), source === 'file' ? 'file' : 'document', Number(id)];
+  const known = db.prepare('SELECT 1 FROM ai_docs WHERE ym = ? AND source_type = ? AND source_id = ?').get(...key);
+  if (!known && aiDocsUsed() >= limit) {
+    throw new HttpError(403, `باقتك فيها ${limit} مستندات بالشهر للذكاء الاصطناعي، وخلصوا لهالشهر. بباقة الأعمال ما في عدد محدد`);
+  }
+  const out = await fn();
+  if (!known) db.prepare('INSERT OR IGNORE INTO ai_docs (ym, source_type, source_id) VALUES (?,?,?)').run(...key);
+  return out;
 }
 
 // ───────────── The document as the model sees it ─────────────
@@ -407,7 +429,171 @@ export async function readPayslip(block, req) {
   return cleanPayslip(use.input);
 }
 
+// ───────────── 6. A receipt (till slip, petrol receipt, supplier invoice) ─────────────
+const RECEIPT_TOOL = {
+  name: 'save_receipt',
+  description: 'Save what a purchase receipt or a supplier invoice says, for the books of the company that paid it.',
+  input_schema: {
+    type: 'object',
+    properties: {
+      is_receipt: { type: 'boolean', description: 'false when the picture or file is not a receipt, bill or invoice at all' },
+      vendor: { type: 'string', description: 'Shop or supplier as printed: the name only, no address, no legal form details' },
+      date: { type: ['string', 'null'], description: 'Date of the receipt or invoice, YYYY-MM-DD, null if not printed' },
+      doc_number: { type: ['string', 'null'], description: 'Invoice or receipt number as printed (Rechnungsnummer, Beleg-Nr., Bon-Nr.), null if none' },
+      total: { type: ['number', 'null'], description: 'Total paid including VAT (Gesamtbetrag, Summe, zu zahlen), null if it cannot be read' },
+      vat_lines: {
+        type: 'array',
+        description: 'One line per VAT rate printed on the receipt. Empty when no VAT is printed.',
+        items: {
+          type: 'object',
+          properties: {
+            rate: { type: 'number', description: 'VAT rate in percent, e.g. 19 or 7' },
+            vat: { type: ['number', 'null'], description: 'VAT amount of this rate' },
+            gross: { type: ['number', 'null'], description: 'Gross amount of this rate' },
+          },
+          required: ['rate'],
+        },
+      },
+      description: { type: 'string', description: 'What was bought, two to five words in the language of the receipt (e.g. "Büromaterial", "Diesel", "Reinigungsmittel")' },
+      payment: { type: ['string', 'null'], enum: ['cash', 'card', 'bank', 'paypal', null], description: 'How it was paid when the receipt says so: cash (bar), card (EC, Kreditkarte, girocard), bank (Überweisung, Lastschrift), paypal' },
+    },
+    required: ['is_receipt', 'vendor'],
+  },
+};
+
+/** Cleans what the model read from a receipt. One VAT rate → that rate; several → null and the split as a note. */
+export function cleanReceipt(x = {}, rates = []) {
+  if (x.is_receipt === false) return { is_receipt: false };
+  const date = typeof x.date === 'string' && /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/.test(x.date) && x.date <= todayLocal() ? x.date : null;
+  const lines = (Array.isArray(x.vat_lines) ? x.vat_lines : [])
+    .map((l) => ({ rate: Number(l?.rate), vat_cents: money(l?.vat), gross_cents: money(l?.gross) }))
+    .filter((l) => Number.isFinite(l.rate) && l.rate >= 0 && l.rate <= 30 && (l.vat_cents === null || l.vat_cents > 0 || l.rate === 0));
+  const distinct = [...new Set(lines.map((l) => l.rate))];
+  const one = distinct.length === 1 && rates.includes(distinct[0]) ? distinct[0] : null;
+  const split = distinct.length > 1
+    ? lines.map((l) => `${String(l.rate).replace('.', ',')} %: ${l.vat_cents === null ? '?' : (l.vat_cents / 100).toFixed(2).replace('.', ',')}${l.gross_cents === null ? '' : ` (${(l.gross_cents / 100).toFixed(2).replace('.', ',')})`}`).join(' · ')
+    : '';
+  return {
+    is_receipt: true,
+    vendor: str(x.vendor, 120),
+    date,
+    doc_number: str(x.doc_number, 60),
+    amount_cents: money(x.total),
+    vat_rate: one,
+    vat_split: split,
+    description: str(x.description, 120),
+    payment_method: ['cash', 'card', 'bank', 'paypal'].includes(x.payment) ? x.payment : null,
+  };
+}
+
+export async function readReceipt(block, req) {
+  const m = moneyContext();
+  const rates = ratesOf(getSettings());
+  const json = await callClaude({
+    feature: 'receipt',
+    model: MODEL,
+    req,
+    max_tokens: 500,
+    system: `You read a purchase receipt or supplier invoice of a small company in ${countryName(m.country, 'en')}; amounts are in ${m.currency}. Today is ${todayLocal()}. `
+      + `The usual VAT rates there are ${rates.join(' %, ')} %. `
+      + 'Take everything exactly as printed. Never guess: use null when something is not on the receipt or cannot be read.',
+    tools: [RECEIPT_TOOL],
+    tool_choice: { type: 'tool', name: 'save_receipt' },
+    messages: [{ role: 'user', content: [block, { type: 'text', text: 'Read this receipt and save it with the tool.' }] }],
+  });
+  const use = (json.content || []).find((c) => c.type === 'tool_use' && c.name === 'save_receipt');
+  if (!use) throw new HttpError(502, 'ما قدر الذكاء الاصطناعي يقرا الإيصال');
+  return cleanReceipt(use.input, rates);
+}
+
+// ───────────── 7. A professional answer to a letter, a bill or a fine, in the company's name ─────────────
+const REPLY_TOOL = {
+  name: 'save_reply',
+  description: 'Save the e-mail the company sends in answer to the attached document.',
+  input_schema: {
+    type: 'object',
+    properties: {
+      subject: { type: 'string', description: 'Subject line with the reference of the document (Aktenzeichen, Kundennummer, Rechnungsnummer) when it has one' },
+      body: { type: 'string', description: 'The whole e-mail as plain text: greeting, text, closing, signature. No Markdown.' },
+      to_name: { type: ['string', 'null'], description: 'Who it goes to (the sender of the document), as printed' },
+      to_email: { type: ['string', 'null'], description: 'E-mail address of the sender if one is printed in the document, else null' },
+      explanation: { type: 'string', description: 'For the owner, in the language named in the instructions: what this e-mail says, in three to six short sentences, and what the owner must fill in or check before sending' },
+    },
+    required: ['subject', 'body', 'explanation'],
+  },
+};
+
+export function cleanReply(x = {}) {
+  const email = typeof x.to_email === 'string' && /^[^\s@<>"]+@[^\s@<>"]+\.[a-z]{2,}$/i.test(x.to_email.trim()) ? x.to_email.trim().slice(0, 200) : '';
+  const body = typeof x.body === 'string' ? x.body.replace(/\r\n/g, '\n').trim().slice(0, 12000) : '';
+  return { subject: str(x.subject, 200), body, to_name: str(x.to_name, 160), to_email: email, explanation: typeof x.explanation === 'string' ? x.explanation.trim().slice(0, 3000) : '' };
+}
+
+const OWNER_LANG = { ar: 'Arabic', de: 'German', en: 'English', tr: 'Turkish' };
+
+/** `goal`: what the owner wants to say, in their own words and language. `lang`: the language the e-mail is written in. */
+export async function writeReply(block, { goal, lang, ownerLang }, req) {
+  const { place } = whereAbout();
+  const c = getSettings().company || {};
+  const signature = [c.owner, c.name, [c.street, [c.zip, c.city].filter(Boolean).join(' ')].filter(Boolean).join(', '), c.phone, c.email].filter(Boolean).join('\n');
+  const json = await callClaude({
+    feature: 'reply',
+    model: MODEL,
+    req,
+    max_tokens: 2500,
+    system: `You write a business e-mail for a small company in ${place} that answers the attached document. Today is ${todayLocal()}. `
+      + `Write the e-mail in ${LANGS[lang]}: formal, polite, short and concrete, the way a careful office would write it there. `
+      + 'Quote the reference numbers, dates, amounts and names exactly as they are in the document. '
+      + 'Say only what the owner asked for. Never invent facts, reasons, dates or amounts; where the owner has to add something, put it in square brackets like [Datum]. '
+      + 'Do not admit a fault and do not give up a right unless the owner asked for exactly that. Do not threaten. Do not cite laws or paragraphs unless the owner named them. '
+      + `End with this signature exactly:\n${signature || '[Name, Firma]'}\n`
+      + `Write the explanation for the owner in ${OWNER_LANG[ownerLang] || 'Arabic'}. If the document names a deadline for an answer, an objection or a payment, name that date in the explanation.`,
+    tools: [REPLY_TOOL],
+    tool_choice: { type: 'tool', name: 'save_reply' },
+    messages: [{ role: 'user', content: [block, { type: 'text', text: `What the owner wants to say (in their own words):\n${goal}` }] }],
+  });
+  const use = (json.content || []).find((c2) => c2.type === 'tool_use' && c2.name === 'save_reply');
+  const r = use ? cleanReply(use.input) : null;
+  if (!r || !r.body) throw new HttpError(502, 'ما قدر الذكاء الاصطناعي يكتب الرد، جرّب مرة تانية');
+  return r;
+}
+
 export const aiRouter = Router();
+
+/** A receipt that is being entered (not stored yet): the AI reads it and the form fills itself in. */
+aiRouter.post('/ai/receipt', zbonUpload.single('file'), wrap(async (req, res) => {
+  const tmp = req.file?.path;
+  try {
+    if (!tmp) throw new HttpError(400, 'صوّر الإيصال أو ارفعه');
+    const type = await fileTypeFromFile(tmp).catch(() => null);
+    let block;
+    if (type?.mime === 'application/pdf') {
+      block = { type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: fs.readFileSync(tmp).toString('base64') } };
+    } else if (['image/jpeg', 'image/png', 'image/webp'].includes(type?.mime)) {
+      block = { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: (await imageForAi(fs.readFileSync(tmp))).toString('base64') } };
+    } else {
+      throw new HttpError(400, 'الذكاء الاصطناعي بيقرا صور أو PDF بس');
+    }
+    res.json(await readReceipt(block, req));
+  } finally {
+    if (tmp && path.dirname(path.resolve(tmp)) === path.resolve(TMP_DIR)) fs.rmSync(tmp, { force: true });
+  }
+}));
+
+/** The answer to a document, written in the company's name. Nothing is sent: the owner reads, changes and sends it. */
+aiRouter.post('/ai/reply', wrap(async (req, res) => {
+  const source = req.body?.source === 'file' ? 'file' : 'document';
+  const id = Number(req.body?.id);
+  const goal = typeof req.body?.goal === 'string' ? req.body.goal.trim().slice(0, 1500) : '';
+  if (goal.length < 3) throw new HttpError(400, 'اكتب بكلمتين شو بدك تقول بالرد');
+  const lang = LANGS[req.body?.lang] ? req.body.lang : 'de';
+  const ownerLang = OWNER_LANG[req.body?.ownerLang] ? req.body.ownerLang : 'ar';
+  const f = sourceFile(source, id);
+  const block = await fileBlock(f.storedName, f.mime);
+  const r = await withAiDoc(req, source, id, () => writeReply(block, { goal, lang, ownerLang }, req));
+  res.json(r);
+}));
+
 
 aiRouter.post('/ai/zbon', zbonUpload.single('file'), wrap(async (req, res) => {
   const tmp = req.file?.path;
@@ -438,6 +624,8 @@ aiRouter.get('/ai/usage', (req, res) => {
     requestsToday: aiRequestsToday(req.tenant.id),
     dailyLimit: DAILY_REQUESTS,
     languages: Object.keys(LANGS),
+    docsLimit: aiDocLimit(req.tenant),
+    docsUsed: aiDocLimit(req.tenant) === null ? null : aiDocsUsed(),
   });
 });
 
@@ -458,7 +646,7 @@ aiRouter.post('/ai/translate', wrap(async (req, res) => {
   if (cached && !req.body?.again) return res.json({ text: cached.text, truncated: !!cached.truncated, cached: true });
   const f = sourceFile(source, id);
   const block = await fileBlock(f.storedName, f.mime);
-  const t = await translateFile(block, lang, req);
+  const t = await withAiDoc(req, source, id, () => translateFile(block, lang, req));
   db.prepare(`INSERT INTO translations (source_type, source_id, lang, text, truncated) VALUES (?,?,?,?,?)
     ON CONFLICT(source_type, source_id, lang) DO UPDATE SET text = excluded.text, truncated = excluded.truncated, created_at = datetime('now')`)
     .run(source, id, lang, t.text, t.truncated ? 1 : 0);
@@ -474,5 +662,5 @@ aiRouter.post('/ai/chat', wrap(async (req, res) => {
   if (!clean.length || clean[clean.length - 1].role !== 'user') throw new HttpError(400, 'اكتب سؤالك');
   const f = sourceFile(source, req.body?.id);
   const block = await fileBlock(f.storedName, f.mime);
-  res.json({ answer: await askAboutFile(block, clean, req) });
+  res.json({ answer: await withAiDoc(req, source, req.body?.id, () => askAboutFile(block, clean, req)) });
 }));

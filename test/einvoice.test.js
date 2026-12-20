@@ -57,7 +57,7 @@ let sellerXml;
 let sellerPdf;
 
 test('an issued invoice is a ZUGFeRD invoice: PDF/A-3 with the EN 16931 data inside', async () => {
-  let r = await api('S', 'POST', '/api/auth/signup', { company: 'Muster & Söhne GmbH', name: 'Max Mustermann', email: 'max@muster.test', password: 'geheim123', acceptTerms: true, taxMode: 'standard', country: 'DE' });
+  let r = await api('S', 'POST', '/api/auth/signup', { company: 'Muster & Söhne GmbH', name: 'Max Mustermann', email: 'max@muster.test', password: 'geheim123', acceptTerms: true, business: true, taxMode: 'standard', country: 'DE' });
   assert.equal(r.status, 200);
   r = await api('S', 'PUT', '/api/settings', { company: COMPANY });
   assert.equal(r.status, 200, JSON.stringify(r.data));
@@ -217,7 +217,7 @@ test('a cancellation invoice is a credit note (381) that points to the invoice i
 
 test('small business, reverse charge, service abroad: the right VAT category each time', async () => {
   // small business with a tax number only
-  let r = await api('K', 'POST', '/api/auth/signup', { company: 'Klein Design', name: 'Lina Klein', email: 'lina@klein.test', password: 'geheim123', acceptTerms: true, taxMode: 'kleinunternehmer', country: 'DE' });
+  let r = await api('K', 'POST', '/api/auth/signup', { company: 'Klein Design', name: 'Lina Klein', email: 'lina@klein.test', password: 'geheim123', acceptTerms: true, business: true, taxMode: 'kleinunternehmer', country: 'DE' });
   await api('K', 'PUT', '/api/settings', { company: { name: 'Klein Design', owner: 'Lina Klein', street: 'Dorfstraße 1', zip: '44652', city: 'Herne', phone: '0176 1234567', email: 'lina@klein-design.de', taxNumber: '325/5123/4567' } });
   r = await api('K', 'POST', '/api/clients', { company: 'Bäckerei Müller', street: 'Markt 2', zip: '45879', city: 'Gelsenkirchen', email: 'mueller@baeckerei.test' });
   r = await api('K', 'POST', '/api/invoices', { client_id: r.data.id, items: [{ description: 'Logo-Design', qty: 1, unit: 'Pauschal', price: 350 }] });
@@ -263,7 +263,7 @@ test('small business, reverse charge, service abroad: the right VAT category eac
 });
 
 test('company data missing: the invoice is issued as a plain PDF and the page says what to fill in', async () => {
-  let r = await api('N', 'POST', '/api/auth/signup', { company: 'Neu & Leer', name: 'Neu', email: 'neu@leer.test', password: 'geheim123', acceptTerms: true });
+  let r = await api('N', 'POST', '/api/auth/signup', { company: 'Neu & Leer', name: 'Neu', email: 'neu@leer.test', password: 'geheim123', acceptTerms: true, business: true });
   r = await api('N', 'POST', '/api/clients', { company: 'Irgendwer' });
   r = await api('N', 'POST', '/api/invoices', { client_id: r.data.id, items: [{ description: 'Leistung', qty: 1, price: 100 }] });
   const id = r.data.id;
@@ -310,7 +310,7 @@ const xmlForm = (content, name, extra = {}) => {
 };
 
 test('receiving: a supplier\'s XRechnung (UBL) becomes a receipt with exact VAT for both rates', async () => {
-  let r = await api('E', 'POST', '/api/auth/signup', { company: 'Empfänger GmbH', name: 'Emp Fänger', email: 'emp@test.test', password: 'geheim123', acceptTerms: true, taxMode: 'standard', country: 'DE' });
+  let r = await api('E', 'POST', '/api/auth/signup', { company: 'Empfänger GmbH', name: 'Emp Fänger', email: 'emp@test.test', password: 'geheim123', acceptTerms: true, business: true, taxMode: 'standard', country: 'DE' });
   assert.equal(r.status, 200);
   await api('E', 'PUT', '/api/settings', { tax: { mode: 'standard', standardSince: '2020-01-01' } });
   r = await api('E', 'POST', '/api/einvoice/import', undefined, { form: xmlForm(UBL, 'LIEF-2026-77.xml') });

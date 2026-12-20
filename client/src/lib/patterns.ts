@@ -12,4 +12,6 @@ export const PATTERNS: [RegExp, string][] = [
   [/^الصندوق مقفل لحد (.+)\. سجّل الحركة بتاريخ بعدو$/, 'Die Kasse ist bis $1 abgeschlossen. Bitte mit einem späteren Datum erfassen'],
   [/^الكاش المعدود مختلف عن الدفتر بـ (.+)\. سجّل الفرق كحركة \(دخل أو صرف\) وبعدين اقفل$/, 'Das gezählte Bargeld weicht um $1 vom Kassenbuch ab. Differenz als Buchung (Einnahme oder Ausgabe) erfassen und dann abschließen'],
   [/^عندك (\d+) عامل مفعّل دخولهم\. وقّف دخول (\d+) منهم أول، أو زيد عدد العمال$/, 'Bei $1 Mitarbeitern ist der App-Zugang aktiv. Bitte zuerst bei $2 den Zugang entfernen oder mehr Mitarbeiter buchen'],
+  [/^باقتك فيها (\d+) مستندات بالشهر للذكاء الاصطناعي، وخلصوا لهالشهر\. بباقة الأعمال ما في عدد محدد$/, 'Ihr Paket enthält $1 KI-Dokumente im Monat, und sie sind für diesen Monat aufgebraucht. Im Paket Business gibt es keine feste Zahl'],
+  [/^عندك (\d+) مستخدمين بالمكتب، وهالباقة فيها (\d+) مع صاحب الحساب\. احذف (\d+) منهم أول من «الفريق»، أو اختار باقة أكبر$/, 'Sie haben $1 Büro-Nutzer, dieses Paket enthält $2 einschließlich Kontoinhaber. Bitte zuerst $3 davon unter „Team“ entfernen oder ein größeres Paket wählen'],
 ];

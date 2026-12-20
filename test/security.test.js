@@ -61,7 +61,7 @@ after(() => {
   fs.rmSync(DATA, { recursive: true, force: true });
 });
 
-const signup = (who, email, extra = {}) => api(who, 'POST', '/api/auth/signup', { company: `Firma ${who}`, name: `Inhaber ${who}`, email, password: 'geheim123', acceptTerms: true, ...extra });
+const signup = (who, email, extra = {}) => api(who, 'POST', '/api/auth/signup', { company: `Firma ${who}`, name: `Inhaber ${who}`, email, password: 'geheim123', acceptTerms: true, business: true, ...extra });
 
 test('sign-up: the account opens only after the link in the e-mail', async () => {
   let r = await signup('A', 'anna@firma.test');
@@ -341,7 +341,7 @@ test('team: the owner decides what each member sees — checked on the server', 
   assert.equal(r.status, 401);
   r = await api('A', 'POST', '/api/auth/users', { name: 'Dritter', email: 'dritter@firma.test', password: 'geheim123' });
   assert.equal(r.status, 200);
-  assert.deepEqual(r.data.permissions, ['receipts', 'invoices', 'clients', 'documents', 'reminders', 'cashbook'], 'the everyday areas when nothing is chosen (the cash book too, never the staff)');
+  assert.deepEqual(r.data.permissions, ['receipts', 'invoices', 'clients', 'documents', 'reminders', 'cashbook', 'trips'], 'the everyday areas when nothing is chosen (the cash book and the logbook too, never the staff)');
   r = await api('A', 'POST', '/api/auth/users', { name: 'Vierter', email: 'vierter@firma.test', password: 'geheim123' });
   assert.equal(r.status, 400);
   // members cannot be edited across companies
@@ -455,7 +455,7 @@ test('too many requests in a row are slowed down (per login), the health check n
   const p = await start(PORT + 1, { DATA_DIR: data2, API_RATE_LIMIT: '25', AUTH_RATE_LIMIT: '500' });
   try {
     const base = `http://localhost:${PORT + 1}`;
-    let res = await fetch(`${base}/api/auth/signup`, { method: 'POST', headers: { 'x-gt': '1', 'content-type': 'application/json' }, body: JSON.stringify({ company: 'Schnell GmbH', name: 'Tester', email: 'schnell@firma.test', password: 'geheim123', acceptTerms: true }) });
+    let res = await fetch(`${base}/api/auth/signup`, { method: 'POST', headers: { 'x-gt': '1', 'content-type': 'application/json' }, body: JSON.stringify({ company: 'Schnell GmbH', name: 'Tester', email: 'schnell@firma.test', password: 'geheim123', acceptTerms: true, business: true }) });
     assert.equal(res.status, 200);
     const cookie = res.headers.get('set-cookie').split(';')[0];
     const codes = [];

@@ -121,7 +121,7 @@ let invoice;
 let other;
 
 test('upload: invoice with its number in the purpose is paid, a receipt is linked, the rest is "missing"', async () => {
-  let r = await api('A', 'POST', '/api/auth/signup', { company: 'Bank Test GmbH', name: 'Bea', email: 'bea@bank.test', password: 'geheim123', acceptTerms: true, taxMode: 'standard', country: 'DE' });
+  let r = await api('A', 'POST', '/api/auth/signup', { company: 'Bank Test GmbH', name: 'Bea', email: 'bea@bank.test', password: 'geheim123', acceptTerms: true, business: true, taxMode: 'standard', country: 'DE' });
   assert.equal(r.status, 200);
   const c = await api('A', 'POST', '/api/clients', { company: 'Müller GmbH', street: 'Weg 1', zip: '45879', city: 'Gelsenkirchen' });
   const issue = async (price) => {

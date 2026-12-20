@@ -59,6 +59,8 @@ const browser = await launch();
 
 // ───────────── Phone ─────────────
 const phone = await browser.newContext({ ...devices['iPhone 13'], locale: 'ar', acceptDownloads: true, timezoneId: 'Europe/Berlin' });
+// a first visit asks for the language: the visitor here has chosen Arabic before
+await phone.addInitScript(() => { try { if (!localStorage.getItem('gt-lang')) localStorage.setItem('gt-lang', 'ar'); } catch { /* private mode */ } });
 const p = await phone.newPage();
 p.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`));
 p.on('console', (m) => { if (m.type() === 'error') errors.push(`console: ${m.text()}`); });
@@ -73,7 +75,7 @@ try {
   await p.getByLabel('كلمة السر', { exact: true }).fill('Sicher2026!');
   await p.getByLabel('أعد كلمة السر').fill('Sicher2026!');
   await p.getByRole('tab', { name: 'شركة صغيرة §19', exact: true }).click();
-  await p.getByRole('checkbox').check();
+  for (const box of await p.getByRole('checkbox').all()) await box.check();
   await p.getByRole('button', { name: 'ابدأ التجربة المجانية' }).click();
   await p.getByText('الصافي لهالشهر').waitFor();
   ok('sign-up (14-day trial) lands on month page');
@@ -180,11 +182,14 @@ try {
   ok('subscription receipt uploaded from monthly checklist');
 
   // Bank statement via checklist link
+  // the link opens the bank folder (statement import on top); the file itself goes in with "ارفع ملف"
   await p.getByText('كشف حساب البنك لسا ما انرفع').click();
-  await p.getByRole('heading', { name: 'إيصال جديد' }).waitFor();
-  const [fc2] = await Promise.all([p.waitForEvent('filechooser'), p.getByRole('button', { name: 'ملف / PDF' }).click()]);
+  const [fc2] = await Promise.all([p.waitForEvent('filechooser'), p.getByRole('button', { name: 'ارفع ملف', exact: true }).click()]);
   await fc2.setFiles(path.join(ASSETS, 'kontoauszug.pdf'));
+  await p.getByRole('heading', { name: 'إيصال جديد' }).waitFor();
   await p.getByRole('button', { name: 'حفظ', exact: true }).click();
+  await p.waitForTimeout(1200);
+  await p.goto(`${BASE}/month`);
   await p.getByText('الصافي لهالشهر').waitFor();
   await p.waitForTimeout(400);
   ok('bank statement uploaded');

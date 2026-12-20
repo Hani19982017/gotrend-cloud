@@ -8,6 +8,13 @@
       "tall": true
     },
     {
+      "q": "شو بيعمللي الذكاء الاصطناعي؟",
+      "src": "/videos/ar-v9-ai.mp4",
+      "poster": "/videos/ar-v9-ai.jpg",
+      "dur": "0:58",
+      "tall": true
+    },
+    {
       "q": "كيف بسجّل شركتي وببلّش؟",
       "src": "/videos/ar-v2-signup.mp4",
       "poster": "/videos/ar-v2-signup.jpg",
@@ -51,8 +58,8 @@
     },
     {
       "q": "كيف بسجّل دوام العمال بموقع الشغل؟",
-      "src": "/videos/ar-v8-time.mp4",
-      "poster": "/videos/ar-v8-time.jpg",
+      "src": "/videos/ar-v8-time-2.mp4",
+      "poster": "/videos/ar-v8-time-2.jpg",
       "dur": "0:41",
       "tall": true
     }

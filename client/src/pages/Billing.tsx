@@ -28,34 +28,48 @@ async function go(url: string, body?: unknown) {
 /** The three packages as people read them: a name, who it is for, and what it adds to the one before. */
 export const PLAN_INFO: Record<PlanId, { name: string; who: string; icon: React.ComponentType<{ className?: string }>; tone: string; base?: string; points: string[] }> = {
   start: {
-    name: tr('الأساسية'), who: tr('لصاحب شغل لحاله'), icon: Rocket, tone: 'bg-sky-50 text-sky-600',
+    name: tr('البداية|باقة'), who: tr('للمستقل وصاحب الشغل اللي شغّال لحاله'), icon: Rocket, tone: 'bg-sky-50 text-sky-600',
     points: [
-      tr('فواتير وعروض أسعار بلوغو شركتك'),
-      tr('تصوير الإيصالات وترتيبها بالشهر'),
-      tr('العملاء والتذكيرات والتقارير'),
-      tr('مستخدم واحد، ودخول مجاني للمحاسب'),
-      tr('تطبيق للآيفون والأندرويد'),
+      tr('فواتير وعروض أسعار بلا حد، بتصميمك وبلوغو شركتك'),
+      tr('الفاتورة الإلكترونية الإلزامية: إصدار واستقبال'),
+      tr('صوّر الإيصال بتلفونك وارفعه، وكل مصاريفك مرتبة بالشهر'),
+      tr('زباينك وشو اشترى كل واحد'),
+      tr('تقارير: قديش دخلك، قديش صرفت، وقديش ربحت'),
+      tr('ملف كامل للمحاسب: شهر أو ٣ شهور أو سنة'),
+      tr('محاسبك بيفوت ببلاش يشوف وينزّل، بدون ما يغيّر شي'),
+      tr('دفتر السواقة لمشاويرك بالكيلومتر والساعة'),
+      tr('تذكيرات بمواعيدك وفواتيرك المستحقة'),
+      tr('كم مستند بالشهر: الذكاء الاصطناعي بيقراها وبيترجمها وبيكتب ردها'),
+      tr('إنت ومعك مستخدم تاني'),
     ],
   },
   business: {
-    name: tr('الأعمال'), who: tr('لشركة بدها المحاسبة كاملة'), icon: Building2, tone: 'bg-brand-50 text-brand-600', base: tr('كل شي بالأساسية، ومعه:'),
+    name: tr('الأعمال'), who: tr('للمكتب والشركة الصغيرة اللي عندها موظفين'), icon: Building2, tone: 'bg-brand-50 text-brand-600', base: tr('كل شي بالبداية، وفوقه:'),
     points: [
-      tr('التذكير بالدفع والفواتير الدورية'),
-      tr('تأكيد الطلبية وإشعار التسليم'),
-      tr('دفتر الصندوق وكشف البنك'),
-      tr('تصريح ضريبة المبيعات وملف المحاسب'),
-      tr('العقود والمستندات بالذكاء الاصطناعي'),
-      tr('إيميل الشركة، و٣ مستخدمين'),
+      tr('الذكاء الاصطناعي بيقرا الإيصال وبيعبّي المبلغ والضريبة لحاله'),
+      tr('بيقرا الرسائل والعقود والمخالفات وبيترجمها لـ ٣٠ لغة، ضمن الاستخدام العادل'),
+      tr('بيكتبلك رد أو إيميل احترافي باسم شركتك، بتنسخه أو بتبعته من البرنامج'),
+      tr('تذكير قبل آخر يوم لإلغاء عقد أو لدفع فاتورة، مع منبّه عالتلفون'),
+      tr('تأكيد طلب وإيصال تسليم'),
+      tr('تذكير الزبون بالدفع، وفواتير بتطلع لحالها كل شهر'),
+      tr('دفتر الصندوق وإقفال الكاسة اليومي'),
+      tr('كشف البنك والتصريح الشهري بالضريبة'),
+      tr('بريد الشركة جوّا البرنامج'),
+      tr('إنت ومعك ٣ مستخدمين، وإنت بتحدد شو بيشوف كل واحد'),
     ],
   },
   team: {
-    name: tr('الفريق'), who: tr('لشركة عندها موظفين بمواقع شغل'), icon: Users, tone: 'bg-emerald-50 text-emerald-600', base: tr('كل شي بالأعمال، ومعه:'),
+    name: tr('الفريق'), who: tr('للشركة اللي عندها عمال بالمواقع وسيارات شغل'), icon: Users, tone: 'bg-emerald-50 text-emerald-600', base: tr('كل شي بالأعمال، وفوقه:'),
     points: [
-      tr('ملفات الموظفين وأوراق الرواتب'),
-      tr('تسجيل الدوام مع التأكد من موقع الشغل'),
+      tr('تتبّع دوام العمال: دخول وخروج من التلفون مع التأكد من موقع الشغل'),
+      tr('بينسجّل إذا العامل ترك موقع الشغل وقت الدوام'),
+      tr('شاشة بتشوف فيها مين شغّال هلق ووين'),
       tr('خطة الفرز: مين، وين، وأي ساعة'),
+      tr('ساعات كل عامل جاهزة للراتب، وفاتورة للزبون من ساعات الشغل'),
+      tr('ملفات الموظفين وأوراق الرواتب'),
+      tr('العامل بيبلّش ويخلّص مشوار سيارة الشركة من تلفونه'),
       tr('تطبيق للعمال بلغتهم'),
-      tr('فاتورة للعميل من ساعات الشغل'),
+      tr('إنت ومعك ٦ مستخدمين بالمكتب'),
     ],
   },
 };
@@ -73,7 +87,7 @@ function PackagePicker({ s, hasSub, onChanged }: { s: Status; hasSub: boolean; o
   const choose = async (plan: PlanId) => {
     const body = { plan, interval, workers: plan === 'team' ? extra : 0 };
     if (!hasSub) return run(() => go('/billing/checkout', body));
-    const yes = await ui.confirm({ title: tr('تغيير الباقة لـ «{0}»؟', [PLAN_INFO[plan].name]), text: tr('التغيير بيصير فوراً، والفرق بينحسب على الفاتورة الجاية.'), confirm: tr('غيّر الباقة') });
+    const yes = await ui.confirm({ title: tr('تغيير الباقة لـ «{0}»؟', [PLAN_INFO[plan].name]), text: tr('باقة أكبر بتتفعّل فوراً وبتدفع الفرق عن الأيام الباقية بس. وباقة أصغر: اللي دفعته زيادة بينحسبلك عالفاتورة الجاية.'), confirm: tr('غيّر الباقة') });
     if (yes === false) return;
     const ok = await run(() => api('/billing/plan', { body }), tr('تغيّرت الباقة'));
     if (ok) onChanged();
@@ -84,14 +98,16 @@ function PackagePicker({ s, hasSub, onChanged }: { s: Status; hasSub: boolean; o
       {yearly && (
         <div className="mb-4 flex flex-col items-center gap-1.5">
           <Segmented value={interval} onChange={setInterval} options={[{ value: 'month', label: tr('شهري') }, { value: 'year', label: tr('سنوي') }]} />
-          <span className="text-xs font-semibold text-emerald-700">{tr('بالدفع السنوي شهرين مجاناً')}</span>
+          <span className="text-xs font-semibold text-emerald-700">{tr('بالدفع السنوي بتوفّر لحد ٢٥٪')}</span>
         </div>
       )}
       <div className="grid gap-3 lg:grid-cols-3">
         {p.list.map((x) => {
           const info = PLAN_INFO[x.id];
           const current = hasSub && p.bought === x.id;
-          const price = interval === 'year' && x.year ? x.year : x.month;
+          const byYear = interval === 'year' && !!x.year;
+          // paid by the year, the price list still speaks of months: what a month costs then, and the year's amount below
+          const price = byYear ? x.yearMonth || x.year! : x.month;
           return (
             <Card key={x.id} className={cx('card-hover group relative flex flex-col p-5', current && 'outline-2 -outline-offset-2 outline-brand-500', x.id === 'business' && !hasSub && 'outline-2 -outline-offset-2 outline-brand-200')}>
               {current && <span className="absolute -top-2.5 start-4 rounded-full bg-brand-600 px-2.5 py-0.5 text-xs font-bold text-white">{tr('باقتك الحالية')}</span>}
@@ -104,7 +120,10 @@ function PackagePicker({ s, hasSub, onChanged }: { s: Status; hasSub: boolean; o
               </div>
               <div className="mt-4 flex items-baseline gap-1.5">
                 <span className="num text-3xl font-extrabold tracking-tight text-gray-900">{price}</span>
-                <span className="text-sm text-gray-500">{interval === 'year' ? tr('بالسنة') : tr('بالشهر')}</span>
+                <span className="text-sm text-gray-500">{byYear && !x.yearMonth ? tr('بالسنة') : tr('بالشهر')}</span>
+              </div>
+              <div className="mt-1 text-xs font-semibold text-gray-500">
+                {tr('بدون ضريبة القيمة المضافة')}{byYear && x.yearMonth ? <> · {tr('بتندفع مرة بالسنة: {0}', [x.year!])}</> : null}
               </div>
               {info.base && <div className="mt-3 text-sm font-semibold text-gray-700">{info.base}</div>}
               <ul className={cx('space-y-1.5', info.base ? 'mt-1.5' : 'mt-3')}>
@@ -141,7 +160,7 @@ function PackagePicker({ s, hasSub, onChanged }: { s: Status; hasSub: boolean; o
       {!s.enabled ? <div className="mt-3 rounded-2xl bg-amber-50 p-3 text-sm text-amber-800">{tr('الدفع لسا مو مفعّل على الخادم.')}</div>
         : !s.isOwner ? <div className="mt-3 rounded-2xl bg-gray-50 p-3 text-sm text-gray-600">{tr('بس صاحب الحساب فيه يفعّل الاشتراك.')}</div> : null}
       <p className="mt-3 text-center text-sm text-gray-500">
-        {hasSub ? tr('بتغيّر الباقة بأي وقت، لفوق أو لتحت.') : tr('خلال التجربة المجانية كل الأقسام مفتوحة. بتلغي إيمتى ما بدك.')}
+        {hasSub ? tr('بتغيّر الباقة بأي وقت، لفوق أو لتحت.') : tr('خلال التجربة المجانية كل الأقسام مفتوحة. بتلغي إيمتى ما بدك.')} {tr('الأسعار بدون ضريبة القيمة المضافة، والضريبة بتنضاف عالفاتورة.')}
       </p>
       <div className="mt-2 flex items-center justify-center gap-1.5 text-xs text-gray-400"><ShieldCheck className="size-3.5" /> {tr('الدفع آمن عن طريق Stripe. بطاقة أو SEPA.')}</div>
     </div>

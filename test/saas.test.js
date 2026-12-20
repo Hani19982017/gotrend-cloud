@@ -142,9 +142,9 @@ after(async () => {
 
 let clientA;
 test('two companies never see each other’s data', async () => {
-  let r = await api('A', 'POST', '/api/auth/signup', { company: 'Go Trend', name: 'Boss', email: 'boss@gotrend.test', password: 'geheim123', acceptTerms: true });
+  let r = await api('A', 'POST', '/api/auth/signup', { company: 'Go Trend', name: 'Boss', email: 'boss@gotrend.test', password: 'geheim123', acceptTerms: true, business: true });
   assert.equal(r.status, 200);
-  r = await api('B', 'POST', '/api/auth/signup', { company: 'Firma B', name: 'Kunde', email: 'kunde@firma.test', password: 'geheim123', acceptTerms: true });
+  r = await api('B', 'POST', '/api/auth/signup', { company: 'Firma B', name: 'Kunde', email: 'kunde@firma.test', password: 'geheim123', acceptTerms: true, business: true });
   assert.equal(r.status, 200);
   r = await api('A', 'POST', '/api/clients', { company: 'Geheimkunde A GmbH' });
   clientA = r.data.id;
@@ -527,7 +527,7 @@ test('any mailbox: the provider and its servers are found from the address', asy
 });
 
 test('a company in the Netherlands: Dutch VAT rates, its own language and currency, other countries too', async () => {
-  let r = await api('NL', 'POST', '/api/auth/signup', { company: 'Amsterdam BV', name: 'Sam', email: 'sam@nl.test', password: 'geheim123', acceptTerms: true, country: 'NL' });
+  let r = await api('NL', 'POST', '/api/auth/signup', { company: 'Amsterdam BV', name: 'Sam', email: 'sam@nl.test', password: 'geheim123', acceptTerms: true, business: true, country: 'NL' });
   assert.equal(r.status, 200);
   r = await api('NL', 'GET', '/api/settings');
   assert.equal(r.data.region.country, 'NL');
@@ -582,7 +582,7 @@ test('a company in the Netherlands: Dutch VAT rates, its own language and curren
   assert.equal(r.data.invoice.defaultLanguage, 'da');
   assert.equal(r.data.email.invoiceSubjectDa, 'Faktura {number}');
   // German companies (no country given, as before) stay exactly as they were
-  r = await api('DE2', 'POST', '/api/auth/signup', { company: 'Berlin GmbH', name: 'Max', email: 'max@de.test', password: 'geheim123', acceptTerms: true });
+  r = await api('DE2', 'POST', '/api/auth/signup', { company: 'Berlin GmbH', name: 'Max', email: 'max@de.test', password: 'geheim123', acceptTerms: true, business: true });
   assert.equal(r.status, 200);
   r = await api('DE2', 'GET', '/api/settings');
   assert.deepEqual([r.data.meta.country, r.data.meta.currency, r.data.tax.defaultRate], ['DE', 'EUR', 19]);
@@ -602,7 +602,7 @@ function localToUtcIso(local, tz) {
 }
 
 test('accountant package: every folder (also empty), loans and register inside, gaps flagged', async () => {
-  let r = await api('ACC', 'POST', '/api/auth/signup', { company: 'Laden am Markt', name: 'Sara', email: 'sara@laden.test', password: 'geheim123', acceptTerms: true, hasRegister: true });
+  let r = await api('ACC', 'POST', '/api/auth/signup', { company: 'Laden am Markt', name: 'Sara', email: 'sara@laden.test', password: 'geheim123', acceptTerms: true, business: true, hasRegister: true });
   assert.equal(r.status, 200);
   // last month: every working day (Mon–Sat) of it is in the past
   const now = new Date(new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Berlin' }).format(new Date()) + 'T12:00:00Z');
@@ -663,7 +663,7 @@ test('accountant package: every folder (also empty), loans and register inside, 
 
 test('time zones: reminders, register alarms and "today" follow the company\'s own clock', async () => {
   // a Portuguese company, signed up on a phone in the Azores
-  let r = await api('PT', 'POST', '/api/auth/signup', { company: 'Ponta Delgada Lda', name: 'Rui', email: 'rui@pt.test', password: 'geheim123', acceptTerms: true, country: 'PT', timezone: 'Atlantic/Azores' });
+  let r = await api('PT', 'POST', '/api/auth/signup', { company: 'Ponta Delgada Lda', name: 'Rui', email: 'rui@pt.test', password: 'geheim123', acceptTerms: true, business: true, country: 'PT', timezone: 'Atlantic/Azores' });
   assert.equal(r.status, 200);
   r = await api('PT', 'GET', '/api/settings');
   assert.equal(r.data.meta.timezone, 'Atlantic/Azores');
@@ -708,7 +708,7 @@ test('time zones: reminders, register alarms and "today" follow the company\'s o
 });
 
 test('cash register: daily closings with VAT split, register files, AI reads the Z report, all in the accountant package', async () => {
-  let r = await api('SHOP', 'POST', '/api/auth/signup', { company: 'Laden GmbH', name: 'Ali', email: 'ali@laden.test', password: 'geheim123', acceptTerms: true, hasRegister: true });
+  let r = await api('SHOP', 'POST', '/api/auth/signup', { company: 'Laden GmbH', name: 'Ali', email: 'ali@laden.test', password: 'geheim123', acceptTerms: true, business: true, hasRegister: true });
   assert.equal(r.status, 200);
   r = await api('SHOP', 'GET', '/api/settings');
   assert.equal(r.data.register.enabled, true);

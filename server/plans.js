@@ -2,11 +2,14 @@
 // server that sells one price only) has everything. Checked here for every request — the app hides what a package
 // does not contain, but never decides it.
 //
-//   start    – invoices and quotes (with e-invoices), receipts read by the AI, customers, reminders, the accountant
-//   business – + order confirmations and delivery notes, payment reminders, recurring invoices, the cash book, bank
-//              statements, the VAT return, the accountant's package, the company mailbox, the contracts archive,
-//              three users
-//   team     – + staff, working time with the site check, the board of who is working where
+//   start    – invoices and quotes (with e-invoices), receipts (photo, upload), customers, reminders, reports, the
+//              accountant's package (month, quarter, year) and the accountant's free login, the logbook of trips,
+//              a few documents a month read by the AI, the owner and one more user
+//   business – + receipts read by the AI, the contracts archive without a monthly number, order confirmations and
+//              delivery notes, payment reminders, recurring invoices, the cash book, bank statements, the VAT return,
+//              the company mailbox, the owner and three more users
+//   team     – + staff, working time with the site check, the board of who is working where, workers logging the
+//              trips of company cars from their phone, the owner and six more users
 import { HttpError } from './util.js';
 
 export const PLANS = ['start', 'business', 'team'];
@@ -14,16 +17,19 @@ const RANK = { start: 0, business: 1, team: 2 };
 
 /** A section → the smallest package that contains it. Sections not listed here are in every package. */
 export const FEATURE_PLAN = {
-  documents: 'business',
+  // in every package (listed so the app keeps getting them in its list of sections)
+  documents: 'start',
+  export: 'start',
+  team: 'start',
+  trips: 'start',
   paperdocs: 'business',
   dunning: 'business',
   recurring: 'business',
   cashbook: 'business',
   bank: 'business',
   vat: 'business',
-  export: 'business',
   mail: 'business',
-  team: 'business',
+  receiptai: 'business',
   employees: 'team',
   time: 'team',
 };
@@ -55,12 +61,15 @@ export const workerSeatsSold = (interval = 'month') => plansEnabled() && Boolean
 /** Workers (people who only clock in and out) that the team package includes. */
 export const includedWorkers = () => Math.max(0, Number(process.env.INCLUDED_WORKERS || 10));
 
-/** What the customer reads (the real amounts live at Stripe). */
+/**
+ * What the customer reads (the real amounts live at Stripe). All amounts are net; VAT is added at checkout.
+ * `year` is what one year costs, `yearMonth` the same broken down to a month (what the price list shows).
+ */
 export function planLabels() {
   return {
-    start: { month: env('PRICE_START_LABEL') || '19 €', year: env('PRICE_START_YEAR_LABEL') || '190 €' },
-    business: { month: env('PRICE_BUSINESS_LABEL') || '49 €', year: env('PRICE_BUSINESS_YEAR_LABEL') || '490 €' },
-    team: { month: env('PRICE_TEAM_LABEL') || '99 €', year: env('PRICE_TEAM_YEAR_LABEL') || '990 €' },
+    start: { month: env('PRICE_START_LABEL') || '19,99 €', year: env('PRICE_START_YEAR_LABEL') || '179,88 €', yearMonth: env('PRICE_START_YEAR_MONTH_LABEL') || '14,99 €' },
+    business: { month: env('PRICE_BUSINESS_LABEL') || '49,99 €', year: env('PRICE_BUSINESS_YEAR_LABEL') || '479,88 €', yearMonth: env('PRICE_BUSINESS_YEAR_MONTH_LABEL') || '39,99 €' },
+    team: { month: env('PRICE_TEAM_LABEL') || '99,99 €', year: env('PRICE_TEAM_YEAR_LABEL') || '999,90 €', yearMonth: env('PRICE_TEAM_YEAR_MONTH_LABEL') || '83,33 €' },
     worker: { month: env('PRICE_WORKER_LABEL') || '3 €', year: env('PRICE_WORKER_YEAR_LABEL') || '30 €' },
   };
 }
@@ -86,10 +95,26 @@ export function assertFeature(req, feature) {
   if (!hasFeature(req.tenant, feature)) throw new HttpError(403, NOT_IN_PLAN);
 }
 
-/** Office users (owner and team members; accountants and workers are not counted). */
+const USERS_DEFAULT = { start: 2, business: 4, team: 7 };
+/** Office users of a package, the owner included (accountants and workers are not counted): 2, 4 and 7. */
+export function usersOfPlan(plan) {
+  const own = Number(env(`MAX_USERS_${String(plan).toUpperCase()}`));
+  return Math.max(1, Number.isFinite(own) && own > 0 ? Math.floor(own) : USERS_DEFAULT[plan] || USERS_DEFAULT.team);
+}
 export function maxUsers(tenant) {
-  const most = Math.max(1, Number(process.env.MAX_USERS_PER_COMPANY || 3));
-  return hasFeature(tenant, 'team') ? most : 1;
+  // a server that sells one price only keeps its own number
+  if (!plansEnabled()) return Math.max(1, Number(process.env.MAX_USERS_PER_COMPANY || 3));
+  return usersOfPlan(planOf(tenant));
+}
+
+/**
+ * Documents a month the AI works on (reads, translates, answers about, writes a reply to) in the smallest package.
+ * null = no number of its own (the monthly token allowance of every company still applies).
+ */
+export function aiDocLimit(tenant) {
+  if (planOf(tenant) !== 'start') return null;
+  const n = Number(env('AI_DOCS_START') || 5);
+  return Number.isFinite(n) && n >= 0 ? Math.floor(n) : 5;
 }
 
 /** How many workers may have a login: the included ones plus the seats bought. */
@@ -103,7 +128,9 @@ export function workerLimit(tenant) {
 // Which request belongs to which section: [path below /api, feature]. The first match counts; null = always open.
 const RULES = [
   [/^\/documents(\/|$)/, 'documents'],
-  [/^\/ai\/(translate|translation|chat)$/, 'documents'],
+  [/^\/ai\/(translate|translation|chat|reply)$/, 'documents'],
+  [/^\/ai\/receipt$/, 'receiptai'],
+  [/^\/trips(\/|$)/, 'trips'],
   [/^\/dunning(\/|$)/, 'dunning'],
   [/^\/recurring(\/|$)/, 'recurring'],
   [/^\/cashbook(\/|$)/, 'cashbook'],

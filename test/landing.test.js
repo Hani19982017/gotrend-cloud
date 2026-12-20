@@ -96,16 +96,18 @@ test('with the three packages sold, the page, its structured data and the summar
     fs.writeFileSync(INDEX, PAGE);
     const html = landingHtml(INDEX);
     const price = html.slice(html.indexOf('<section id="pricing">'), html.indexOf('</section>', html.indexOf('<section id="pricing">')));
-    for (const x of ['Start – 19 €', 'Business – 49 €', 'Team – 99 €', '10 Mitarbeitende in der Zeiterfassung inklusive, jede weitere Person 3 € pro Monat']) assert.ok(price.includes(x), x);
+    for (const x of ['Start – 19,99 € pro Monat zzgl. USt.', 'Business – 49,99 €', 'Team – 99,99 €', '10 Mitarbeitende in der Zeiterfassung inklusive, jede weitere Person 3 € pro Monat', 'Fahrtenbuch', 'Monat, Quartal oder Jahr', 'nur an Unternehmer']) assert.ok(price.includes(x), x);
     assert.ok(!price.includes('Ein Preis. Alles drin.'));
     assert.ok(!price.includes('mit KI'), 'no AI line on a server without AI');
     const blocks = [...html.matchAll(/<script type="application\/ld\+json">(.*?)<\/script>/g)].map((m) => JSON.parse(m[1]));
     const app = blocks.find((b) => b['@type'] === 'SoftwareApplication');
-    assert.deepEqual(app.offers.map((o) => [o.name, o.price]), [['NIVO SMART Start', '19.00'], ['NIVO SMART Business', '49.00'], ['NIVO SMART Team', '99.00']]);
+    assert.deepEqual(app.offers.map((o) => [o.name, o.price]), [['NIVO SMART Start', '19.99'], ['NIVO SMART Business', '49.99'], ['NIVO SMART Team', '99.99']]);
+    assert.ok(app.offers.every((o) => o.priceSpecification.valueAddedTaxIncluded === false), 'net prices');
     const faq = blocks.find((b) => b['@type'] === 'FAQPage');
-    assert.ok(faq.mainEntity.some((q) => q.acceptedAnswer.text.includes('Start für 19 €, Business für 49 € und Team für 99 €')));
+    assert.ok(faq.mainEntity.some((q) => q.acceptedAnswer.text.includes('Start für 19,99 €, Business für 49,99 € und Team für 99,99 €')));
+    assert.ok(!/\{aidocs\}/.test(html), 'the number of AI documents is filled in');
     assert.ok(!/\{(start|business|team|worker|included|price)\}/.test(html), 'no placeholder left');
-    assert.ok(llmsTxt().includes('## Paket Team (99 € pro Monat)'));
+    assert.ok(llmsTxt().includes('## Paket Team (99,99 € pro Monat)'));
     // without a price for extra workers, the page does not promise one
     delete process.env.STRIPE_PRICE_WORKER;
     assert.ok(landingHtml(INDEX).includes('10 Mitarbeitende in der Zeiterfassung inklusive.'));

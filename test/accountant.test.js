@@ -76,7 +76,7 @@ let numbers = {};
 let lines = [];
 
 test('a month with everything in it: invoices, a cancellation, receipts, the cash register', async () => {
-  let r = await api('S', 'POST', '/api/auth/signup', { company: 'Müller & Söhne GmbH', name: 'Max Müller', email: 'max@mueller.test', password: 'geheim123', acceptTerms: true, taxMode: 'standard', country: 'DE', hasRegister: true });
+  let r = await api('S', 'POST', '/api/auth/signup', { company: 'Müller & Söhne GmbH', name: 'Max Müller', email: 'max@mueller.test', password: 'geheim123', acceptTerms: true, business: true, taxMode: 'standard', country: 'DE', hasRegister: true });
   assert.equal(r.status, 200);
   r = await api('S', 'PUT', '/api/settings', { company: { name: 'Müller & Söhne GmbH', street: 'Hauptstr. 1', zip: '45879', city: 'Gelsenkirchen', taxNumber: '319/5912/3456', vatId: 'DE123456789' }, tax: { mode: 'standard', standardSince: `${YEAR}-01-01` } });
   assert.equal(r.status, 200, JSON.stringify(r.data));
@@ -291,7 +291,7 @@ test('the advance VAT return: the numbers of the form add up to what is left to 
 });
 
 test('a small business: its own revenue account, no VAT anywhere, VAT on services from abroad is a cost', async () => {
-  let r = await api('K', 'POST', '/api/auth/signup', { company: 'Klein Design', name: 'Lina Klein', email: 'lina@klein.test', password: 'geheim123', acceptTerms: true, taxMode: 'kleinunternehmer', country: 'DE' });
+  let r = await api('K', 'POST', '/api/auth/signup', { company: 'Klein Design', name: 'Lina Klein', email: 'lina@klein.test', password: 'geheim123', acceptTerms: true, business: true, taxMode: 'kleinunternehmer', country: 'DE' });
   assert.equal(r.status, 200);
   r = await api('K', 'POST', '/api/clients', { company: 'Kunde' });
   r = await api('K', 'POST', '/api/invoices', { client_id: r.data.id, items: [{ description: 'Logo', qty: 1, price: 350 }] });
@@ -315,7 +315,7 @@ test('a small business: its own revenue account, no VAT anywhere, VAT on service
 });
 
 test('other countries have no DATEV file and no German VAT return', async () => {
-  let r = await api('A', 'POST', '/api/auth/signup', { company: 'Wien GmbH', name: 'Anna', email: 'anna@wien.test', password: 'geheim123', acceptTerms: true, country: 'AT' });
+  let r = await api('A', 'POST', '/api/auth/signup', { company: 'Wien GmbH', name: 'Anna', email: 'anna@wien.test', password: 'geheim123', acceptTerms: true, business: true, country: 'AT' });
   assert.equal(r.status, 200);
   assert.deepEqual((await api('A', 'GET', '/api/datev/info')).data, { available: false });
   assert.equal((await api('A', 'GET', `/api/months/${YM}/datev`)).status, 400);

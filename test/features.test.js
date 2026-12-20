@@ -143,7 +143,7 @@ const T1 = path.join(DATA, 'tenants', '1');
 
 test('old single-company data becomes the company of LEGACY_IMPORT_EMAIL and is upgraded: entries and receipts stay, a safety copy is kept', async () => {
   // nobody can claim it by signing up with the address: the server created that account itself at start
-  let r = await api('POST', '/api/auth/signup', { company: 'Fremd', name: 'Fremd', email: 'hani@go-trend.test', password: 'geheim123', acceptTerms: true });
+  let r = await api('POST', '/api/auth/signup', { company: 'Fremd', name: 'Fremd', email: 'hani@go-trend.test', password: 'geheim123', acceptTerms: true, business: true });
   assert.equal(r.status, 400);
   r = await api('POST', '/api/auth/login', { email: 'hani@go-trend.test', password: 'geheim123' });
   assert.equal(r.status, 401, 'no password is known until the owner sets one');

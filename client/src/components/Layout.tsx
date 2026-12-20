@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
-import { Landmark, CalendarDays, FileText, Plus, Users, Settings as SettingsIcon, Camera, Paperclip, PenLine, Receipt, FileSignature, LogOut, BarChart3, Mail, Menu, HandCoins, Bell, ScanSearch, Shield, Sparkles, AlertTriangle, Calculator, FileCode2, ScrollText, Wallet, Users2, Briefcase, ChevronDown, Eye, Timer, Lock } from 'lucide-react';
+import { Landmark, Car, CalendarDays, FileText, Plus, Users, Settings as SettingsIcon, Camera, Paperclip, PenLine, Receipt, FileSignature, LogOut, BarChart3, Mail, Menu, HandCoins, Bell, ScanSearch, Shield, Sparkles, AlertTriangle, Calculator, FileCode2, ScrollText, Wallet, Users2, Briefcase, ChevronDown, Eye, Timer, Lock } from 'lucide-react';
 import { cx, Sheet, releaseIdleScrollLock } from './ui';
 import { BrandLogo } from './Brand';
 import AlarmOverlay from './AlarmOverlay';
@@ -31,11 +31,12 @@ const NAV: { to: string; label: string; icon: React.ComponentType<{ className?: 
   { to: '/clients', label: tr('العملاء'), icon: Users, area: 'clients' },
   { to: '/cashbook', label: tr('الصندوق'), icon: Wallet, area: 'cashbook', feature: 'cashbook' },
   { to: '/time', label: tr('الدوام'), icon: Timer, area: 'time', feature: 'time' },
+  { to: '/trips', label: tr('دفتر السواقة'), icon: Car, area: 'trips', feature: 'trips' },
   { to: '/employees', label: tr('الموظفين'), icon: Users2, area: 'employees', feature: 'employees' },
   { to: '/settings', label: tr('الإعدادات'), icon: SettingsIcon },
 ];
 // Phone: three places + the big plus + "More"; these three when the person may use them, otherwise the next ones
-const MOBILE_FIRST = ['/month', '/reminders', '/invoices', '/documents', '/clients', '/mail', '/reports', '/cashbook', '/time', '/employees', '/settings'];
+const MOBILE_FIRST = ['/month', '/reminders', '/invoices', '/documents', '/clients', '/mail', '/reports', '/cashbook', '/time', '/trips', '/employees', '/settings'];
 
 export function useMailUnread() {
   const q = useQuery<{ count: number | null }>({ queryKey: ['mail-unread'], queryFn: () => api('/mail/unread'), refetchInterval: 60_000, staleTime: 30_000, retry: false });

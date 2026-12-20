@@ -79,7 +79,7 @@ const start = async (who, email) => {
 };
 
 test('sign in at Microsoft: the mailbox is connected without a password ever being typed here', async () => {
-  let r = await api('A', 'POST', '/api/auth/signup', { company: 'Firma A', name: 'Chef A', email: 'a@firma.test', password: 'geheim123', acceptTerms: true });
+  let r = await api('A', 'POST', '/api/auth/signup', { company: 'Firma A', name: 'Chef A', email: 'a@firma.test', password: 'geheim123', acceptTerms: true, business: true });
   assert.equal(r.status, 200);
   r = await api('A', 'GET', '/api/auth/state');
   assert.equal(r.data.flags.microsoftMail, true);
@@ -145,7 +145,7 @@ test('the one-time code of step 1: used once, bound to its company, short-lived'
   assert.equal(r.data.user, 'chef@firma-outlook.de', 'the working connection is untouched');
 
   // another company: its own state connects its own mailbox (a private Outlook address uses Outlook's own SMTP server)
-  r = await api('B', 'POST', '/api/auth/signup', { company: 'Firma B', name: 'Lina', email: 'b@firma.test', password: 'geheim123', acceptTerms: true });
+  r = await api('B', 'POST', '/api/auth/signup', { company: 'Firma B', name: 'Lina', email: 'b@firma.test', password: 'geheim123', acceptTerms: true, business: true });
   const sb = (await start('B')).searchParams.get('state');
   res = await fetch(`${BASE}/api/oauth/microsoft/callback?code=private&state=${sb}`);
   assert.equal(res.status, 200);

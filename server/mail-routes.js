@@ -206,7 +206,8 @@ mailRouter.post('/mail/send', upload.array('files', 10), mw(async (req, res) => 
   }
   const total = attachments.reduce((s, a) => s + a.content.length, 0);
   if (total > 20 * 1024 * 1024) throw new HttpError(413, 'المرفقات كبيرة كتير (الحد ٢٠ ميغا)');
-  const r = await sendMail({ to: to.ok, cc: cc.ok, subject, text, attachments, inReplyTo, references, answered });
+  // a text that already ends with its own signature (an answer the AI wrote in the company's name) is sent as it is
+  const r = await sendMail({ to: to.ok, cc: cc.ok, subject, text, attachments, inReplyTo, references, answered, ...(b.noSignature === '1' ? { signature: false } : {}) });
   audit(req, 'mail_send', 'mail', null, { to: to.ok, cc: cc.ok, subject: subject.slice(0, 120), attachments: attachments.map((a) => a.filename), savedToSent: r.savedToSent });
   res.json({ ok: true, ...r });
 }));

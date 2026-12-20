@@ -30,7 +30,7 @@ function shortDate(iso: string) {
 }
 const longDate = (iso: string) => (iso ? new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(iso)) : '');
 
-type Compose = { mode: 'new' | 'reply' | 'replyAll' | 'forward'; folder?: string; uid?: number; to?: string };
+export type Compose = { mode: 'new' | 'reply' | 'replyAll' | 'forward'; folder?: string; uid?: number; to?: string; subject?: string; text?: string; signed?: boolean };
 
 export default function MailPage() {
   const [sp, setSp] = useSearchParams();
@@ -298,7 +298,7 @@ type Draft = { to: string; cc: string; subject: string; text: string; attachment
 
 export function ComposeSheet({ c, onClose, onSent }: { c: Compose; onClose: () => void; onSent?: () => void }) {
   const { toast, confirm } = useUi();
-  const [d, setD] = useState<Draft>({ to: c.to || '', cc: '', subject: '', text: '', attachments: [] });
+  const [d, setD] = useState<Draft>({ to: c.to || '', cc: '', subject: c.subject || '', text: c.text || '', attachments: [] });
   const [keep, setKeep] = useState<number[]>([]);
   const [files, setFiles] = useState<File[]>([]);
   const [loading, setLoading] = useState(c.mode !== 'new');
@@ -334,6 +334,7 @@ export function ComposeSheet({ c, onClose, onSent }: { c: Compose; onClose: () =
       if ((c.mode === 'reply' || c.mode === 'replyAll') && c.folder && c.uid) { fd.append('replyFolder', c.folder); fd.append('replyUid', String(c.uid)); }
       if (c.mode === 'forward' && c.folder && c.uid) { fd.append('forwardFolder', c.folder); fd.append('forwardUid', String(c.uid)); fd.append('forwardKeep', keep.join(',')); }
       for (const f of files) fd.append('files', f);
+      if (c.signed) fd.append('noSignature', '1');
       const r = await api<{ savedToSent: boolean }>('/mail/send', { form: fd });
       toast(r.savedToSent ? tr('انبعت الإيميل ✓') : tr('انبعت الإيميل (بس ما انحفظت نسخة بالمرسل)'), r.savedToSent ? 'success' : 'info');
       onSent?.();
@@ -366,7 +367,7 @@ export function ComposeSheet({ c, onClose, onSent }: { c: Compose; onClose: () =
           </Field>
           {showCc && <Field label={tr('نسخة (CC)')}><input className="field" dir="ltr" value={d.cc} onChange={(e) => setD({ ...d, cc: e.target.value })} /></Field>}
           <Field label={tr('الموضوع')}><input className="field" dir="auto" value={d.subject} onChange={(e) => setD({ ...d, subject: e.target.value })} /></Field>
-          <Field label={tr('الرسالة')} hint={tr('التوقيع من الإعدادات بينضاف تلقائياً تحت الرسالة')}>
+          <Field label={tr('الرسالة')} hint={c.signed ? undefined : tr('التوقيع من الإعدادات بينضاف تلقائياً تحت الرسالة')}>
             <textarea className="field min-h-[14rem]" dir="auto" rows={10} value={d.text} onChange={(e) => setD({ ...d, text: e.target.value })} />
           </Field>
           {(d.attachments.length > 0 || files.length > 0) && (

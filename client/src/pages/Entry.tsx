@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Camera, Paperclip, Trash2, FileText, X, ExternalLink, Download, Save, CalendarDays, Check, Crop, HandCoins, StickyNote, FileCode2 } from 'lucide-react';
+import { Camera, Paperclip, Trash2, FileText, X, ExternalLink, Download, Save, CalendarDays, Check, Crop, HandCoins, StickyNote, FileCode2, Sparkles } from 'lucide-react';
 import { api, downloadFrom } from '../lib/api';
 import type { EInvoiceData, Entry, Folder, Loan, PaymentMethod, Subscription, Settings } from '../lib/types';
 import { FOLDERS, METHODS, centsToInput, parseAmount, todayIso, ymLabel, folderLabel, fileSize, fmtEur, fmtDate, vatPart, fmtRate, currencySymbol } from '../lib/format';
@@ -11,6 +11,7 @@ import { Button, Card, Field, Loading, ErrorBox, PageHeader, Chips, useUi, IconB
 import ScanEditor from '../components/ScanEditor';
 import { isRtl, tr } from '../lib/i18n';
 import { useCamera } from '../lib/camera';
+import { useMe } from '../lib/perm';
 
 type Draft = {
   folder: Folder;
@@ -73,6 +74,11 @@ export default function EntryPage() {
   const loadedRef = useRef(false);
   const amountRef = useRef<HTMLInputElement>(null);
   const vatTouched = useRef(false);
+  // The AI reads a new receipt (packages with that section) and fills the form in; the person checks and saves.
+  const me = useMe();
+  const aiReceipts = isNew && !!me.flags?.ai && me.has('receiptai');
+  const aiTried = useRef<File | null>(null);
+  const [aiState, setAiState] = useState<'idle' | 'reading' | 'done' | 'unclear'>('idle');
 
   useEffect(() => () => captureStore.clear(), []);
   useEffect(() => {
@@ -118,6 +124,40 @@ export default function EntryPage() {
     if (readInvoice) return readInvoice;
     try { return entryQ.data?.einvoice_json ? JSON.parse(entryQ.data.einvoice_json) : null; } catch { return null; }
   }, [readInvoice, entryQ.data?.einvoice_json]);
+  const aiRead = (file: File) => {
+    if (!aiReceipts || aiTried.current || !['purchase', 'subscription', 'other'].includes(d.folder)) return;
+    aiTried.current = file;
+    setAiState('reading');
+    (async () => {
+      const send = file.type.startsWith('image/') ? await prepareUpload(file, 1800, 0.8) : file;
+      const form = new FormData();
+      form.append('file', send, send.name);
+      const r = await api<{ is_receipt: boolean; vendor?: string; date?: string | null; doc_number?: string; amount_cents?: number | null; vat_rate?: number | null; vat_split?: string; description?: string; payment_method?: PaymentMethod | null }>('/ai/receipt', { form });
+      if (!r.is_receipt) return setAiState('unclear');
+      const withVat = settingsQ.data?.tax.mode === 'standard';
+      if (withVat && (r.vat_rate !== null && r.vat_rate !== undefined || r.vat_split)) vatTouched.current = true;
+      setD((p) => ({
+        ...p,
+        vendor: p.vendor || r.vendor || '',
+        date: r.date || p.date,
+        amount: p.amount || (r.amount_cents ? centsToInput(r.amount_cents) : ''),
+        description: p.description || r.description || '',
+        doc_number: p.doc_number || r.doc_number || '',
+        payment_method: r.payment_method || p.payment_method,
+        // one rate on the receipt: that one; several: none, and the split goes to the notes for the person to see
+        vat_rate: !withVat ? p.vat_rate : r.vat_rate !== null && r.vat_rate !== undefined ? String(r.vat_rate) : r.vat_split ? '' : p.vat_rate,
+        notes: p.notes || (r.vat_split ? `${tr('ضرايب الإيصال')}: ${r.vat_split}` : ''),
+      }));
+      if (r.doc_number || r.description || r.vat_split) setShowMore(true);
+      setAiState('done');
+    })().catch(() => setAiState('idle')); // no AI right now (busy, allowance used up): the form stays as it is
+  };
+  // a photo: once it went through the scanner
+  useEffect(() => {
+    if (!aiReceipts || scanQueue.length || aiTried.current) return;
+    const img = newFiles.find((f) => f.type.startsWith('image/'));
+    if (img && !newFiles.some((f) => f.type === 'application/pdf')) aiRead(img);
+  }, [aiReceipts, newFiles, scanQueue.length]); // eslint-disable-line react-hooks/exhaustive-deps
   // A PDF picked for a new receipt may carry its own data (ZUGFeRD): supplier, number, date, amount and VAT fill
   // themselves in, exactly as the supplier wrote them. Fields the person already typed stay as they are.
   const probed = useRef<File | null>(null);
@@ -129,7 +169,7 @@ export default function EntryPage() {
     form.append('file', pdf, pdf.name);
     api<{ einvoice: boolean; fields?: { vendor: string; date: string; description: string; amount_cents: number; vat_rate: number | null; doc_number: string; notes: string; reverse_charge?: 'eu' | 'non_eu' | null }; data?: EInvoiceData }>('/einvoice/read', { form })
       .then((r) => {
-        if (!r.einvoice || !r.fields || !r.data) return;
+        if (!r.einvoice || !r.fields || !r.data) return aiRead(pdf); // an ordinary PDF: the AI reads it
         const f = r.fields;
         vatTouched.current = true;
         setReadInvoice(r.data);
@@ -142,7 +182,7 @@ export default function EntryPage() {
         setShowMore(true);
         toast(tr('هي فاتورة إلكترونية: عبّينا البيانات من الملف'), 'info');
       })
-      .catch(() => { /* an ordinary PDF, or the reader is busy: the form stays as it is */ });
+      .catch(() => aiRead(pdf));
   }, [isNew, newFiles, d.folder, toast]);
   const openLoans = (loansQ.data || []).filter((l) => l.remaining_cents > 0 || String(l.id) === d.related_id);
 
@@ -460,6 +500,14 @@ export default function EntryPage() {
                 // Germany: an invoice from abroad without VAT, for which the company owes the VAT itself (§ 13b UStG)
                 ...(german && isExpense ? [{ value: 'rc:eu', label: tr('من شركة بأوروبا') }, { value: 'rc:non_eu', label: tr('من شركة برّا أوروبا') }] : [])]} />
           </Field>
+        )}
+        {aiState !== 'idle' && (
+          <div className={`flex items-start gap-2 rounded-2xl p-3.5 text-sm ring-1 ${aiState === 'unclear' ? 'bg-amber-50 text-amber-900 ring-amber-100' : 'bg-violet-50 text-violet-900 ring-violet-100'}`} role="status">
+            <Sparkles className={`mt-0.5 size-4.5 shrink-0 ${aiState === 'reading' ? 'animate-pulse' : ''}`} />
+            <span>{aiState === 'reading' ? tr('الذكاء الاصطناعي عم يقرا الإيصال…')
+              : aiState === 'done' ? tr('الذكاء الاصطناعي عبّى البيانات من الإيصال. راجع المبلغ والضريبة قبل ما تحفظ.')
+                : tr('ما قدر الذكاء الاصطناعي يقرا هالإيصال. عبّي البيانات بإيدك.')}</span>
+          </div>
         )}
         {einvoice && (
           <div className="group rounded-2xl bg-indigo-50 p-3.5 text-sm text-indigo-900 ring-1 ring-indigo-100">

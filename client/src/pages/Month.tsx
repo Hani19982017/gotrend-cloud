@@ -7,7 +7,7 @@ import { api, apiBlob, downloadFrom, shareBlob } from '../lib/api';
 import type { MonthData, Settings, Folder } from '../lib/types';
 import { fmtEur, shiftYm, ymLabel, currentYm, fmtDate, clientName, defaultDateFor, todayIso } from '../lib/format';
 import { captureStore } from '../lib/captureStore';
-import { Button, Card, Loading, ErrorBox, Money, Section, Sheet, cx, useAsync, useUi, Badge } from '../components/ui';
+import { Button, Card, Loading, ErrorBox, Money, Section, Sheet, cx, useAsync, useUi, Badge, Segmented } from '../components/ui';
 import { tr } from '../lib/i18n';
 import { useUpcoming, ItemRow } from './Reminders';
 import { Bell } from 'lucide-react';
@@ -320,14 +320,24 @@ function ExportSheet({ open, onClose, data, german }: { open: boolean; onClose: 
   const notesCount = (data.note?.trim() ? 1 : 0) + data.invoices.filter((i) => i.internal_note?.trim()).length
     + Object.values(data.entries).reduce((s, l) => s + l.filter((e) => e.notes?.trim()).length, 0);
 
+  // The package for the accountant: this month, the quarter it belongs to, or its whole year
+  const [span, setSpan] = useState<'month' | 'quarter' | 'year'>('month');
+  const year = data.ym.slice(0, 4);
+  const quarter = Math.floor((Number(data.ym.slice(5)) - 1) / 3);
+  const pad = (n: number) => String(n).padStart(2, '0');
+  const period = span === 'quarter' ? { from: `${year}-${pad(quarter * 3 + 1)}`, to: `${year}-${pad(quarter * 3 + 3)}`, label: `${year}-Q${quarter + 1}` }
+    : span === 'year' ? { from: `${year}-01`, to: `${year}-12`, label: year } : null;
+  const url = period ? `/periods/export?from=${period.from}&to=${period.to}` : `/months/${data.ym}/export`;
+  const zipName = `NIVO_Buchhaltung_${period ? period.label : data.ym}.zip`;
+
   const download = () => run(async () => {
-    await downloadFrom(`/months/${data.ym}/export`, `NIVO_Buchhaltung_${data.ym}.zip`);
+    await downloadFrom(url, zipName);
     qc.invalidateQueries({ queryKey: ['month', data.ym] });
-  }, tr('تم تحميل ملف الشهر'));
+  }, period ? tr('تم تحميل الملف') : tr('تم تحميل ملف الشهر'));
 
   const share = () => run(async () => {
-    const blob = await apiBlob(`/months/${data.ym}/export`);
-    const r = await shareBlob(blob, `NIVO_Buchhaltung_${data.ym}.zip`, `Buchhaltung ${data.ym}`);
+    const blob = await apiBlob(url);
+    const r = await shareBlob(blob, zipName, `Buchhaltung ${period ? period.label : data.ym}`);
     if (r === 'downloaded') toast(tr('جهازك ما بيدعم المشاركة المباشرة، فنزّلت الملف'), 'info');
     qc.invalidateQueries({ queryKey: ['month', data.ym] });
   });
@@ -340,7 +350,14 @@ function ExportSheet({ open, onClose, data, german }: { open: boolean; onClose: 
           <Button variant="secondary" loading={busy} onClick={share} icon={<Share2 className="size-5" />} className="shrink-0">{tr('مشاركة')}</Button>
         </div>
       }>
-      <p className="text-[15px] text-gray-600">{tr('ملف مضغوط واحد مرتب بمجلدات، جاهز تبعتو للمستشار الضريبي:')}</p>
+      <Segmented className="mb-3" value={span} onChange={setSpan} options={[{ value: 'month', label: tr('هالشهر') }, { value: 'quarter', label: tr('٣ شهور') }, { value: 'year', label: tr('السنة كلها') }]} />
+      {period && (
+        <p className="mb-3 rounded-2xl bg-brand-50 p-3 text-sm text-brand-900">
+          {span === 'quarter' ? tr('ربع السنة اللي فيه هالشهر: تلات شهور بملف واحد، كل شهر بمجلده، ومعهم ملخص وقائمة حجوزات للفترة كلها.') : tr('السنة كلها بملف واحد: كل شهر بمجلده، ومعهم تقرير السنة وقائمة الحجوزات.')}
+          <span className="num ms-1 font-bold" dir="ltr">{period.label}</span>
+        </p>
+      )}
+      <p className="text-[15px] text-gray-600">{period ? tr('جوّا كل شهر نفس المجلدات:') : tr('ملف مضغوط واحد مرتب بمجلدات، جاهز تبعتو للمستشار الضريبي:')}</p>
       <ul className="mt-3 space-y-1.5 rounded-2xl bg-gray-50 p-4 text-sm text-gray-700" dir="ltr">
         <li>📄 00_Monatsuebersicht.pdf</li>
         <li>📊 00_Buchungsliste.csv</li>

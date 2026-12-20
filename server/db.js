@@ -337,6 +337,63 @@ CREATE TABLE IF NOT EXISTS shift_edits (
 CREATE INDEX IF NOT EXISTS idx_shift_edits_shift ON shift_edits(shift_id);
 `;
 
+// The logbook of trips: cars, trips, and every later change of a trip (nothing is ever deleted)
+const TRIPS_SCHEMA = `
+CREATE TABLE IF NOT EXISTS vehicles (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  plate TEXT NOT NULL,
+  name TEXT NOT NULL DEFAULT '',
+  kind TEXT NOT NULL DEFAULT 'company' CHECK (kind IN ('company','private')),
+  private_use INTEGER NOT NULL DEFAULT 0,
+  worker_use INTEGER NOT NULL DEFAULT 1,
+  ordered INTEGER NOT NULL DEFAULT 0,
+  rate_cents INTEGER NOT NULL DEFAULT 30,
+  start_km INTEGER NOT NULL DEFAULT 0,
+  notes TEXT NOT NULL DEFAULT '',
+  active INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  deleted_at TEXT
+);
+CREATE TABLE IF NOT EXISTS trips (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  vehicle_id INTEGER NOT NULL REFERENCES vehicles(id),
+  kind TEXT NOT NULL DEFAULT 'business' CHECK (kind IN ('business','private','commute')),
+  driver_kind TEXT NOT NULL DEFAULT 'owner' CHECK (driver_kind IN ('owner','employee','other')),
+  employee_id INTEGER,
+  driver_name TEXT NOT NULL DEFAULT '',
+  driver_address TEXT NOT NULL DEFAULT '',
+  day TEXT NOT NULL,
+  start_time TEXT NOT NULL,
+  end_day TEXT,
+  end_time TEXT,
+  start_km INTEGER NOT NULL,
+  end_km INTEGER,
+  from_place TEXT NOT NULL DEFAULT '',
+  to_place TEXT NOT NULL DEFAULT '',
+  purpose TEXT NOT NULL DEFAULT '',
+  partner TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'done' CHECK (status IN ('open','done','void')),
+  source TEXT NOT NULL DEFAULT 'office' CHECK (source IN ('office','worker')),
+  created_by TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL,
+  confirmed_at TEXT,
+  void_reason TEXT,
+  voided_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_trips_day ON trips(day);
+CREATE INDEX IF NOT EXISTS idx_trips_vehicle ON trips(vehicle_id, day);
+CREATE INDEX IF NOT EXISTS idx_trips_open ON trips(status) WHERE status = 'open';
+CREATE TABLE IF NOT EXISTS trip_edits (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  trip_id INTEGER NOT NULL REFERENCES trips(id),
+  at TEXT NOT NULL,
+  user_name TEXT NOT NULL DEFAULT '',
+  change TEXT NOT NULL,
+  reason TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_trip_edits_trip ON trip_edits(trip_id);
+`;
+
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS users (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -496,6 +553,14 @@ CREATE TABLE IF NOT EXISTS translations (
   truncated INTEGER NOT NULL DEFAULT 0,
   created_at TEXT NOT NULL DEFAULT (datetime('now')),
   UNIQUE (source_type, source_id, lang)
+);
+-- documents the AI worked on in a month (the smallest package has a number of them a month)
+CREATE TABLE IF NOT EXISTS ai_docs (
+  ym TEXT NOT NULL,
+  source_type TEXT NOT NULL,
+  source_id INTEGER NOT NULL,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  PRIMARY KEY (ym, source_type, source_id)
 );
 `;
 
@@ -660,6 +725,7 @@ export function migrate(d) {
   d.exec(BANK_SCHEMA);
   d.exec(BUSINESS_SCHEMA);
   d.exec(TIME_SCHEMA);
+  d.exec(TRIPS_SCHEMA);
   addLateColumns(d);
   return d;
 }

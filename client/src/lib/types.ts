@@ -346,10 +346,10 @@ export interface User {
   twoFactor?: boolean;
 }
 
-export type Permission = 'receipts' | 'invoices' | 'clients' | 'income' | 'finance' | 'export' | 'documents' | 'reminders' | 'mail' | 'settings' | 'cashbook' | 'employees' | 'time';
+export type Permission = 'receipts' | 'invoices' | 'clients' | 'income' | 'finance' | 'export' | 'documents' | 'reminders' | 'mail' | 'settings' | 'cashbook' | 'employees' | 'time' | 'trips';
 
 /** Sections that belong to a package (everything else is in every package). */
-export type Feature = 'documents' | 'paperdocs' | 'dunning' | 'recurring' | 'cashbook' | 'bank' | 'vat' | 'export' | 'mail' | 'team' | 'employees' | 'time';
+export type Feature = 'documents' | 'paperdocs' | 'dunning' | 'recurring' | 'cashbook' | 'bank' | 'vat' | 'export' | 'mail' | 'team' | 'employees' | 'time' | 'trips' | 'receiptai';
 export type PlanId = 'start' | 'business' | 'team';
 
 export interface TeamUser {
@@ -431,7 +431,8 @@ export interface TenantInfo {
 }
 
 export interface Packages {
-  list: { id: PlanId; month: string; year: string | null }[];
+  list: { id: PlanId; month: string; year: string | null; yearMonth?: string | null; users?: number }[];
+  usersActive?: number;
   worker: { month: string | null; year: string | null };
   includedWorkers: number;
   current: PlanId;
@@ -505,6 +506,9 @@ export interface Operator {
   representative: string;
   register: string;
   vatId: string;
+  wId?: string;
+  mailProvider?: string;
+  supervisory?: string;
 }
 
 export interface AuthState {
@@ -512,9 +516,10 @@ export interface AuthState {
   tenant: TenantInfo | null;
   flags: {
     signup: boolean; billing: boolean; ai: boolean; pushKey: string; appName: string; supportEmail: string; price: string; operator?: Operator;
-    emailVerification?: boolean; maxUsers?: number; microsoftMail?: boolean; avvVersion?: string;
+    emailVerification?: boolean; maxUsers?: number; microsoftMail?: boolean; avvVersion?: string; termsVersion?: string;
+    legal?: { trialDays: number; storageGb: number; archiveDays: number };
     /** The three packages with their price labels, when the server sells them (null: one price for everything). */
-    packages?: (Record<'start' | 'business' | 'team' | 'worker', { month: string; year: string }> & { included: number; yearly: boolean; seats: boolean }) | null;
+    packages?: (Record<'start' | 'business' | 'team' | 'worker', { month: string; year: string; yearMonth?: string }> & { included: number; yearly: boolean; seats: boolean; users?: Record<'start' | 'business' | 'team', number>; aiDocs?: number }) | null;
   };
 }
 

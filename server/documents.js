@@ -8,7 +8,7 @@ import multer from 'multer';
 import { fileTypeFromFile } from 'file-type';
 import { db, filesDir, storedPath } from './db.js';
 import { compressStoredImage } from './compress.js';
-import { aiEnabled, analyzeFile, fileBlock } from './ai.js';
+import { aiEnabled, analyzeFile, fileBlock, withAiDoc } from './ai.js';
 import { scheduleRefresh } from './reminders.js';
 import { HttpError, wrap, str, toCents, assertDate, intOrNull, audit, sendStoredFile } from './util.js';
 
@@ -51,7 +51,7 @@ async function runAnalysis(req, id) {
   const d = db.prepare('SELECT stored_name, mime FROM documents WHERE id = ?').get(id);
   try {
     const block = await fileBlock(d.stored_name, d.mime);
-    const a = await analyzeFile(block, req);
+    const a = await withAiDoc(req, 'document', id, () => analyzeFile(block, req));
     applyAnalysis(id, a);
     audit(req, 'ai_analyze', 'document', id, { type: a.doc_type, cancel_by: a.cancel_by, payment_due: a.payment_due });
     return null;

@@ -127,7 +127,7 @@ reportsRouter.get('/reports', wrap((req, res) => {
 }));
 
 // ───────────── PDF ─────────────
-async function reportPdf(r, settings) {
+export async function reportPdf(r, settings) {
   const title = r.month ? `Monatsbericht ${MONTHS_DE[r.month - 1]} ${r.year}` : `Jahresbericht ${r.year}`;
   const doc = new PDFDocument({ size: 'A4', margins: { top: 50, bottom: 40, left: 50, right: 50 }, bufferPages: true, info: { Title: title, Author: settings.company.name } });
   registerFonts(doc, 'inter');

@@ -95,12 +95,20 @@ export default function DocumentsPage() {
   const camRef = useRef<HTMLInputElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const up = useDocumentUpload();
+  // the smallest package: so many documents a month for the AI (the server counts; this only tells)
+  const usage = useQuery<{ docsLimit: number | null; docsUsed: number | null }>({ queryKey: ['ai-usage'], queryFn: () => api('/ai/usage'), staleTime: 30_000 });
 
   return (
     <div className="animate-fade-up">
       <PageHeader title={tr('المستندات الذكية')} subtitle={tr('عقود، فواتير لازم تندفع، رسائل. الذكاء الاصطناعي بيقراها وبيذكرك بالمواعيد.')} />
       <input ref={camRef} type="file" accept="image/*" capture="environment" className="hidden" onChange={(e) => { up.pick(e.target.files, true); e.target.value = ''; }} />
       <input ref={fileRef} type="file" accept="image/*,application/pdf" className="hidden" onChange={(e) => { up.pick(e.target.files, false); e.target.value = ''; }} />
+      {usage.data && usage.data.docsLimit !== null && (
+        <div className="mb-3 rounded-2xl bg-violet-50 px-4 py-3 text-sm text-violet-900 ring-1 ring-violet-100" role="status">
+          <span className="font-bold">{tr('الذكاء الاصطناعي: {0} من {1} مستندات لهالشهر', [usage.data.docsUsed ?? 0, usage.data.docsLimit])}</span>
+          <span className="block text-violet-800/80">{tr('بباقة الأعمال ما في عدد محدد للمستندات، ضمن الاستخدام العادل.')}</span>
+        </div>
+      )}
       {/* very small phones (under 360 px): icon above the words, so long German words still fit */}
       <div className="mb-4 grid grid-cols-2 gap-3">
         <button type="button" onClick={() => up.shoot(() => camRef.current?.click())} className="group flex flex-col items-start gap-1.5 rounded-2xl bg-brand-600 p-4 text-start text-white shadow-[0_8px_20px_-8px_rgb(0_99_241/0.7)] transition active:scale-[0.98] min-[360px]:flex-row min-[360px]:items-center min-[360px]:gap-3">

@@ -51,12 +51,12 @@ after(() => { proc?.kill(); fs.rmSync(DATA, { recursive: true, force: true }); }
 let A = {};
 let B = {};
 test('two companies to attack each other', async () => {
-  let r = await api('A', 'POST', '/api/auth/signup', { company: 'Alpha GmbH', name: 'Anna', email: 'anna@alpha.test', password: 'Geheim-123', acceptTerms: true, country: 'DE', role: 'admin', tenant_id: 999, isAdmin: true });
+  let r = await api('A', 'POST', '/api/auth/signup', { company: 'Alpha GmbH', name: 'Anna', email: 'anna@alpha.test', password: 'Geheim-123', acceptTerms: true, business: true, country: 'DE', role: 'admin', tenant_id: 999, isAdmin: true });
   assert.equal(r.status, 200, JSON.stringify(r.data));
   r = await api('A', 'GET', '/api/auth/state');
   assert.equal(r.data.user.role, 'owner', 'a role in the sign-up form is ignored');
   assert.equal(r.data.user.isAdmin, false, 'nobody becomes admin by asking');
-  r = await api('B', 'POST', '/api/auth/signup', { company: 'Beta GmbH', name: 'Ben', email: 'ben@beta.test', password: 'Geheim-123', acceptTerms: true, country: 'DE' });
+  r = await api('B', 'POST', '/api/auth/signup', { company: 'Beta GmbH', name: 'Ben', email: 'ben@beta.test', password: 'Geheim-123', acceptTerms: true, business: true, country: 'DE' });
   assert.equal(r.status, 200);
 
   const f = new FormData();

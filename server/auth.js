@@ -11,7 +11,7 @@ import {
   accountantCompanies, removeAccountantAccess, detachAccountantsFrom, workerCount,
 } from './platform.js';
 import { cleanLang, isUiLang, serverLang } from './langs.js';
-import { maxUsers, workerLimit, hasFeature, plansEnabled, yearlyEnabled, workerSeatsSold, includedWorkers, planLabels } from './plans.js';
+import { maxUsers, workerLimit, hasFeature, plansEnabled, yearlyEnabled, workerSeatsSold, includedWorkers, planLabels, usersOfPlan, aiDocLimit } from './plans.js';
 import { tenantPaths, closeTenantDb } from './db.js';
 import { seedSettings, keepLegacySettings } from './settings.js';
 import { COUNTRIES } from './countries.js';
@@ -22,7 +22,7 @@ import { sendPlatformMail, platformMailReady, APP_URL, APP_NAME, vapidKeys } fro
 import { restoreTenant } from './archive.js';
 import { cancelSubscriptionNow, billingEnabled } from './billing.js';
 import { aiEnabled } from './ai.js';
-import { AVV_VERSION } from './platform.js';
+import { AVV_VERSION, TERMS_VERSION, TRIAL_DAYS } from './platform.js';
 import { PERMISSIONS, DEFAULT_MEMBER_PERMISSIONS, permissionsOf, cleanPermissions } from './permissions.js';
 import { newSecret, verifyCode, otpauthUrl, newRecoveryCodes, hashRecovery } from './totp.js';
 import { encrypt, decrypt } from './secret.js';
@@ -210,6 +210,7 @@ authRouter.get('/state', wrap(async (req, res) => {
       maxUsers: MAX_USERS(),
       microsoftMail: Boolean(process.env.MS_CLIENT_ID && process.env.MS_CLIENT_SECRET),
       avvVersion: AVV_VERSION,
+      termsVersion: TERMS_VERSION,
       billing: billingEnabled(),
       ai: aiEnabled(),
       pushKey: vapidKeys().publicKey,
@@ -217,7 +218,7 @@ authRouter.get('/state', wrap(async (req, res) => {
       supportEmail: process.env.SUPPORT_EMAIL || '',
       price: process.env.PRICE_LABEL || '99 €',
       // the three packages as the front page shows them (labels only; the amounts live at Stripe)
-      packages: plansEnabled() ? { ...planLabels(), included: includedWorkers(), yearly: yearlyEnabled(), seats: workerSeatsSold() } : null,
+      packages: plansEnabled() ? { ...planLabels(), included: includedWorkers(), yearly: yearlyEnabled(), seats: workerSeatsSold(), users: { start: usersOfPlan('start'), business: usersOfPlan('business'), team: usersOfPlan('team') }, aiDocs: Number(process.env.AI_DOCS_START || 5) } : null,
       // Company behind the service, for Impressum / privacy policy / terms
       operator: {
         name: process.env.LEGAL_NAME || '',
@@ -227,7 +228,13 @@ authRouter.get('/state', wrap(async (req, res) => {
         representative: process.env.LEGAL_REPRESENTATIVE || '',
         register: process.env.LEGAL_REGISTER || '',
         vatId: process.env.LEGAL_VAT_ID || '',
+        // optional: the business identification number (W-IdNr.), who sends the system e-mails, the data protection authority
+        wId: process.env.LEGAL_W_ID || '',
+        mailProvider: process.env.LEGAL_MAIL_PROVIDER || '',
+        supervisory: process.env.LEGAL_SUPERVISORY || '',
       },
+      // figures the legal texts quote
+      legal: { trialDays: TRIAL_DAYS, storageGb: Number(process.env.STORAGE_LIMIT_GB || 2), archiveDays: Number(process.env.ARCHIVE_AFTER_DAYS || 90) },
     },
   });
 }));
@@ -242,6 +249,8 @@ authRouter.post('/signup', authLimiter, wrap(async (req, res) => {
   validatePassword(req.body.password);
   // one tick covers the terms, the privacy policy and the data processing agreement (Art. 28 GDPR)
   if (req.body.acceptTerms !== true) throw new HttpError(400, 'لازم توافق على الشروط وسياسة الخصوصية');
+  // the offer is for businesses only (net prices, no consumer contract): the person confirms to act as one
+  if (req.body.business !== true) throw new HttpError(400, 'البرنامج للشركات والمستقلين بس. أكّد إنك عم تسجّل كصاحب عمل');
   if (pdb.prepare('SELECT 1 FROM users WHERE email = ?').get(email)) throw new HttpError(400, 'هالإيميل مستعمل. سجّل دخول أو غيّر كلمة السر');
   const lang = cleanLang(req.body.lang);
   const taxMode = req.body.taxMode === 'kleinunternehmer' ? 'kleinunternehmer' : 'standard';
@@ -253,7 +262,7 @@ authRouter.post('/signup', authLimiter, wrap(async (req, res) => {
     passwordHash,
     seed: () => seedSettings({ company, owner: name, email, taxMode, country, hasRegister: req.body.hasRegister === true || req.body.hasRegister === 'true', timezone: str(req.body.timezone, 64) }),
   });
-  pdb.prepare('UPDATE tenants SET avv_accepted_at = ?, avv_version = ?, avv_accepted_by = ? WHERE id = ?').run(nowIso(), AVV_VERSION, email, ids.tenantId);
+  pdb.prepare('UPDATE tenants SET avv_accepted_at = ?, avv_version = ?, avv_accepted_by = ?, business_confirmed_at = ?, terms_version = ? WHERE id = ?').run(nowIso(), AVV_VERSION, email, nowIso(), TERMS_VERSION, ids.tenantId);
   createSession(req, res, ids.userId);
   let verify = false;
   if (emailVerificationOn()) {

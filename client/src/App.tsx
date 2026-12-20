@@ -51,6 +51,7 @@ const CashbookPage = lazy(() => import('./pages/Cashbook'));
 const EmployeesPage = lazy(() => import('./pages/Employees'));
 const EmployeeDetail = lazy(() => import('./pages/Employees').then((m) => ({ default: m.EmployeeDetail })));
 const TimePage = lazy(() => import('./pages/Time'));
+const TripsPage = lazy(() => import('./pages/Trips'));
 const WorkerApp = lazy(() => import('./pages/Worker'));
 const WorkerBlocked = lazy(() => import('./pages/Worker').then((m) => ({ default: m.WorkerBlocked })));
 const Join = lazy(() => import('./pages/Join'));
@@ -187,6 +188,7 @@ export default function App() {
             <Route path="/employees" element={need('employees', <EmployeesPage />, 'employees')} />
             <Route path="/employees/:id" element={need('employees', <EmployeeDetail />, 'employees')} />
             <Route path="/time" element={need('time', <TimePage />, 'time')} />
+            <Route path="/trips" element={need('trips', <TripsPage />, 'trips')} />
             <Route path="/mail" element={need('mail', <MailPage />, 'mail')} />
             <Route path="/clients" element={need('clients', <ClientsPage />)} />
             <Route path="/clients/:id" element={need('clients', <ClientDetail />)} />

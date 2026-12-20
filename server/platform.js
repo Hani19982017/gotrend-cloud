@@ -186,6 +186,9 @@ function open() {
   add('tenants', 'avv_accepted_at', 'TEXT');
   add('tenants', 'avv_version', 'TEXT');
   add('tenants', 'avv_accepted_by', 'TEXT');
+  // The offer is for businesses only: when (and which version of the terms) the owner confirmed to act as one
+  add('tenants', 'business_confirmed_at', 'TEXT');
+  add('tenants', 'terms_version', 'TEXT');
   // The package bought at Stripe (start | business | team; NULL = from before packages: everything), how it is
   // paid (month | year) and the extra worker logins bought with it
   add('tenants', 'plan', 'TEXT');
@@ -326,7 +329,9 @@ export function accessOf(t, now = Date.now()) {
 }
 
 /** Version of the data processing agreement shown in the app (pages/Legal.tsx). A new version asks owners again. */
-export const AVV_VERSION = process.env.AVV_VERSION || '2026-12';
+export const AVV_VERSION = process.env.AVV_VERSION || '2026-12-20';
+/** The version of the terms a new customer accepts at sign-up (kept with the company). */
+export const TERMS_VERSION = process.env.TERMS_VERSION || '2026-12-20';
 
 export function tenantSummary(t) {
   const a = accessOf(t);

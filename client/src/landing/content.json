@@ -1,8 +1,8 @@
 {
   "de": {
     "meta": {
-      "title": "NIVO SMART – Buchhaltung, Rechnungen & E-Rechnung für Selbstständige und kleine Unternehmen",
-      "description": "Rechnungen schreiben, Belege fotografieren, E-Rechnungen (ZUGFeRD, XRechnung) erstellen und empfangen, DATEV-Export für die Steuerberatung. Auf Deutsch, Englisch und Arabisch. 14 Tage kostenlos testen."
+      "title": "NIVO SMART – Buchhaltung, Rechnungen & E-Rechnung für Selbstständige, kleine und große Unternehmen",
+      "description": "Rechnungen schreiben, Belege fotografieren, E-Rechnungen (ZUGFeRD, XRechnung), DATEV-Export, Zeiterfassung und Fahrtenbuch. Für Selbstständige, kleine und große Unternehmen. 14 Tage kostenlos testen."
     },
     "nav": {
       "home": "Start",
@@ -17,7 +17,7 @@
     "hero": {
       "badge": "E-Rechnung · DATEV · Deutsch, Englisch, Arabisch",
       "title": "Buchhaltung, Rechnungen und Belege – endlich an einem Ort",
-      "sub": "NIVO SMART ist die Buchhaltungssoftware für Selbstständige und kleine Unternehmen: Rechnungen schreiben, Belege fotografieren, E-Rechnungen erstellen und empfangen – und der Monat geht mit einem Klick an die Steuerberatung.",
+      "sub": "NIVO SMART ist die Buchhaltungssoftware für Selbstständige, kleine Unternehmen und größere Betriebe mit Team, Einsatzorten und Firmenfahrzeugen: Rechnungen schreiben, Belege fotografieren, E-Rechnungen erstellen und empfangen – und alles geht mit einem Klick an die Steuerberatung.",
       "cta": "14 Tage kostenlos testen",
       "cta2": "Funktionen ansehen",
       "note": "Ohne Kreditkarte · monatlich kündbar · Daten in Frankfurt"
@@ -85,9 +85,15 @@
           "text": "Foto machen, fertig. Der Beleg landet im richtigen Monat und im richtigen Ordner."
         },
         {
+          "icon": "scan",
+          "title": "Belege füllen sich selbst aus",
+          "text": "Beleg fotografieren – die KI liest Händler, Datum, Betrag und Umsatzsteuer aus. Du prüfst und speicherst.",
+          "needs": "ai"
+        },
+        {
           "icon": "package",
-          "title": "Monat für die Steuerberatung",
-          "text": "Ein ZIP mit Übersicht, Buchungsliste und allen Belegen – dazu der DATEV-Buchungsstapel."
+          "title": "Unterlagen für die Steuerberatung",
+          "text": "Monat, Quartal oder ganzes Jahr: ein ZIP mit Übersicht, Buchungsliste und allen Belegen – dazu der DATEV-Buchungsstapel."
         },
         {
           "icon": "percent",
@@ -101,8 +107,8 @@
         },
         {
           "icon": "sparkles",
-          "title": "KI liest Verträge und Briefe",
-          "text": "Versteht Behördenpost und Verträge, erklärt sie in einfachen Worten und übersetzt sie.",
+          "title": "KI liest Briefe und entwirft die Antwort",
+          "text": "Versteht Behördenpost, Verträge und Bescheide, erklärt sie in einfachen Worten, übersetzt sie – und entwirft die passende Antwort im Namen deiner Firma.",
           "needs": "ai"
         },
         {
@@ -117,8 +123,13 @@
         },
         {
           "icon": "timer",
-          "title": "Zeiterfassung mit Einsatzort",
-          "text": "Mitarbeitende tippen auf „Angefangen“ und „Fertig“. Die App prüft, ob sie am Einsatzort sind – und aus den Stunden wird eine Rechnung."
+          "title": "Zeiterfassung am Einsatzort",
+          "text": "Mitarbeitende tippen auf „Angefangen“ und „Fertig“. Die App prüft, ob sie am Einsatzort sind, und hält fest, wenn sie ihn verlassen – und aus den Stunden wird eine Rechnung."
+        },
+        {
+          "icon": "car",
+          "title": "Fahrtenbuch",
+          "text": "Firmenfahrzeuge mit Kennzeichen, jede Fahrt mit Kilometerstand und Uhrzeit: wer gefahren ist, von wo nach wo und warum. Mitarbeitende erfassen die Fahrt am Handy."
         },
         {
           "icon": "repeat",
@@ -130,7 +141,9 @@
           "title": "Kassenbuch und Personal",
           "text": "Bargeld sauber festhalten, Personalakten führen und Lohnzettel ablegen."
         }
-      ]
+      ],
+      "prev": "Zurück",
+      "next": "Weiter"
     },
     "videos": {
       "title": "NIVO SMART in Aktion",
@@ -299,59 +312,86 @@
         "KI für Verträge und Briefe (monatliches Kontingent)"
       ],
       "cta": "14 Tage kostenlos testen",
-      "note": "Ohne Kreditkarte. Die Testphase endet automatisch. Monatlich kündbar.",
+      "note": "Ohne Kreditkarte. Die Testphase endet automatisch. Monatlich kündbar. Alle Preise zzgl. USt.; das Angebot richtet sich nur an Unternehmer (§ 14 BGB).",
       "frame": "Das sind rund {day} am Tag.",
       "aiIndex": 5,
       "packages": {
         "title": "Drei Pakete. Du zahlst nur, was du brauchst.",
-        "sub": "In den 14 Testtagen ist alles freigeschaltet. Paket jederzeit wechseln, monatlich kündbar.",
+        "sub": "Für Selbstständige, kleine und große Unternehmen. In den 14 Testtagen ist alles freigeschaltet, und das Paket lässt sich jederzeit wechseln.",
         "perYear": "pro Jahr",
         "recommended": "Empfohlen",
         "worker": "{included} Mitarbeitende in der Zeiterfassung inklusive, jede weitere Person {worker} pro Monat.",
         "workerIncluded": "{included} Mitarbeitende in der Zeiterfassung inklusive.",
-        "yearNote": "Bei jährlicher Zahlung zwei Monate gratis",
+        "yearNote": "Bei jährlicher Zahlung bis zu 25 % sparen",
         "month": "Monatlich",
         "year": "Jährlich",
+        "yearly": "Jährliche Abrechnung: {yearprice}",
+        "save": "Du sparst {save} im Jahr",
+        "net": "zzgl. USt.",
         "list": [
           {
             "id": "start",
             "name": "Start",
-            "who": "Für Selbstständige ohne Team",
+            "who": "Für Selbstständige und Einzelunternehmer",
             "points": [
-              "Rechnungen und Angebote mit deinem Logo",
-              "Belege fotografieren, nach Monaten sortiert",
-              "Kunden, Erinnerungen und Berichte",
-              "Ein Nutzer, dazu kostenloser Zugang für die Steuerberatung",
+              "Rechnungen und Angebote ohne Limit, im eigenen Design mit deinem Logo",
+              "E-Rechnung (ZUGFeRD, XRechnung): erstellen und empfangen",
+              "Belege fotografieren und hochladen, nach Monaten sortiert",
+              "Kunden mit ihrer Rechnungshistorie",
+              "Auswertungen: Einnahmen, Ausgaben, Gewinn",
+              "Export für die Steuerberatung: Monat, Quartal oder Jahr, mit DATEV-Buchungsstapel",
+              "Kostenloser Lesezugang für die Steuerberatung",
+              "Fahrtenbuch für deine Fahrten mit Kilometerstand und Uhrzeit",
+              "Erinnerungen an Termine und fällige Rechnungen",
+              "{aidocs} Dokumente im Monat mit KI: lesen, übersetzen, Antwort entwerfen",
+              "Du und eine weitere Person",
               "Auf Handy, Tablet und Computer"
+            ],
+            "ai": [
+              9
             ]
           },
           {
             "id": "business",
             "name": "Business",
-            "who": "Für Firmen, die die ganze Buchhaltung wollen",
+            "who": "Für Büros und kleine Unternehmen mit Team",
             "base": "Alles aus Start, dazu:",
             "points": [
-              "Mahnungen und Serienrechnungen",
+              "Belege mit KI auslesen: Betrag und Umsatzsteuer füllen sich selbst aus",
+              "Briefe, Verträge und Bescheide mit KI lesen und in 30 Sprachen übersetzen – ohne feste Stückzahl, im Rahmen fairer Nutzung",
+              "Antwort oder E-Mail im Namen deiner Firma mit KI entwerfen – kopieren oder direkt senden",
+              "Erinnerung vor Kündigungsfristen und Zahlungsterminen mit KI, dazu der Wecker am Handy",
               "Auftragsbestätigung und Lieferschein",
-              "Kassenbuch und Kontoauszug",
-              "Umsatzsteuer-Voranmeldung und Export für die Steuerberatung",
-              "Verträge und Dokumente mit KI",
-              "Firmen-E-Mail und 3 Nutzer"
+              "Mahnungen und Serienrechnungen",
+              "Kassenbuch und Tagesabschluss der Kasse",
+              "Kontoauszug und Umsatzsteuer-Voranmeldung",
+              "Firmen-E-Mail in der App",
+              "Du und drei weitere Personen, jede mit eigenen Rechten"
             ],
-            "aiIndex": 4
+            "ai": [
+              0,
+              1,
+              2,
+              3
+            ]
           },
           {
             "id": "team",
             "name": "Team",
-            "who": "Für Firmen mit Mitarbeitenden an Einsatzorten",
+            "who": "Für Betriebe mit Mitarbeitenden an Einsatzorten und Firmenfahrzeugen: Reinigung, Bau, Transport, Service",
             "base": "Alles aus Business, dazu:",
             "points": [
-              "Personalakten und Lohnabrechnungen",
-              "Zeiterfassung mit Prüfung des Einsatzortes",
+              "Zeiterfassung per Handy: Kommen und Gehen mit Prüfung des Einsatzortes",
+              "Es wird festgehalten, wenn jemand den Einsatzort während der Arbeitszeit verlässt",
+              "Live-Übersicht: wer arbeitet gerade wo",
               "Einsatzplan: wer, wo und wann",
+              "Stunden je Person für die Lohnabrechnung, Kundenrechnung aus den Stunden",
+              "Personalakten und Lohnabrechnungen",
+              "Fahrten mit dem Firmenwagen: Mitarbeitende starten und beenden sie am Handy",
               "App für Mitarbeitende in ihrer Sprache",
-              "Kundenrechnung aus den geleisteten Stunden"
-            ]
+              "Du und sechs weitere Personen im Büro"
+            ],
+            "ai": []
           }
         ]
       }
@@ -361,7 +401,7 @@
       "items": [
         {
           "q": "Für wen ist NIVO SMART gedacht?",
-          "a": "Für Selbstständige, Freiberufler und kleine Unternehmen in Deutschland, die Rechnungen schreiben, Belege sammeln und ihre Unterlagen geordnet an die Steuerberatung geben wollen. Die App gibt es auf Deutsch, Englisch und Arabisch; die App für Mitarbeitende zusätzlich in allen EU-Sprachen, auf Türkisch und Ukrainisch."
+          "a": "Für Selbstständige und Freiberufler, für kleine Unternehmen – und ebenso für größere Betriebe mit Büro-Team, Mitarbeitenden an Einsatzorten und Firmenfahrzeugen. Jedes Unternehmen nimmt das Paket, das zu seiner Größe passt. Die App gibt es auf Deutsch, Englisch und Arabisch; die App für Mitarbeitende zusätzlich in allen EU-Sprachen, auf Türkisch und Ukrainisch."
         },
         {
           "q": "Kann ich mit NIVO SMART E-Rechnungen erstellen und empfangen?",
@@ -385,8 +425,8 @@
         },
         {
           "q": "Was kostet NIVO SMART nach dem Test?",
-          "a": "{price} pro Monat, monatlich kündbar. Die 14 Testtage sind kostenlos und ohne Zahlungsdaten; wenn du danach nichts abschließt, entstehen keine Kosten.",
-          "ap": "Es gibt drei Pakete: Start für {start}, Business für {business} und Team für {team} pro Monat, jeweils monatlich kündbar. Die 14 Testtage sind kostenlos und ohne Zahlungsdaten; wenn du danach nichts abschließt, entstehen keine Kosten."
+          "a": "{price} pro Monat zuzüglich Umsatzsteuer, monatlich kündbar. Die 14 Testtage sind kostenlos und ohne Zahlungsdaten; wenn du danach nichts abschließt, entstehen keine Kosten.",
+          "ap": "Es gibt drei Pakete: Start für {start}, Business für {business} und Team für {team} pro Monat, bei jährlicher Zahlung günstiger. Alle Preise zuzüglich Umsatzsteuer. Monatlich kündbar. Die 14 Testtage sind kostenlos und ohne Zahlungsdaten; wenn du danach nichts abschließt, entstehen keine Kosten."
         },
         {
           "q": "Brauche ich eine App aus dem Store?",
@@ -395,6 +435,14 @@
         {
           "q": "Können meine Mitarbeitenden mitarbeiten, ohne meine Einnahmen zu sehen?",
           "a": "Ja. Du gibst weiteren Personen einen eigenen Zugang und wählst für jede die Bereiche aus. Was du nicht freigibst, erscheint bei ihr gar nicht."
+        },
+        {
+          "q": "Sind die Preise mit oder ohne Umsatzsteuer?",
+          "a": "Alle Preise verstehen sich zuzüglich der gesetzlichen Umsatzsteuer; sie wird auf der Rechnung ausgewiesen. NIVO SMART richtet sich ausschließlich an Unternehmer im Sinne des § 14 BGB, nicht an Verbraucher."
+        },
+        {
+          "q": "Kann ich das Paket später wechseln?",
+          "a": "Ja, jederzeit. Ein größeres Paket gilt sofort, und du zahlst nur die Differenz für die restlichen Tage. Bei einem kleineren Paket wird dir der zu viel gezahlte Betrag auf der nächsten Rechnung gutgeschrieben."
         }
       ]
     },
@@ -411,7 +459,11 @@
       "terms": "AGB",
       "avv": "Auftragsverarbeitung",
       "imprint": "Impressum",
-      "rights": "Alle Rechte vorbehalten."
+      "rights": "Alle Rechte vorbehalten.",
+      "cookies": "Cookies",
+      "cookieNote": "Diese Website verwendet nur technisch notwendige Cookies. Kein Tracking, keine Werbung.",
+      "cookieMore": "Details",
+      "cookieOk": "Verstanden"
     },
     "alt": {
       "month": "NIVO SMART: Monatsübersicht mit Einnahmen, Ausgaben und Checkliste",
@@ -424,8 +476,8 @@
   },
   "ar": {
     "meta": {
-      "title": "NIVO SMART – محاسبة وفواتير وفاتورة إلكترونية للشركات الصغيرة بألمانيا",
-      "description": "اكتب فواتيرك، صوّر إيصالاتك، وطلّع فواتير إلكترونية بالصيغة الرسمية. ملف جاهز للمحاسب كل شهر. بالعربي والألماني والإنجليزي. جرّب ١٤ يوم مجاناً."
+      "title": "NIVO SMART – محاسبة وفواتير وفاتورة إلكترونية للمستقلين والشركات الصغيرة والكبيرة بألمانيا",
+      "description": "اكتب فواتيرك، صوّر إيصالاتك، وطلّع فواتير إلكترونية بالصيغة الرسمية. ملف جاهز للمحاسب، دوام العمال، ودفتر السواقة. للمستقل وللشركة الصغيرة والكبيرة. جرّب ١٤ يوم مجاناً."
     },
     "nav": {
       "home": "الرئيسية",
@@ -440,7 +492,7 @@
     "hero": {
       "badge": "فاتورة إلكترونية · ملف للمحاسب · عربي وألماني وإنجليزي",
       "title": "محاسبتك وفواتيرك وإيصالاتك، أخيراً بمكان واحد",
-      "sub": "برنامج محاسبة لأصحاب الأعمال الحرة والشركات الصغيرة بألمانيا: بتكتب فواتيرك، بتصوّر إيصالاتك، بتطلّع وبتستقبل الفاتورة الإلكترونية، وآخر الشهر بتبعت كل شي للمحاسب بكبسة وحدة.",
+      "sub": "برنامج محاسبة للمستقلين والشركات الصغيرة، ولحد الشركات الكبيرة اللي عندها عمال وسيارات شغل: بتكتب فواتيرك، بتصوّر إيصالاتك، بتطلّع وبتستقبل الفاتورة الإلكترونية، وبتبعت كل شي للمحاسب بكبسة وحدة.",
       "cta": "جرّب ١٤ يوم مجاناً",
       "cta2": "شوف الميزات",
       "note": "بدون بطاقة دفع · بتلغي بأي شهر · بياناتك بألمانيا"
@@ -508,9 +560,15 @@
           "text": "صورة وحدة، والإيصال بيروح لشهره ومجلده الصح."
         },
         {
+          "icon": "scan",
+          "title": "الإيصال بيتعبّى لحاله",
+          "text": "صوّر الإيصال، والذكاء الاصطناعي بيقرا المحل والتاريخ والمبلغ والضريبة. إنت بتراجع وبتحفظ.",
+          "needs": "ai"
+        },
+        {
           "icon": "package",
-          "title": "ملف الشهر للمحاسب",
-          "text": "ملف واحد فيه الملخص وقائمة الحجوزات وكل الإيصالات، ومعه ملف لبرنامج المحاسب."
+          "title": "ملف كامل للمحاسب",
+          "text": "شهر أو تلات شهور أو السنة كلها: ملف واحد فيه الملخص وقائمة الحجوزات وكل الإيصالات، ومعه ملف لبرنامج المحاسب."
         },
         {
           "icon": "percent",
@@ -524,8 +582,8 @@
         },
         {
           "icon": "sparkles",
-          "title": "ذكاء اصطناعي بيقرا رسائلك",
-          "text": "بيفهم رسائل الدوائر والعقود، بيشرحها ببساطة وبيترجمها.",
+          "title": "ذكاء اصطناعي بيقرا رسائلك وبيرد عليها",
+          "text": "بيفهم رسائل الدوائر والعقود والمخالفات، بيشرحها ببساطة، بيترجمها، وبيكتبلك رد احترافي باسم شركتك.",
           "needs": "ai"
         },
         {
@@ -540,8 +598,13 @@
         },
         {
           "icon": "timer",
-          "title": "تسجيل الدوام مع موقع الشغل",
-          "text": "العامل بيكبس «بلّشت» و«خلّصت». التطبيق بيتأكد إنه بموقع الشغل، ومن الساعات بتطلع الفاتورة."
+          "title": "تتبّع الدوام بموقع الشغل",
+          "text": "العامل بيكبس «بلّشت» و«خلّصت». التطبيق بيتأكد إنه بموقع الشغل وبيسجّل إذا تركه، ومن الساعات بتطلع الفاتورة."
+        },
+        {
+          "icon": "car",
+          "title": "دفتر السواقة",
+          "text": "سيارات الشغل بنمرتها، وكل مشوار بالكيلومتر والساعة: مين ساق، من وين لوين، وليش. والعامل بيسجّله من تلفونه."
         },
         {
           "icon": "repeat",
@@ -553,7 +616,9 @@
           "title": "دفتر الصندوق والموظفين",
           "text": "سجّل الكاش بشكل مرتب، واحفظ ملفات الموظفين وأوراق الرواتب."
         }
-      ]
+      ],
+      "prev": "السابق",
+      "next": "التالي"
     },
     "videos": {
       "title": "شوف البرنامج وهو شغّال",
@@ -722,59 +787,86 @@
         "ذكاء اصطناعي للعقود والرسائل (حصة شهرية)"
       ],
       "cta": "جرّب ١٤ يوم مجاناً",
-      "note": "بدون بطاقة دفع. التجربة بتخلص لحالها. بتلغي بأي شهر.",
+      "note": "بدون بطاقة دفع. التجربة بتخلص لحالها. بتلغي بأي شهر. الأسعار بدون ضريبة القيمة المضافة، والعرض للشركات والمستقلين بس.",
       "frame": "يعني حوالي {day} باليوم.",
       "aiIndex": 5,
       "packages": {
         "title": "تلات باقات. بتدفع بس عاللي بتحتاجه.",
-        "sub": "بأيام التجربة الـ١٤ كل شي مفتوح. بتغيّر الباقة بأي وقت، وبتلغي بأي شهر.",
+        "sub": "للمستقل، للشركة الصغيرة، وللشركة الكبيرة. بأيام التجربة الـ١٤ كل شي مفتوح، وبتغيّر الباقة بأي وقت.",
         "perYear": "بالسنة",
         "recommended": "ننصح فيها",
-        "worker": "{included} عمال بتسجيل الدوام ضمن الباقة، وكل عامل زيادة {worker} بالشهر.",
-        "workerIncluded": "{included} عمال بتسجيل الدوام ضمن الباقة.",
-        "yearNote": "بالدفع السنوي شهرين مجاناً",
+        "worker": "{included} عمال ضمن الباقة، وكل عامل زيادة {worker} بالشهر.",
+        "workerIncluded": "{included} عمال ضمن الباقة.",
+        "yearNote": "بالدفع السنوي بتوفّر لحد ٢٥٪",
         "month": "شهري",
         "year": "سنوي",
+        "yearly": "بتندفع مرة بالسنة: {yearprice}",
+        "save": "بتوفّر {save} بالسنة",
+        "net": "بدون ضريبة القيمة المضافة",
         "list": [
           {
             "id": "start",
-            "name": "الأساسية",
-            "who": "لصاحب شغل لحاله",
+            "name": "البداية",
+            "who": "للمستقل وصاحب الشغل اللي شغّال لحاله",
             "points": [
-              "فواتير وعروض أسعار بلوغو شركتك",
-              "تصوير الإيصالات وترتيبها بالشهر",
-              "العملاء والتذكيرات والتقارير",
-              "مستخدم واحد، ودخول مجاني للمحاسب",
+              "فواتير وعروض أسعار بلا حد، بتصميمك وبلوغو شركتك",
+              "الفاتورة الإلكترونية الإلزامية: إصدار واستقبال",
+              "صوّر الإيصال بتلفونك وارفعه، وكل مصاريفك مرتبة بالشهر",
+              "زباينك وشو اشترى كل واحد",
+              "تقارير: قديش دخلك، قديش صرفت، وقديش ربحت",
+              "ملف كامل للمحاسب: شهر أو ٣ شهور أو سنة",
+              "محاسبك بيفوت ببلاش يشوف وينزّل، بدون ما يغيّر شي",
+              "دفتر السواقة لمشاويرك بالكيلومتر والساعة",
+              "تذكيرات بمواعيدك وفواتيرك المستحقة",
+              "{aidocs} مستندات بالشهر: الذكاء الاصطناعي بيقراها وبيترجمها وبيكتب ردها",
+              "إنت ومعك مستخدم تاني",
               "عالموبايل والتابلت والكمبيوتر"
+            ],
+            "ai": [
+              9
             ]
           },
           {
             "id": "business",
             "name": "الأعمال",
-            "who": "لشركة بدها المحاسبة كاملة",
-            "base": "كل شي بالأساسية، ومعه:",
+            "who": "للمكتب والشركة الصغيرة اللي عندها موظفين",
+            "base": "كل شي بالبداية، وفوقه:",
             "points": [
-              "التذكير بالدفع والفواتير الدورية",
-              "تأكيد الطلبية وإشعار التسليم",
-              "دفتر الصندوق وكشف البنك",
-              "تصريح ضريبة المبيعات وملف المحاسب",
-              "العقود والمستندات بالذكاء الاصطناعي",
-              "إيميل الشركة، و٣ مستخدمين"
+              "الذكاء الاصطناعي بيقرا الإيصال وبيعبّي المبلغ والضريبة لحاله",
+              "بيقرا الرسائل والعقود والمخالفات وبيترجمها لـ ٣٠ لغة، ضمن الاستخدام العادل",
+              "بيكتبلك رد أو إيميل احترافي باسم شركتك، بتنسخه أو بتبعته من البرنامج",
+              "تذكير قبل آخر يوم لإلغاء عقد أو لدفع فاتورة، مع منبّه عالتلفون",
+              "تأكيد طلب وإيصال تسليم",
+              "تذكير الزبون بالدفع، وفواتير بتطلع لحالها كل شهر",
+              "دفتر الصندوق وإقفال الكاسة اليومي",
+              "كشف البنك والتصريح الشهري بالضريبة",
+              "بريد الشركة جوّا البرنامج",
+              "إنت ومعك ٣ مستخدمين، وإنت بتحدد شو بيشوف كل واحد"
             ],
-            "aiIndex": 4
+            "ai": [
+              0,
+              1,
+              2,
+              3
+            ]
           },
           {
             "id": "team",
             "name": "الفريق",
-            "who": "لشركة عندها موظفين بمواقع شغل",
-            "base": "كل شي بالأعمال، ومعه:",
+            "who": "للشركة اللي عندها عمال بالمواقع وسيارات شغل: تنظيف، بناء، نقل، خدمات",
+            "base": "كل شي بالأعمال، وفوقه:",
             "points": [
-              "ملفات الموظفين وأوراق الرواتب",
-              "تسجيل الدوام مع التأكد من موقع الشغل",
+              "تتبّع دوام العمال: دخول وخروج من التلفون مع التأكد من موقع الشغل",
+              "بينسجّل إذا العامل ترك موقع الشغل وقت الدوام",
+              "شاشة بتشوف فيها مين شغّال هلق ووين",
               "خطة الفرز: مين، وين، وأي ساعة",
+              "ساعات كل عامل جاهزة للراتب، وفاتورة للزبون من ساعات الشغل",
+              "ملفات الموظفين وأوراق الرواتب",
+              "العامل بيبلّش ويخلّص مشوار سيارة الشركة من تلفونه",
               "تطبيق للعمال بلغتهم",
-              "فاتورة للعميل من ساعات الشغل"
-            ]
+              "إنت ومعك ٦ مستخدمين بالمكتب"
+            ],
+            "ai": []
           }
         ]
       }
@@ -784,7 +876,7 @@
       "items": [
         {
           "q": "لمين هالبرنامج؟",
-          "a": "لأصحاب الأعمال الحرة والشركات الصغيرة بألمانيا اللي بيكتبوا فواتير وبيجمعوا إيصالات وبدهم يبعتوا أوراقهم مرتبة للمحاسب. البرنامج بالعربي والألماني والإنجليزي، وتطبيق العمال كمان بكل لغات الاتحاد الأوروبي والتركي والأوكراني."
+          "a": "للمستقلين وأصحاب الأعمال الحرة، للشركات الصغيرة، وكمان للشركات الأكبر اللي عندها موظفين بالمكتب وعمال بمواقع الشغل وسيارات. كل شركة بتاخد الباقة اللي بتناسب حجمها. البرنامج بالعربي والألماني والإنجليزي، وتطبيق العمال كمان بكل لغات الاتحاد الأوروبي والتركي والأوكراني."
         },
         {
           "q": "بقدر طلّع واستقبل فواتير إلكترونية؟",
@@ -808,8 +900,8 @@
         },
         {
           "q": "قديش السعر بعد التجربة؟",
-          "a": "{price} بالشهر، وبتلغي بأي شهر. أول ١٤ يوم مجاناً وبدون بيانات دفع، وإذا ما اشتركت بعدها ما بتدفع شي.",
-          "ap": "في تلات باقات: الأساسية بـ {start}، الأعمال بـ {business}، والفريق بـ {team} بالشهر، وبتلغي بأي شهر. أول ١٤ يوم مجاناً وبدون بيانات دفع، وإذا ما اشتركت بعدها ما بتدفع شي."
+          "a": "{price} بالشهر بدون ضريبة القيمة المضافة، وبتلغي بأي شهر. أول ١٤ يوم مجاناً وبدون بيانات دفع، وإذا ما اشتركت بعدها ما بتدفع شي.",
+          "ap": "في تلات باقات: البداية بـ {start}، الأعمال بـ {business}، والفريق بـ {team} بالشهر، وبالدفع السنوي أرخص. الأسعار بدون ضريبة القيمة المضافة. بتلغي بأي شهر. أول ١٤ يوم مجاناً وبدون بيانات دفع، وإذا ما اشتركت بعدها ما بتدفع شي."
         },
         {
           "q": "لازم نزّل تطبيق؟",
@@ -818,6 +910,14 @@
         {
           "q": "موظفيني بيقدروا يشتغلوا بدون ما يشوفوا دخلي؟",
           "a": "أي. بتفتح حساب خاص لكل موظف وبتختارله الأقسام اللي بيشوفها. اللي ما بتفتحه ما بيظهر عنده أبداً."
+        },
+        {
+          "q": "الأسعار مع الضريبة ولا بدونها؟",
+          "a": "الأسعار المكتوبة بدون ضريبة القيمة المضافة، والضريبة بتنضاف وبتبيّن عالفاتورة. البرنامج للشركات والمستقلين بس، مش للمستهلكين الأفراد."
+        },
+        {
+          "q": "بقدر غيّر الباقة بعدين؟",
+          "a": "أي، بأي وقت. إذا كبّرت الباقة بتتفعّل فوراً وبتدفع الفرق عن الأيام الباقية بس. وإذا صغّرتها، اللي دفعته زيادة بينحسبلك عالفاتورة الجاية."
         }
       ]
     },
@@ -834,7 +934,11 @@
       "terms": "الشروط",
       "avv": "معالجة البيانات",
       "imprint": "Impressum",
-      "rights": "كل الحقوق محفوظة."
+      "rights": "كل الحقوق محفوظة.",
+      "cookies": "ملفات الارتباط",
+      "cookieNote": "هالموقع بيستعمل بس ملفات الارتباط الضرورية لتشغيله. بدون تتبّع وبدون إعلانات.",
+      "cookieMore": "التفاصيل",
+      "cookieOk": "تمام"
     },
     "alt": {
       "month": "صفحة الشهر: الدخل والمصاريف وقائمة الجاهزية",
@@ -847,8 +951,8 @@
   },
   "en": {
     "meta": {
-      "title": "NIVO SMART – Accounting, invoices & e-invoicing for the self-employed and small businesses in Germany",
-      "description": "Write invoices, photograph receipts, create and receive e-invoices (ZUGFeRD, XRechnung), DATEV export for your tax adviser. In English, German and Arabic. Try it free for 14 days."
+      "title": "NIVO SMART – Accounting, invoices & e-invoicing for the self-employed, small and large businesses in Germany",
+      "description": "Write invoices, photograph receipts, e-invoices (ZUGFeRD, XRechnung), DATEV export, time tracking and a driver’s logbook. For the self-employed, small and large businesses. Try it free for 14 days."
     },
     "nav": {
       "home": "Home",
@@ -863,7 +967,7 @@
     "hero": {
       "badge": "E-invoice · DATEV · English, German, Arabic",
       "title": "Accounting, invoices and receipts – finally in one place",
-      "sub": "NIVO SMART is the accounting software for the self-employed and small businesses in Germany: write invoices, photograph receipts, create and receive e-invoices – and the month goes to your tax adviser with one click.",
+      "sub": "NIVO SMART is the accounting software for the self-employed, small businesses and larger companies with teams, work sites and company vehicles in Germany: write invoices, photograph receipts, create and receive e-invoices – and everything goes to your tax adviser with one click.",
       "cta": "Try free for 14 days",
       "cta2": "See the features",
       "note": "No credit card · cancel monthly · data in Frankfurt"
@@ -931,9 +1035,15 @@
           "text": "Take a photo, done. The receipt lands in the right month and in the right folder."
         },
         {
+          "icon": "scan",
+          "title": "Receipts fill themselves in",
+          "text": "Photograph the receipt – the AI reads the vendor, date, amount and VAT. You check and save.",
+          "needs": "ai"
+        },
+        {
           "icon": "package",
-          "title": "The month for your tax adviser",
-          "text": "One ZIP with an overview, a posting list and all receipts – plus the DATEV posting batch."
+          "title": "Documents for your tax adviser",
+          "text": "A month, a quarter or the whole year: one ZIP with an overview, a posting list and all receipts – plus the DATEV posting batch."
         },
         {
           "icon": "percent",
@@ -947,8 +1057,8 @@
         },
         {
           "icon": "sparkles",
-          "title": "AI reads contracts and letters",
-          "text": "Understands official letters and contracts, explains them in plain words and translates them.",
+          "title": "AI reads letters and drafts the reply",
+          "text": "Understands official letters, contracts and notices, explains them in plain words, translates them – and drafts a fitting reply in your company’s name.",
           "needs": "ai"
         },
         {
@@ -963,8 +1073,13 @@
         },
         {
           "icon": "timer",
-          "title": "Time tracking with the work site",
-          "text": "Employees tap “Start” and “Finish”. The app checks whether they are at the work site – and the hours become an invoice."
+          "title": "Time tracking at the work site",
+          "text": "Employees tap “Start” and “Finish”. The app checks whether they are at the work site and records when they leave it – and the hours become an invoice."
+        },
+        {
+          "icon": "car",
+          "title": "Driver’s logbook",
+          "text": "Company vehicles with their plates, every trip with odometer and clock time: who drove, from where to where and why. Employees log the trip on their phone."
         },
         {
           "icon": "repeat",
@@ -976,7 +1091,9 @@
           "title": "Cash book and staff",
           "text": "Record cash properly, keep staff files and store payslips."
         }
-      ]
+      ],
+      "prev": "Previous",
+      "next": "Next"
     },
     "videos": {
       "title": "See NIVO SMART in action",
@@ -1145,59 +1262,86 @@
         "AI for contracts and letters (monthly allowance)"
       ],
       "cta": "Try free for 14 days",
-      "note": "No credit card. The trial ends automatically. Cancel monthly.",
+      "note": "No credit card. The trial ends automatically. Cancel monthly. All prices plus VAT; the offer is for businesses only.",
       "frame": "That is about {day} a day.",
       "aiIndex": 5,
       "packages": {
         "title": "Three packages. You pay only for what you need.",
-        "sub": "Everything is unlocked during the 14 trial days. Change your package at any time, cancel monthly.",
+        "sub": "For the self-employed, small and large businesses. Everything is unlocked during the 14 trial days, and you can change your package at any time.",
         "perYear": "per year",
         "recommended": "Recommended",
         "worker": "{included} employees in time tracking included, every further person {worker} per month.",
         "workerIncluded": "{included} employees in time tracking included.",
-        "yearNote": "Two months free with yearly payment",
+        "yearNote": "Save up to 25 % with yearly payment",
         "month": "Monthly",
         "year": "Yearly",
+        "yearly": "Billed yearly: {yearprice}",
+        "save": "You save {save} a year",
+        "net": "plus VAT",
         "list": [
           {
             "id": "start",
             "name": "Start",
-            "who": "For the self-employed without a team",
+            "who": "For the self-employed and sole traders",
             "points": [
-              "Invoices and quotes with your logo",
-              "Photograph receipts, sorted by month",
-              "Customers, reminders and reports",
-              "One user, plus free access for the tax adviser",
+              "Unlimited invoices and quotes, in your own design with your logo",
+              "E-invoices (ZUGFeRD, XRechnung): create and receive",
+              "Photograph and upload receipts, sorted by month",
+              "Customers with their invoice history",
+              "Reports: income, expenses, profit",
+              "Export for your tax adviser: month, quarter or year, with the DATEV posting batch",
+              "Free read-only access for your tax adviser",
+              "Driver’s logbook for your trips with odometer and clock time",
+              "Reminders for appointments and invoices that are due",
+              "{aidocs} documents a month with AI: read, translate, draft the reply",
+              "You and one more person",
               "On phone, tablet and computer"
+            ],
+            "ai": [
+              9
             ]
           },
           {
             "id": "business",
             "name": "Business",
-            "who": "For companies that want the whole bookkeeping",
+            "who": "For offices and small businesses with a team",
             "base": "Everything in Start, plus:",
             "points": [
-              "Payment reminders and recurring invoices",
+              "Receipts read by AI: amount and VAT fill themselves in",
+              "Letters, contracts and notices read by AI and translated into 30 languages – no fixed number, within fair use",
+              "A reply or e-mail in your company’s name drafted by AI – copy it or send it right away",
+              "Reminders before notice periods and payment dates with AI, plus an alarm on your phone",
               "Order confirmation and delivery note",
-              "Cash book and bank statement",
-              "VAT return and export for the tax adviser",
-              "Contracts and documents with AI",
-              "Company email and 3 users"
+              "Payment reminders and recurring invoices",
+              "Cash book and the till’s daily closing",
+              "Bank statement and the advance VAT return",
+              "Company e-mail inside the app",
+              "You and three more people, each with their own rights"
             ],
-            "aiIndex": 4
+            "ai": [
+              0,
+              1,
+              2,
+              3
+            ]
           },
           {
             "id": "team",
             "name": "Team",
-            "who": "For companies with employees at work sites",
+            "who": "For companies with employees at work sites and company vehicles: cleaning, construction, transport, services",
             "base": "Everything in Business, plus:",
             "points": [
-              "Employee files and payslips",
-              "Time tracking with a check of the work site",
-              "Rota: who, where and when",
-              "App for employees in their language",
-              "Customer invoice from the hours worked"
-            ]
+              "Time tracking by phone: clocking in and out with a check of the work site",
+              "It is recorded when someone leaves the work site during working time",
+              "Live overview: who is working where right now",
+              "Roster: who, where and when",
+              "Hours per person for payroll, customer invoice from the hours",
+              "Staff files and payslips",
+              "Trips in the company car: employees start and end them on their phone",
+              "App for employees in their own language",
+              "You and six more people in the office"
+            ],
+            "ai": []
           }
         ]
       }
@@ -1207,7 +1351,7 @@
       "items": [
         {
           "q": "Who is NIVO SMART for?",
-          "a": "For the self-employed, freelancers and small businesses in Germany who write invoices, collect receipts and want to hand their documents to their tax adviser in good order. The app is available in English, German and Arabic; the app for employees also in every EU language, in Turkish and in Ukrainian."
+          "a": "For the self-employed and freelancers, for small businesses – and just as well for larger companies with an office team, employees at work sites and company vehicles. Every company takes the package that fits its size. The app is available in English, German and Arabic; the app for employees also in every EU language, in Turkish and in Ukrainian."
         },
         {
           "q": "Can I create and receive e-invoices with NIVO SMART?",
@@ -1231,8 +1375,8 @@
         },
         {
           "q": "What does NIVO SMART cost after the trial?",
-          "a": "{price} per month, cancellable monthly. The 14 trial days are free and need no payment details; if you do not subscribe afterwards, there are no costs.",
-          "ap": "There are three packages: Start for {start}, Business for {business} and Team for {team} per month, each of them cancellable monthly. The 14 trial days are free and need no payment details; if you do not subscribe afterwards, there are no costs."
+          "a": "{price} per month plus VAT, cancellable monthly. The 14 trial days are free and need no payment details; if you do not subscribe afterwards, there are no costs.",
+          "ap": "There are three packages: Start for {start}, Business for {business} and Team for {team} per month, cheaper with yearly payment. All prices plus VAT. Cancellable monthly. The 14 trial days are free and need no payment details; if you do not subscribe afterwards, there are no costs."
         },
         {
           "q": "Do I need an app from a store?",
@@ -1241,6 +1385,14 @@
         {
           "q": "Can my employees work along without seeing my income?",
           "a": "Yes. You give further people their own access and choose the areas for each of them. What you do not release does not appear for them at all."
+        },
+        {
+          "q": "Do the prices include VAT?",
+          "a": "All prices are net; statutory VAT is added and shown on the invoice. NIVO SMART is offered to businesses and the self-employed only, not to consumers."
+        },
+        {
+          "q": "Can I change my package later?",
+          "a": "Yes, at any time. A bigger package applies immediately and you pay only the difference for the remaining days. With a smaller package, the amount you overpaid is credited on your next invoice."
         }
       ]
     },
@@ -1257,7 +1409,11 @@
       "terms": "Terms",
       "avv": "Data processing",
       "imprint": "Legal notice",
-      "rights": "All rights reserved."
+      "rights": "All rights reserved.",
+      "cookies": "Cookies",
+      "cookieNote": "This website uses only the cookies it needs to work. No tracking, no advertising.",
+      "cookieMore": "Details",
+      "cookieOk": "Got it"
     },
     "alt": {
       "month": "NIVO SMART: monthly overview with income, expenses and checklist",

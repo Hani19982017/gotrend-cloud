@@ -97,6 +97,13 @@ services:
         sync: false
       - key: LEGAL_VAT_ID
         sync: false
+      # optional: Wirtschafts-ID (W-IdNr.), the provider that sends the system e-mails, the data protection authority
+      - key: LEGAL_W_ID
+        sync: false
+      - key: LEGAL_MAIL_PROVIDER
+        sync: false
+      - key: LEGAL_SUPERVISORY
+        sync: false
     disk: # can be made bigger later, never smaller
       name: gotrend-cloud-data
       mountPath: /var/data

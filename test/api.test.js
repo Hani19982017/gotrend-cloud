@@ -49,9 +49,9 @@ test('auth: sign-up creates a company with a trial, then login works, CSRF enfor
   assert.equal(r.data.flags.signup, true);
   r = await api('POST', '/api/auth/signup', { company: 'Go Test GmbH', name: 'Ahmad', email: 'a@b.de', password: 'geheim123', acceptTerms: false });
   assert.equal(r.status, 400, 'terms must be accepted');
-  r = await api('POST', '/api/auth/signup', { company: 'Go Test GmbH', name: 'Ahmad', email: 'a@b.de', password: 'kurz', acceptTerms: true });
+  r = await api('POST', '/api/auth/signup', { company: 'Go Test GmbH', name: 'Ahmad', email: 'a@b.de', password: 'kurz', acceptTerms: true, business: true });
   assert.equal(r.status, 400, 'short password');
-  r = await api('POST', '/api/auth/signup', { company: 'Go Test GmbH', name: 'Ahmad', email: 'a@b.de', password: 'geheim123', acceptTerms: true, taxMode: 'kleinunternehmer' });
+  r = await api('POST', '/api/auth/signup', { company: 'Go Test GmbH', name: 'Ahmad', email: 'a@b.de', password: 'geheim123', acceptTerms: true, business: true, taxMode: 'kleinunternehmer' });
   assert.equal(r.status, 200);
   r = await api('GET', '/api/auth/state');
   assert.equal(r.data.user.role, 'owner');
@@ -62,7 +62,7 @@ test('auth: sign-up creates a company with a trial, then login works, CSRF enfor
   assert.equal(r.data.company.iban, '', 'no foreign bank data in a new company');
   r = await api('POST', '/api/auth/logout');
   cookie = '';
-  r = await api('POST', '/api/auth/signup', { company: 'X', name: 'Xy', email: 'A@b.de', password: 'geheim123', acceptTerms: true });
+  r = await api('POST', '/api/auth/signup', { company: 'X', name: 'Xy', email: 'A@b.de', password: 'geheim123', acceptTerms: true, business: true });
   assert.equal(r.status, 400, 'same e-mail twice');
   r = await api('POST', '/api/auth/login', { email: 'a@b.de', password: 'falsch' });
   assert.equal(r.status, 401);

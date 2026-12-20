@@ -4,7 +4,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Play, Square, MapPin, Clock, QrCode, ShieldCheck, LogOut, ChevronLeft, ChevronRight, Check, AlertTriangle, CalendarDays,
-  Building2, Info, Loader2, Menu, Settings2, PencilLine, Smartphone, CircleCheck, CircleAlert, CircleDashed,
+  Building2, Info, Loader2, Menu, Settings2, PencilLine, Smartphone, CircleCheck, CircleAlert, CircleDashed, Car,
 } from 'lucide-react';
 import { api } from '../lib/api';
 import { tr } from '../lib/i18n';
@@ -21,6 +21,7 @@ import { BrandMark } from '../components/Brand';
 import QrScanner from '../components/QrScanner';
 import { SITE_LINK_KEY } from '../lib/sitelink';
 import type { User, WorkerMe, WorkerMonth, WorkerSite } from '../lib/types';
+import WorkerTrips, { type WorkerTripsData } from './WorkerTrips';
 
 
 type Note = { tone: 'ok' | 'warn' | 'error'; text: string };
@@ -134,7 +135,10 @@ export function WorkerBlocked() {
 export default function WorkerApp({ user }: { user: User }) {
   const qc = useQueryClient();
   const ui = useUi();
-  const [tab, setTab] = useState<'today' | 'hours'>('today');
+  const [tab, setTab] = useState<'today' | 'hours' | 'trips'>('today');
+  // company cars the worker may drive: the logbook gets a place of its own in the bar
+  const trips = useQuery<WorkerTripsData>({ queryKey: ['trips-me'], queryFn: () => api('/trips/me'), refetchInterval: 60_000, retry: false });
+  const hasTrips = !!trips.data && (trips.data.enabled || !!trips.data.open || trips.data.recent.length > 0);
   const me = useQuery<WorkerMe>({ queryKey: ['time-me'], queryFn: () => api('/time/me'), refetchInterval: 60_000 });
   const data = me.data;
   const open = data?.open ?? null;
@@ -322,8 +326,8 @@ export default function WorkerApp({ user }: { user: User }) {
       <main className="mx-auto w-full max-w-md flex-1 px-4 pb-28 pt-4">{body}</main>
       {bar && (
         <nav className="safe-bottom fixed inset-x-0 bottom-0 z-20 border-t border-gray-100 bg-white/95 backdrop-blur">
-          <div className="mx-auto grid max-w-md grid-cols-2">
-            {([['today', tr('اليوم'), Clock], ['hours', tr('ساعاتي'), CalendarDays]] as const).map(([key, label, Icon]) => (
+          <div className={cx('mx-auto grid max-w-md', hasTrips ? 'grid-cols-3' : 'grid-cols-2')}>
+            {([['today', tr('اليوم'), Clock], ...(hasTrips ? [['trips', tr('المشاوير'), Car] as const] : []), ['hours', tr('ساعاتي'), CalendarDays]] as const).map(([key, label, Icon]) => (
               <button key={key} type="button" onClick={() => setTab(key)} aria-current={tab === key}
                 className={cx('group flex flex-col items-center gap-0.5 py-2.5 text-xs font-bold transition', tab === key ? 'text-brand-600' : 'text-gray-400')}>
                 <Icon className={cx('icon-pop size-6', tab === key && 'scale-110')} />
@@ -523,5 +527,5 @@ export default function WorkerApp({ user }: { user: User }) {
     </div>
   );
 
-  return shell(tab === 'today' ? today : <MyHours />);
+  return shell(tab === 'today' ? today : tab === 'trips' && hasTrips ? <WorkerTrips /> : <MyHours />);
 }

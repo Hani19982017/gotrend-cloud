@@ -9,7 +9,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { APP_URL } from './notify.js';
 import { aiEnabled } from './ai.js';
-import { plansEnabled, planLabels, includedWorkers, workerSeatsSold } from './plans.js';
+import { plansEnabled, planLabels, includedWorkers, workerSeatsSold, usersOfPlan } from './plans.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const CONTENT_FILE = path.join(here, '..', 'client', 'src', 'landing', 'content.json');
@@ -26,7 +26,7 @@ const numberOf = (label) => {
 };
 const priceNumber = () => numberOf(priceLabel());
 /** The three packages with their price labels when the server sells them, otherwise null (one price for everything). */
-const packs = () => (plansEnabled() ? { ...planLabels(), included: includedWorkers(), seats: workerSeatsSold() } : null);
+const packs = () => (plansEnabled() ? { ...planLabels(), included: includedWorkers(), seats: workerSeatsSold(), users: { start: usersOfPlan('start'), business: usersOfPlan('business'), team: usersOfPlan('team') } } : null);
 function fill(s) {
   const n = priceNumber();
   return String(s ?? '')
@@ -34,7 +34,8 @@ function fill(s) {
     .replaceAll('{users}', String(MAX_USERS()))
     .replaceAll('{day}', n ? `${(n / 30).toFixed(2).replace('.', ',')} €` : '')
     .replace(/\{(start|business|team|worker)\}/g, (m, k) => packs()?.[k]?.month ?? m)
-    .replaceAll('{included}', String(includedWorkers()));
+    .replaceAll('{included}', String(includedWorkers()))
+    .replaceAll('{aidocs}', String(Number(process.env.AI_DOCS_START || 5)));
 }
 /** The answer to a question: the one written for the packages where there is one and they are sold. */
 const answer = (f) => fill(packs() && f.ap ? f.ap : f.a);
@@ -50,14 +51,14 @@ function parts() {
 }
 
 /** What a package contains (without the AI line on a server that has no AI). */
-const points = (x) => x.points.filter((_, i) => aiEnabled() || i !== x.aiIndex);
+const points = (x) => x.points.filter((_, i) => aiEnabled() || !(x.ai || []).includes(i)).map(fill);
 
 function pricingHtml(c, priceItems, n) {
   const pk = packs();
   const list = (items) => `<ul>${items.map((x) => `<li>${esc(fill(x))}</li>`).join('')}</ul>`;
   if (!pk) return `<section id="pricing"><h2>${esc(c.pricing.title)}</h2><p>${esc(c.pricing.sub)}</p><p><strong>${esc(priceLabel())}</strong> ${esc(c.pricing.per)}${n ? ` – ${esc(fill(c.pricing.frame))}` : ''}</p>${list(priceItems)}<p><a href="/signup">${esc(c.pricing.cta)}</a> – ${esc(c.pricing.note)}</p></section>`;
   const k = c.pricing.packages;
-  return `<section id="pricing"><h2>${esc(k.title)}</h2><p>${esc(k.sub)}</p>${k.list.map((x) => `<article><h3>${esc(x.name)} – ${esc(pk[x.id].month)} ${esc(c.pricing.per)}</h3><p>${esc(x.who)}</p>${x.base ? `<p>${esc(x.base)}</p>` : ''}${list(points(x))}${x.id === 'team' && pk.included > 0 ? `<p>${esc(fill(pk.seats ? k.worker : k.workerIncluded))}</p>` : ''}</article>`).join('')}<p><a href="/signup">${esc(c.pricing.cta)}</a> – ${esc(c.pricing.note)}</p></section>`;
+  return `<section id="pricing"><h2>${esc(k.title)}</h2><p>${esc(k.sub)}</p>${k.list.map((x) => `<article><h3>${esc(x.name)} – ${esc(pk[x.id].month)} ${esc(c.pricing.per)} ${esc(k.net)}</h3><p>${esc(x.who)}</p>${x.base ? `<p>${esc(x.base)}</p>` : ''}${list(points(x))}${x.id === 'team' && pk.included > 0 ? `<p>${esc(fill(pk.seats ? k.worker : k.workerIncluded))}</p>` : ''}</article>`).join('')}<p><a href="/signup">${esc(c.pricing.cta)}</a> – ${esc(c.pricing.note)}</p></section>`;
 }
 
 function staticBody() {
@@ -79,13 +80,15 @@ ${pricingHtml(c, priceItems, n)}
 <section id="faq"><h2>${esc(c.faq.title)}</h2>${c.faq.items.map((f) => `<article><h3>${esc(f.q)}</h3><p>${esc(answer(f))}</p></article>`).join('')}</section>
 <section><h2>${esc(c.final.title)}</h2><p>${esc(c.final.sub)}</p><p><a href="/signup">${esc(c.final.cta)}</a></p></section>
 </main>
-<footer><p>${esc(c.footer.slogan)}</p><nav aria-label="${esc(c.footer.legal)}"><a href="/">${esc(c.nav.home)}</a> <a href="/legal/imprint">${esc(c.footer.imprint)}</a> <a href="/legal/privacy">${esc(c.footer.privacy)}</a> <a href="/legal/terms">${esc(c.footer.terms)}</a> <a href="/legal/avv">${esc(c.footer.avv)}</a></nav></footer>
+<footer><p>${esc(c.footer.slogan)}</p><nav aria-label="${esc(c.footer.legal)}"><a href="/">${esc(c.nav.home)}</a> <a href="/legal/imprint">${esc(c.footer.imprint)}</a> <a href="/legal/privacy">${esc(c.footer.privacy)}</a> <a href="/legal/terms">${esc(c.footer.terms)}</a> <a href="/legal/avv">${esc(c.footer.avv)}</a> <a href="/legal/cookies">${esc(c.footer.cookies)}</a></nav></footer>
 </div>`;
 }
 
 /** What it costs, for the structured data: one offer, or one per package. */
 function offers(c, n) {
-  const offer = (price, name) => ({ '@type': 'Offer', ...(name ? { name } : {}), price: price.toFixed(2), priceCurrency: 'EUR', url: `${APP_URL}/signup`, category: 'Abonnement, monatlich kündbar' });
+  // net prices for businesses: said so in the data too
+  const offer = (price, name) => ({ '@type': 'Offer', ...(name ? { name } : {}), price: price.toFixed(2), priceCurrency: 'EUR', url: `${APP_URL}/signup`, category: 'Abonnement, monatlich kündbar',
+    priceSpecification: { '@type': 'UnitPriceSpecification', price: price.toFixed(2), priceCurrency: 'EUR', valueAddedTaxIncluded: false, unitText: 'Monat' }, eligibleCustomerType: 'https://schema.org/Business' });
   const pk = packs();
   if (!pk) return n ? offer(n) : null;
   const list = c.pricing.packages.list.map((x) => [numberOf(pk[x.id].month), `NIVO SMART ${x.name}`]).filter(([p]) => p);

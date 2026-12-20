@@ -2,17 +2,20 @@ import React, { useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  Sparkles, Languages, MessageCircle, Pencil, Trash2, CheckCircle2, Ban, Send, Copy, RefreshCw, Download, CalendarClock, Bell,
+  Sparkles, Languages, MessageCircle, Pencil, Trash2, CheckCircle2, Ban, Send, Copy, RefreshCw, Download, CalendarClock, Bell, PenLine, Mail, TriangleAlert,
 } from 'lucide-react';
 import { api, apiBlob, downloadFrom } from '../lib/api';
 import type { AuthState, SmartDoc } from '../lib/types';
 import { Badge, Button, Card, ErrorBox, Field, Loading, PageHeader, Segmented, Sheet, cx, useAsync, useUi } from '../components/ui';
 import PdfPreview from '../components/PdfPreview';
+import Markdown from '../components/Markdown';
 import { DOC_META, keyDate } from './Documents';
 import { ReminderSheet } from './Reminders';
 import { fmtDate, fmtEur, centsToInput, currencySymbol } from '../lib/format';
 import { tr, lang, ALL_LANGS } from '../lib/i18n';
 import { syncNativeAlarms } from '../lib/native';
+import { useMe } from '../lib/perm';
+import { ComposeSheet } from './Mail';
 
 // Every language the app speaks, plus three more that people here often read (the server knows the same list)
 const TARGETS: { value: string; label: string }[] = [
@@ -86,7 +89,7 @@ function Translate({ doc, aiOn }: { doc: SmartDoc; aiOn: boolean }) {
       {busy && <div className="mt-3 text-sm text-gray-500">{tr('عم يترجم… المستندات الطويلة بتاخد لنص دقيقة.')}</div>}
       {shown && !busy && (
         <div className="mt-4">
-          <div className="max-h-[60vh] overflow-y-auto whitespace-pre-wrap rounded-2xl bg-gray-50 p-4 text-[15px] leading-relaxed text-gray-800" dir="auto">{shown.text}</div>
+          <div className="max-h-[60vh] overflow-y-auto rounded-2xl bg-gray-50 p-4 text-[15px] leading-relaxed text-gray-800"><Markdown text={shown.text} /></div>
           {shown.truncated && <div className="mt-2 text-sm text-amber-700">{tr('المستند طويل كتير، الترجمة وقفت بالنص.')}</div>}
           <div className="mt-2 flex gap-2">
             <Button size="sm" variant="secondary" icon={<Copy className="size-4" />} onClick={() => navigator.clipboard.writeText(shown.text).then(() => toast(tr('انتسخت')))}>{tr('نسخ')}</Button>
@@ -137,7 +140,9 @@ function Chat({ doc, aiOn }: { doc: SmartDoc; aiOn: boolean }) {
       )}
       <div className="space-y-2.5">
         {msgs.map((m, i) => (
-          <div key={i} className={cx('max-w-[88%] whitespace-pre-wrap rounded-2xl px-3.5 py-2.5 text-[15px] leading-relaxed', m.role === 'user' ? 'ms-auto bg-brand-600 text-white' : 'bg-gray-100 text-gray-800')} dir="auto">{m.content}</div>
+          m.role === 'user'
+            ? <div key={i} className="ms-auto max-w-[88%] whitespace-pre-wrap rounded-2xl bg-brand-600 px-3.5 py-2.5 text-[15px] leading-relaxed text-white" dir="auto">{m.content}</div>
+            : <div key={i} className="max-w-[88%] rounded-2xl bg-gray-100 px-3.5 py-2.5 text-[15px] leading-relaxed text-gray-800"><Markdown text={m.content} /></div>
         ))}
         {busy && <div className="w-fit rounded-2xl bg-gray-100 px-4 py-3"><span className="inline-flex gap-1"><span className="size-1.5 animate-bounce rounded-full bg-gray-400" /><span className="size-1.5 animate-bounce rounded-full bg-gray-400 [animation-delay:120ms]" /><span className="size-1.5 animate-bounce rounded-full bg-gray-400 [animation-delay:240ms]" /></span></div>}
         <div ref={end} />
@@ -216,6 +221,70 @@ function EditSheet({ doc, open, onClose }: { doc: SmartDoc; open: boolean; onClo
   );
 }
 
+type ReplyDraft = { subject: string; body: string; to_name: string; to_email: string; explanation: string };
+
+/** An answer to the document, written by the AI in the company's name. Nothing leaves before the person read it. */
+function Reply({ doc, aiOn }: { doc: SmartDoc; aiOn: boolean }) {
+  const me = useMe();
+  const { toast } = useUi();
+  const [goal, setGoal] = useState('');
+  const [target, setTarget] = useState('de');
+  const [r, setR] = useState<ReplyDraft | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [compose, setCompose] = useState(false);
+  const canMail = me.has('mail') && me.can('mail');
+  const ideas = [tr('بدي أعترض على هالمخالفة'), tr('بدي مهلة أطول للدفع'), tr('بدي ألغي العقد بأقرب موعد'), tr('بدي توضيح لهالمبلغ')];
+  const write = async () => {
+    if (goal.trim().length < 3) return toast(tr('اكتب بكلمتين شو بدك تقول بالرد'), 'error');
+    setBusy(true);
+    try {
+      setR(await api<ReplyDraft>('/ai/reply', { body: { source: 'document', id: doc.id, goal, lang: target, ownerLang: lang } }));
+    } catch (e: any) {
+      toast(e?.message || tr('صار خطأ'), 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Card className="p-4">
+      <div className="mb-1 flex items-center gap-2 font-bold"><PenLine className="size-5 text-violet-600" /> {tr('رد احترافي باسم شركتك')}</div>
+      <p className="mb-3 text-sm text-gray-500">{tr('اكتب بلغتك شو بدك تقول، والذكاء الاصطناعي بيكتب الإيميل بلغة الجهة اللي بعتت المستند.')}</p>
+      <textarea className="field min-h-[5.5rem]" dir="auto" rows={3} maxLength={1500} value={goal} onChange={(e) => setGoal(e.target.value)}
+        placeholder={tr('مثلاً: بدي أعترض على المخالفة، ما كنت أنا السايق بهاليوم')} aria-label={tr('شو بدك تقول بالرد')} />
+      <div className="mt-2 flex flex-wrap gap-1.5">
+        {ideas.map((x) => <button key={x} type="button" onClick={() => setGoal(x)} className="rounded-full bg-gray-100 px-3 py-1.5 text-sm font-semibold text-gray-700 transition hover:bg-gray-200">{x}</button>)}
+      </div>
+      <div className="mt-3 flex gap-2">
+        <select className="field flex-1" value={target} onChange={(e) => setTarget(e.target.value)} aria-label={tr('لغة الرد')}>
+          {TARGETS.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
+        </select>
+        <Button loading={busy} disabled={!aiOn || !doc.hasFile} onClick={write} icon={<Sparkles className="size-4" />}>{r ? tr('اكتبه من جديد') : tr('اكتب الرد')}</Button>
+      </div>
+      {busy && <div className="mt-3 text-sm text-gray-500">{tr('عم يكتب الرد… بياخد كم ثانية.')}</div>}
+      {r && !busy && (
+        <div className="mt-4 space-y-3">
+          {r.explanation && (
+            <div className="rounded-2xl bg-violet-50 p-3.5 text-sm leading-relaxed text-violet-900 ring-1 ring-violet-100" dir="auto">
+              <div className="mb-1 font-bold">{tr('شو مكتوب بهالرد')}</div>{r.explanation}
+            </div>
+          )}
+          <Field label={tr('الموضوع')}><input className="field" dir="auto" value={r.subject} onChange={(e) => setR({ ...r, subject: e.target.value })} /></Field>
+          <Field label={tr('الرسالة')}><textarea className="field min-h-[16rem]" dir="auto" rows={12} value={r.body} onChange={(e) => setR({ ...r, body: e.target.value })} /></Field>
+          <div className="flex items-start gap-2 rounded-2xl bg-amber-50 p-3 text-sm text-amber-900 ring-1 ring-amber-100">
+            <TriangleAlert className="mt-0.5 size-4.5 shrink-0" />
+            <span>{tr('اقرا الرد وعبّي اللي بين قوسين قبل ما تبعته. هاد مو استشارة قانونية: بالمخالفات والمهل الأفضل تسأل محامي.')}</span>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <Button size="sm" variant="secondary" icon={<Copy className="size-4" />} onClick={() => navigator.clipboard.writeText(`${r.subject}\n\n${r.body}`).then(() => toast(tr('انتسخ الرد')))}>{tr('نسخ')}</Button>
+            {canMail && <Button size="sm" icon={<Mail className="size-4" />} onClick={() => setCompose(true)}>{tr('ابعته من بريد الشركة')}</Button>}
+          </div>
+        </div>
+      )}
+      {compose && r && <ComposeSheet c={{ mode: 'new', to: r.to_email, subject: r.subject, text: r.body, signed: true }} onClose={() => setCompose(false)} />}
+    </Card>
+  );
+}
+
 export default function DocumentView() {
   const { id } = useParams();
   const nav = useNavigate();
@@ -226,7 +295,7 @@ export default function DocumentView() {
   const q = useQuery<SmartDoc>({ queryKey: ['document', Number(id)], queryFn: () => api(`/documents/${id}`) });
   const [edit, setEdit] = useState(false);
   const [remind, setRemind] = useState(false);
-  const [tab, setTab] = useState<'translate' | 'chat'>('chat');
+  const [tab, setTab] = useState<'translate' | 'chat' | 'reply'>('chat');
   if (q.isLoading) return <Loading />;
   if (q.error || !q.data) return <ErrorBox error={q.error} />;
   const d = q.data;
@@ -303,8 +372,8 @@ export default function DocumentView() {
 
       {aiOn && d.hasFile && (
         <>
-          <Segmented value={tab} onChange={setTab} options={[{ value: 'chat', label: tr('اسأل') }, { value: 'translate', label: tr('ترجم') }]} />
-          {tab === 'chat' ? <Chat doc={d} aiOn={aiOn} /> : <Translate doc={d} aiOn={aiOn} />}
+          <Segmented value={tab} onChange={setTab} options={[{ value: 'chat', label: tr('اسأل') }, { value: 'translate', label: tr('ترجم') }, { value: 'reply', label: tr('اكتب رد') }]} />
+          {tab === 'chat' ? <Chat doc={d} aiOn={aiOn} /> : tab === 'translate' ? <Translate doc={d} aiOn={aiOn} /> : <Reply doc={d} aiOn={aiOn} />}
         </>
       )}
 

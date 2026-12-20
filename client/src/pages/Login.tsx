@@ -138,6 +138,7 @@ export function LegalLinks() {
       <Link to="/legal/privacy" className="hover:text-gray-600">{tr('الخصوصية')}</Link>
       <Link to="/legal/terms" className="hover:text-gray-600">{tr('الشروط')}</Link>
       <Link to="/legal/avv" className="hover:text-gray-600">AVV</Link>
+        <Link to="/legal/cookies" className="hover:text-gray-600">Cookies</Link>
       <Link to="/legal/imprint" className="hover:text-gray-600">Impressum</Link>
     </div>
   );

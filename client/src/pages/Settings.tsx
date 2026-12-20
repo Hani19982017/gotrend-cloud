@@ -78,6 +78,7 @@ export default function SettingsPage({ user }: { user: User }) {
         <Link to="/legal/privacy" className="hover:text-gray-600">{tr('الخصوصية')}</Link>
         <Link to="/legal/terms" className="hover:text-gray-600">{tr('الشروط')}</Link>
         <Link to="/legal/avv" className="hover:text-gray-600">AVV</Link>
+        <Link to="/legal/cookies" className="hover:text-gray-600">Cookies</Link>
       <Link to="/legal/imprint" className="hover:text-gray-600">Impressum</Link>
       </div>
       <button onClick={logout} className="group mx-auto mt-6 flex items-center gap-2 rounded-xl px-4 py-2.5 font-semibold text-gray-500 hover:bg-gray-100 lg:hidden">

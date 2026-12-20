@@ -68,7 +68,7 @@ after(() => { proc?.kill(); fs.rmSync(DATA, { recursive: true, force: true }); }
 const C = {};
 test('two companies, a customer each', async () => {
   for (const [who, company] of [['A', 'Alpha GmbH'], ['B', 'Beta UG']]) {
-    const r = await api(who, 'POST', '/api/auth/signup', { company, name: `Chef ${who}`, email: `chef@${who.toLowerCase()}.test`, password: 'Geheim-123', acceptTerms: true, country: 'DE' });
+    const r = await api(who, 'POST', '/api/auth/signup', { company, name: `Chef ${who}`, email: `chef@${who.toLowerCase()}.test`, password: 'Geheim-123', acceptTerms: true, business: true, country: 'DE' });
     assert.equal(r.status, 200, JSON.stringify(r.data));
   }
   let r = await api('A', 'PUT', '/api/settings', { company: { street: 'Hauptstr. 1', zip: '45879', city: 'Gelsenkirchen', iban: 'DE89370400440532013000', bankName: 'Testbank', taxNumber: '123/456/78901' } });

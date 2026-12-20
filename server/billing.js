@@ -6,7 +6,7 @@
 import Stripe from 'stripe';
 import { Router } from 'express';
 import { pdb, getTenant, tenantSummary, nowIso, workerCount } from './platform.js';
-import { PLANS, priceIds, plansEnabled, yearlyEnabled, workerSeatsSold, planLabels, includedWorkers, planOf } from './plans.js';
+import { PLANS, priceIds, plansEnabled, yearlyEnabled, workerSeatsSold, planLabels, includedWorkers, planOf, usersOfPlan } from './plans.js';
 import { HttpError, wrap } from './util.js';
 import { APP_URL, sendPlatformMail, tenantEmails, APP_NAME } from './notify.js';
 
@@ -121,6 +121,9 @@ export async function cancelSubscriptionNow(tenant) {
 
 export const billingRouter = Router();
 
+/** People with an office login (the owner and team members; accountants and workers are not counted). */
+const officeUsers = (tenantId) => pdb.prepare("SELECT COUNT(*) AS c FROM users WHERE tenant_id = ? AND role IN ('owner','member')").get(tenantId).c;
+
 /** What the buyer picked: a package, how to pay it and how many workers beyond the included ones. */
 function pickedPlan(body, tenant) {
   const plan = PLANS.includes(body?.plan) ? body.plan : 'team';
@@ -134,6 +137,10 @@ function pickedPlan(body, tenant) {
   const used = workerCount(tenant.id);
   const allowed = plan === 'team' ? includedWorkers() + workers : 0;
   if (used > allowed) throw new HttpError(400, `عندك ${used} عامل مفعّل دخولهم. وقّف دخول ${used - allowed} منهم أول، أو زيد عدد العمال`);
+  // the same for the people in the office: a smaller package never silently locks somebody out
+  const users = officeUsers(tenant.id);
+  const seatsOffice = usersOfPlan(plan);
+  if (users > seatsOffice) throw new HttpError(400, `عندك ${users} مستخدمين بالمكتب، وهالباقة فيها ${seatsOffice} مع صاحب الحساب. احذف ${users - seatsOffice} منهم أول من «الفريق»، أو اختار باقة أكبر`);
   const ids = priceIds();
   const items = [{ price: ids[plan][interval], quantity: 1 }];
   if (workers > 0) items.push({ price: ids.worker[interval], quantity: workers });
@@ -146,7 +153,8 @@ billingRouter.get('/status', (req, res) => {
   res.json({
     ...tenantSummary(t), enabled: billingEnabled(), price: process.env.PRICE_LABEL || '99 €', isOwner: req.user.role === 'owner',
     packages: plansEnabled() ? {
-      list: PLANS.map((id) => ({ id, month: labels[id].month, year: yearlyEnabled() ? labels[id].year : null })),
+      list: PLANS.map((id) => ({ id, month: labels[id].month, year: yearlyEnabled() ? labels[id].year : null, yearMonth: yearlyEnabled() ? labels[id].yearMonth : null, users: usersOfPlan(id) })),
+      usersActive: officeUsers(t.id),
       worker: { month: workerSeatsSold('month') ? labels.worker.month : null, year: workerSeatsSold('year') ? labels.worker.year : null },
       includedWorkers: includedWorkers(),
       current: planOf(t),

@@ -38,5 +38,6 @@ export const AREAS: { key: Permission; label: string; hint: string; sensitive?: 
   { key: 'export', label: tr('ملفات المحاسب'), hint: tr('تحميل ملف الشهر وملف الحجوزات للمحاسب'), sensitive: true },
   { key: 'employees', label: tr('الموظفين والرواتب'), hint: tr('ملفات الموظفين، أوراق الرواتب، الساعات والإجازات'), sensitive: true },
   { key: 'time', label: tr('الدوام ومواقع الشغل'), hint: tr('مين عم يشتغل ووين، خطة الفرز، وسجل الساعات'), sensitive: true },
+  { key: 'trips', label: tr('دفتر السواقة'), hint: tr('سيارات الشغل ومشاويرها: مين ساق، وين ومتى') },
   { key: 'settings', label: tr('إعدادات الشركة'), hint: tr('بيانات الشركة، تصميم الفاتورة، الضريبة، ربط الإيميل'), sensitive: true },
 ];

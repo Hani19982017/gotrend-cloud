@@ -137,9 +137,9 @@ after(() => { proc?.kill(); fakeStripe?.close(); fakeGeo?.close(); fs.rmSync(DAT
 const C = {};
 
 test('the free days come with everything; the language of the screens is remembered', async () => {
-  let r = await api('A', 'POST', '/api/auth/signup', { company: 'Glanz Gebäudereinigung', name: 'Chefin A', email: 'chef@a.test', password: 'Geheim-123', acceptTerms: true, country: 'DE', lang: 'tr' });
+  let r = await api('A', 'POST', '/api/auth/signup', { company: 'Glanz Gebäudereinigung', name: 'Chefin A', email: 'chef@a.test', password: 'Geheim-123', acceptTerms: true, business: true, country: 'DE', lang: 'tr' });
   assert.equal(r.status, 200, JSON.stringify(r.data));
-  r = await api('B', 'POST', '/api/auth/signup', { company: 'Beta UG', name: 'Chef B', email: 'chef@b.test', password: 'Geheim-123', acceptTerms: true, country: 'DE', lang: 'klingon' });
+  r = await api('B', 'POST', '/api/auth/signup', { company: 'Beta UG', name: 'Chef B', email: 'chef@b.test', password: 'Geheim-123', acceptTerms: true, business: true, country: 'DE', lang: 'klingon' });
   assert.equal(r.status, 200);
   r = await api('A', 'GET', '/api/auth/state');
   assert.equal(r.data.user.lang, 'tr');
@@ -530,7 +530,9 @@ test('seats: the package includes some workers; taking the app away ends every l
 test('packages: what was bought opens the sections; the small one closes staff, cash book and working time', async () => {
   let r = await api('A', 'GET', '/api/billing/status');
   assert.equal(r.data.packages.list.length, 3);
-  assert.deepEqual(r.data.packages.list.map((p) => p.month), ['19 €', '49 €', '99 €']);
+  assert.deepEqual(r.data.packages.list.map((p) => p.month), ['19,99 €', '49,99 €', '99,99 €']);
+  // the owner and one, three, six more people in the office
+  assert.deepEqual(r.data.packages.list.map((p) => p.users), [2, 4, 7]);
   assert.equal(r.data.packages.worker.month, '3 €');
   assert.equal(r.data.packages.current, 'team');
   assert.equal(r.data.packages.bought, null);
@@ -554,10 +556,11 @@ test('packages: what was bought opens the sections; the small one closes staff, 
   assert.equal((await signed({ id: 'evt_b1', object: 'event', type: 'customer.subscription.created', data: { object: stripeState.subs.sub_b } })).status, 200);
   r = await api('B', 'GET', '/api/auth/state');
   assert.equal(r.data.tenant.plan, 'start');
-  assert.deepEqual(r.data.tenant.features, []);
-  assert.equal(r.data.tenant.maxUsers, 1);
+  // in every package: the contracts archive (a few AI documents a month), the accountant's package, a second user, the logbook
+  assert.deepEqual(r.data.tenant.features, ['documents', 'export', 'team', 'trips']);
+  assert.equal(r.data.tenant.maxUsers, 2);
   assert.equal(r.data.tenant.workerLimit, 0);
-  for (const url of ['/api/cashbook', '/api/employees', '/api/time/sites', '/api/recurring', '/api/dunning', '/api/documents', `/api/months/${YM}/export`, '/api/mail/messages', '/api/bank/statements']) {
+  for (const url of ['/api/cashbook', '/api/employees', '/api/time/sites', '/api/recurring', '/api/dunning', '/api/mail/messages', '/api/bank/statements']) {
     r = await api('B', 'GET', url);
     assert.equal(r.status, 403, url);
     assert.match(r.data.error, /باقتك/);
@@ -567,12 +570,25 @@ test('packages: what was bought opens the sections; the small one closes staff, 
   assert.equal((await api('B', 'GET', '/api/clients')).status, 200);
   assert.equal((await api('B', 'GET', '/api/mail/unread')).status, 200);
   assert.equal((await api('B', 'GET', `/api/months/${YM}`)).status, 200);
+  // the accountant's package, the contracts archive and the logbook of trips are part of every package
+  assert.equal((await api('B', 'GET', '/api/documents')).status, 200);
+  assert.equal((await api('B', 'GET', '/api/trips')).status, 200);
+  r = await api('B', 'GET', `/api/months/${YM}/export`, undefined, { raw: true });
+  assert.equal(r.status, 200);
+  assert.match(r.headers.get('content-type'), /zip/);
+  await r.arrayBuffer();
+  // receipts read by the AI belong to the bigger packages
+  r = await api('B', 'POST', '/api/ai/receipt', {});
+  assert.equal(r.status, 403);
+  assert.match(r.data.error, /باقتك/);
   r = await api('B', 'POST', '/api/invoices', { kind: 'quote', items: [{ description: 'x', qty: 1, price: 10 }] });
   assert.equal(r.status, 200);
   r = await api('B', 'POST', '/api/invoices', { kind: 'order', items: [{ description: 'x', qty: 1, price: 10 }] });
   assert.equal(r.status, 403, 'order confirmations belong to the bigger packages');
+  r = await api('B', 'POST', '/api/auth/users', { name: 'Eins', email: 'eins@b.test', password: 'Geheim-123' });
+  assert.equal(r.status, 200, 'the owner and one more user in the small package');
   r = await api('B', 'POST', '/api/auth/users', { name: 'Zwei', email: 'zwei@b.test', password: 'Geheim-123' });
-  assert.equal(r.status, 400, 'one user in the small package');
+  assert.equal(r.status, 400, 'not a third one');
   // up to the middle one, paid by the year
   r = await api('B', 'POST', '/api/billing/plan', { plan: 'business', interval: 'year' });
   assert.equal(r.status, 200, JSON.stringify(r.data));
@@ -596,6 +612,10 @@ test('packages: what was bought opens the sections; the small one closes staff, 
   assert.equal(stripeState.subs.sub_b.items.data.length, 1);
   assert.equal((await api('B', 'GET', '/api/billing/status')).data.workerLimit, 2);
   assert.equal((await api('B', 'POST', '/api/billing/plan', { plan: 'team', workers: 9999 })).status, 400);
+  // three people in the office now: the small package (two) is refused until one of them is removed
+  r = await api('B', 'POST', '/api/billing/plan', { plan: 'start' });
+  assert.equal(r.status, 400);
+  assert.match(r.data.error, /مستخدمين/);
   // only the owner changes the package
   await api('Z', 'POST', '/api/auth/login', { email: 'zwei@b.test', password: 'Geheim-123' });
   assert.equal((await api('Z', 'POST', '/api/billing/plan', { plan: 'start' })).status, 403);
