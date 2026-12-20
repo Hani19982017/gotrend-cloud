@@ -9,7 +9,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { APP_URL } from './notify.js';
 import { aiEnabled } from './ai.js';
-import { plansEnabled, planLabels, includedWorkers, workerSeatsSold, usersOfPlan } from './plans.js';
+import { plansShown, seatShown, planLabels, includedWorkers, usersOfPlan } from './plans.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const CONTENT_FILE = path.join(here, '..', 'client', 'src', 'landing', 'content.json');
@@ -26,7 +26,7 @@ const numberOf = (label) => {
 };
 const priceNumber = () => numberOf(priceLabel());
 /** The three packages with their price labels when the server sells them, otherwise null (one price for everything). */
-const packs = () => (plansEnabled() ? { ...planLabels(), included: includedWorkers(), seats: workerSeatsSold(), users: { start: usersOfPlan('start'), business: usersOfPlan('business'), team: usersOfPlan('team') } } : null);
+const packs = () => (plansShown() ? { ...planLabels(), included: includedWorkers(), seats: seatShown(), users: { start: usersOfPlan('start'), business: usersOfPlan('business'), team: usersOfPlan('team') } } : null);
 function fill(s) {
   const n = priceNumber();
   return String(s ?? '')

@@ -11,7 +11,7 @@ import {
   accountantCompanies, removeAccountantAccess, detachAccountantsFrom, workerCount,
 } from './platform.js';
 import { cleanLang, isUiLang, serverLang } from './langs.js';
-import { maxUsers, workerLimit, hasFeature, plansEnabled, yearlyEnabled, workerSeatsSold, includedWorkers, planLabels, usersOfPlan, aiDocLimit } from './plans.js';
+import { maxUsers, workerLimit, hasFeature, plansEnabled, plansShown, yearlyShown, seatShown, includedWorkers, planLabels, usersOfPlan, aiDocLimit } from './plans.js';
 import { tenantPaths, closeTenantDb } from './db.js';
 import { seedSettings, keepLegacySettings } from './settings.js';
 import { COUNTRIES } from './countries.js';
@@ -218,7 +218,7 @@ authRouter.get('/state', wrap(async (req, res) => {
       supportEmail: process.env.SUPPORT_EMAIL || '',
       price: process.env.PRICE_LABEL || '99 €',
       // the three packages as the front page shows them (labels only; the amounts live at Stripe)
-      packages: plansEnabled() ? { ...planLabels(), included: includedWorkers(), yearly: yearlyEnabled(), seats: workerSeatsSold(), users: { start: usersOfPlan('start'), business: usersOfPlan('business'), team: usersOfPlan('team') }, aiDocs: Number(process.env.AI_DOCS_START || 5) } : null,
+      packages: plansShown() ? { ...planLabels(), included: includedWorkers(), yearly: yearlyShown(), seats: seatShown(), users: { start: usersOfPlan('start'), business: usersOfPlan('business'), team: usersOfPlan('team') }, aiDocs: Number(process.env.AI_DOCS_START || 5) } : null,
       // Company behind the service, for Impressum / privacy policy / terms
       operator: {
         name: process.env.LEGAL_NAME || '',

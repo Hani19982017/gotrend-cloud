@@ -6,7 +6,7 @@
 import Stripe from 'stripe';
 import { Router } from 'express';
 import { pdb, getTenant, tenantSummary, nowIso, workerCount } from './platform.js';
-import { PLANS, priceIds, plansEnabled, yearlyEnabled, workerSeatsSold, planLabels, includedWorkers, planOf, usersOfPlan } from './plans.js';
+import { PLANS, priceIds, plansEnabled, plansShown, yearlyShown, seatShown, yearlyEnabled, workerSeatsSold, planLabels, includedWorkers, planOf, usersOfPlan } from './plans.js';
 import { HttpError, wrap } from './util.js';
 import { APP_URL, sendPlatformMail, tenantEmails, APP_NAME } from './notify.js';
 
@@ -152,10 +152,10 @@ billingRouter.get('/status', (req, res) => {
   const labels = planLabels();
   res.json({
     ...tenantSummary(t), enabled: billingEnabled(), price: process.env.PRICE_LABEL || '99 €', isOwner: req.user.role === 'owner',
-    packages: plansEnabled() ? {
-      list: PLANS.map((id) => ({ id, month: labels[id].month, year: yearlyEnabled() ? labels[id].year : null, yearMonth: yearlyEnabled() ? labels[id].yearMonth : null, users: usersOfPlan(id) })),
+    packages: plansShown() ? {
+      list: PLANS.map((id) => ({ id, month: labels[id].month, year: yearlyShown() ? labels[id].year : null, yearMonth: yearlyShown() ? labels[id].yearMonth : null, users: usersOfPlan(id) })),
       usersActive: officeUsers(t.id),
-      worker: { month: workerSeatsSold('month') ? labels.worker.month : null, year: workerSeatsSold('year') ? labels.worker.year : null },
+      worker: { month: seatShown('month') ? labels.worker.month : null, year: seatShown('year') ? labels.worker.year : null },
       includedWorkers: includedWorkers(),
       current: planOf(t),
       bought: PLANS.includes(t.plan) ? t.plan : null,

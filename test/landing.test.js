@@ -10,6 +10,7 @@ process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'gt-landing-data-')
 process.env.NO_JOBS = '1';
 process.env.APP_URL = 'https://app.example.test';
 process.env.PRICE_LABEL = '99 €';
+process.env.SHOW_PACKAGES = '0'; // most tests here describe the one-price server; the packages have their own tests
 process.env.MAX_USERS_PER_COMPANY = '3';
 delete process.env.ANTHROPIC_API_KEY;
 const { landingHtml, robotsTxt, sitemapXml, llmsTxt } = await import('../server/landing-seo.js');
@@ -115,4 +116,17 @@ test('with the three packages sold, the page, its structured data and the summar
     for (const k of Object.keys(env)) delete process.env[k];
   }
   assert.ok(landingHtml(INDEX).includes('Ein Preis. Alles drin.'), 'one price again');
+});
+
+test('the three packages are shown before the prices exist at Stripe (nothing can be bought yet)', () => {
+  delete process.env.SHOW_PACKAGES;
+  try {
+    fs.writeFileSync(INDEX, PAGE);
+    const html = landingHtml(INDEX);
+    for (const x of ['Start – 19,99 € pro Monat zzgl. USt.', 'Business – 49,99 €', 'Team – 99,99 €', 'jede weitere Person 3 € pro Monat']) assert.ok(html.includes(x), x);
+    assert.ok(!html.includes('Ein Preis. Alles drin.'));
+    assert.ok(!/\{(start|business|team|worker|included|price|aidocs)\}/.test(html), 'no placeholder left');
+  } finally {
+    process.env.SHOW_PACKAGES = '0';
+  }
 });

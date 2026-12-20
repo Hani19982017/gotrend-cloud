@@ -52,6 +52,15 @@ export function plansEnabled() {
   const p = priceIds();
   return Boolean(env('STRIPE_SECRET_KEY') && p.start.month && p.business.month && p.team.month);
 }
+/**
+ * The three packages are SHOWN (website, subscription page) even before the prices exist at Stripe, so that
+ * visitors see the offer from day one; nothing can be bought until plansEnabled(). SHOW_PACKAGES=0 goes back
+ * to the one price.
+ */
+export const plansShown = () => plansEnabled() || env('SHOW_PACKAGES') !== '0';
+/** Yearly prices and the seat price as shown: what is sold, or all of them while nothing is sold yet. */
+export const yearlyShown = () => (plansEnabled() ? yearlyEnabled() : plansShown());
+export const seatShown = (interval = 'month') => (plansEnabled() ? workerSeatsSold(interval) : plansShown());
 export function yearlyEnabled() {
   const p = priceIds();
   return plansEnabled() && Boolean(p.start.year && p.business.year && p.team.year);
