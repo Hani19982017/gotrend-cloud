@@ -120,7 +120,7 @@ export function PlanTab() {
         {!me.readOnly && <Button size="sm" onClick={() => setEdit({ item: null })} icon={<Plus className="size-4" />}>{tr('فرز جديد')}</Button>}
       </div>
       {q.isLoading ? <Loading /> : q.error || !q.data ? <ErrorBox error={q.error} /> : (
-        <div className="grid gap-2.5 lg:grid-cols-2">
+        <div className="grid grid-cols-1 gap-2.5 lg:grid-cols-2">
           {q.data.map((d) => (
             <Card key={d.date} className={cx('p-3.5', d.date === today && 'outline-2 -outline-offset-2 outline-brand-500')}>
               <div className="mb-2 flex items-center justify-between">
@@ -274,7 +274,7 @@ export function SitesTab() {
       {q.isLoading ? <Loading /> : q.error || !q.data ? <ErrorBox error={q.error} /> : !q.data.length ? (
         <Empty icon={<Building2 className="size-7" />} title={tr('لسا ما في مواقع شغل')} text={tr('ضيف الأماكن اللي بيشتغلوا فيها موظفينك: فندق، مكتب، بناية، بيت عميل.')} />
       ) : (
-        <div className="grid gap-2.5 lg:grid-cols-2">
+        <div className="grid grid-cols-1 gap-2.5 lg:grid-cols-2">
           {q.data.map((s) => (
             <button key={s.id} type="button" disabled={me.readOnly} onClick={() => setEdit({ site: s })} className={cx('card card-hover group flex w-full items-center gap-3 p-3.5 text-start', !s.active && 'opacity-60')}>
               <span className="icon-pop grid size-11 shrink-0 place-items-center rounded-2xl bg-brand-50 text-brand-600 group-hover:scale-110"><Building2 className="size-5" /></span>

@@ -1,0 +1,62 @@
+{
+  "ar": [
+    {
+      "q": "كيف بيساعدني نيفو سمارت؟",
+      "src": "/videos/ar-v1-help.mp4",
+      "poster": "/videos/ar-v1-help.jpg",
+      "dur": "0:44",
+      "tall": true
+    },
+    {
+      "q": "كيف بسجّل شركتي وببلّش؟",
+      "src": "/videos/ar-v2-signup.mp4",
+      "poster": "/videos/ar-v2-signup.jpg",
+      "dur": "0:41",
+      "tall": true
+    },
+    {
+      "q": "كيف بكتب فاتورة عادية وفاتورة إلكترونية؟",
+      "src": "/videos/ar-v3-invoice.mp4",
+      "poster": "/videos/ar-v3-invoice.jpg",
+      "dur": "0:39",
+      "tall": true
+    },
+    {
+      "q": "كيف بحفظ إيصالاتي ومصاريفي؟",
+      "src": "/videos/ar-v4-receipts.mp4",
+      "poster": "/videos/ar-v4-receipts.jpg",
+      "dur": "0:39",
+      "tall": true
+    },
+    {
+      "q": "كيف بعرف ربحي وخسارتي؟",
+      "src": "/videos/ar-v5-profit.mp4",
+      "poster": "/videos/ar-v5-profit.jpg",
+      "dur": "0:40",
+      "tall": true
+    },
+    {
+      "q": "كيف ببعت الشهر للمحاسب وبعطيه دخول للبرنامج؟",
+      "src": "/videos/ar-v6-accountant.mp4",
+      "poster": "/videos/ar-v6-accountant.jpg",
+      "dur": "0:41",
+      "tall": true
+    },
+    {
+      "q": "كيف بضيف الموظفين؟",
+      "src": "/videos/ar-v7-staff.mp4",
+      "poster": "/videos/ar-v7-staff.jpg",
+      "dur": "0:37",
+      "tall": true
+    },
+    {
+      "q": "كيف بسجّل دوام العمال بموقع الشغل؟",
+      "src": "/videos/ar-v8-time.mp4",
+      "poster": "/videos/ar-v8-time.jpg",
+      "dur": "0:41",
+      "tall": true
+    }
+  ],
+  "de": [],
+  "en": []
+}

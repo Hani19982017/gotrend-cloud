@@ -5,9 +5,10 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   AlarmClock, ArrowLeft, BellRing, Camera, Check, Database, EyeOff, FileCode2, FileSpreadsheet, FileX2, History, Lock, Mail, Menu, Package,
-  PackageCheck, Percent, Plus, Receipt, Repeat, ScrollText, Server, ShieldCheck, Smartphone, Sparkles, Timer, Users, Wallet, X, Home, LogIn, Minus,
+  PackageCheck, Percent, Play, Plus, Receipt, Repeat, ScrollText, Server, ShieldCheck, Smartphone, Sparkles, Timer, Users, Wallet, X, Home, LogIn, Minus,
 } from 'lucide-react';
 import all from '../landing/content.json';
+import videos from '../landing/videos.json';
 import '../landing/landing.css';
 import { BrandLogo } from '../components/Brand';
 import { lang as appLang } from '../lib/i18n';
@@ -114,9 +115,39 @@ function Countdown({ c }: { c: Content['einvoice'] }) {
   );
 }
 
+type Video = { q: string; src: string; poster: string; dur: string; tall?: boolean };
+
+/** A question and the short video that answers it. The video file is only fetched once the visitor presses play. */
+function VideoCard({ v, play, delay }: { v: Video; play: string; delay: number }) {
+  const [on, setOn] = useState(false);
+  // one video at a time: starting this one pauses any other on the page
+  const solo = (e: React.SyntheticEvent<HTMLVideoElement>) => document.querySelectorAll('#videos video').forEach((x) => { if (x !== e.currentTarget) (x as HTMLVideoElement).pause(); });
+  return (
+    <article className={`lp-card lp-reveal flex flex-col overflow-hidden ${v.tall ? 'w-[74%] shrink-0 snap-center sm:w-auto' : ''}`} style={{ ['--rd' as string]: `${delay}ms` }}>
+      <h3 className={`lp-hover flex items-center gap-3 font-bold text-brand-900 ${v.tall ? 'min-h-[4.75rem] px-4 pt-4 text-[1.05rem] leading-snug' : 'px-5 pt-5 text-[1.25rem] sm:px-6'}`}>
+        <span className={`lp-icon shrink-0 bg-brand-50 text-brand-600 ${v.tall ? 'size-9' : 'size-11'}`}><Play className={v.tall ? 'size-4' : 'size-5'} /></span>{v.q}
+      </h3>
+      <div className={`relative overflow-hidden rounded-2xl bg-slate-900 ${v.tall ? 'm-3 mt-auto aspect-[9/16]' : 'm-4 aspect-video sm:m-5'}`}>
+        {on ? (
+          <video className="size-full" src={v.src} poster={v.poster} controls autoPlay playsInline preload="auto" onPlay={solo} />
+        ) : (
+          <button type="button" onClick={() => setOn(true)} aria-label={`${play}: ${v.q}`} className="group absolute inset-0 size-full">
+            <img src={v.poster} alt="" loading="lazy" decoding="async" className="size-full object-cover" />
+            <span className="absolute inset-0 bg-slate-900/15 transition group-hover:bg-slate-900/5" />
+            <span className={`absolute left-1/2 top-1/2 flex -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full bg-white text-brand-600 shadow-xl transition group-hover:scale-110 ${v.tall ? 'size-16' : 'size-20'}`}><Play className={`translate-x-0.5 fill-current ${v.tall ? 'size-7' : 'size-9'}`} /></span>
+            <span className="absolute bottom-3 end-3 rounded-full bg-slate-900/75 px-3 py-1 text-sm font-semibold text-white" dir="ltr">{v.dur}</span>
+          </button>
+        )}
+      </div>
+    </article>
+  );
+}
+
 export default function Landing({ state }: { state?: AuthState }) {
   const L = useMemo(landingLang, []);
   const c = all[L] as Content;
+  // short videos, each under the question it answers; only the ones recorded in this language
+  const vids = (videos as Record<string, Video[]>)[L] || [];
   const rtl = L === 'ar';
   const flags = state?.flags;
   const price = flags?.price || '99 €';
@@ -307,6 +338,26 @@ export default function Landing({ state }: { state?: AuthState }) {
             </div>
           </div>
         </section>
+
+        {/* ───────── short videos: a question, and under it the video that answers it ───────── */}
+        {vids.length > 0 && (
+          <section id="videos" className="bg-white">
+            <div className="mx-auto max-w-6xl px-4 py-16 sm:px-6 lg:py-24">
+              <h2 className="lp-reveal text-center text-3xl font-bold text-brand-900 sm:text-4xl">{c.videos.title}</h2>
+              <p className="lp-reveal mx-auto mt-3 max-w-2xl text-center text-lg text-slate-600">{c.videos.sub}</p>
+              {vids.some((v) => v.tall) ? (
+                // upright videos (phone format): a row to swipe on phones, a grid from tablets up
+                <div className="-mx-4 mt-10 flex snap-x snap-mandatory gap-4 overflow-x-auto px-4 pb-4 [scrollbar-width:none] sm:mx-0 sm:grid sm:grid-cols-2 sm:gap-5 sm:overflow-visible sm:px-0 sm:pb-0 lg:grid-cols-4 [&::-webkit-scrollbar]:hidden">
+                  {vids.map((v, i) => <VideoCard key={v.src} v={v} play={c.videos.play} delay={(i % 4) * 90} />)}
+                </div>
+              ) : (
+                <div className={`mt-10 grid gap-6 ${vids.length > 1 ? 'lg:grid-cols-2' : 'mx-auto max-w-3xl'}`}>
+                  {vids.map((v, i) => <VideoCard key={v.src} v={v} play={c.videos.play} delay={(i % 2) * 100} />)}
+                </div>
+              )}
+            </div>
+          </section>
+        )}
 
         {/* ───────── the app, screen by screen ───────── */}
         <section className="mx-auto max-w-6xl space-y-16 px-4 py-16 sm:px-6 lg:space-y-28 lg:py-24">

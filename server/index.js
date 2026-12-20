@@ -211,6 +211,8 @@ if (fs.existsSync(DIST)) {
       if (p.includes(`${path.sep}assets${path.sep}`)) res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
       // the logo's pictures (start screen, loading): a new logo gets new file names
       else if (p.includes(`${path.sep}brand${path.sep}`)) res.setHeader('Cache-Control', 'public, max-age=2592000');
+      // the short videos of the front page: big files, and a changed video gets a new file name
+      else if (p.includes(`${path.sep}videos${path.sep}`)) res.setHeader('Cache-Control', 'public, max-age=2592000');
       else res.setHeader('Cache-Control', 'no-cache');
     },
   }));

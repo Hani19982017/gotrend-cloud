@@ -132,6 +132,11 @@
         }
       ]
     },
+    "videos": {
+      "title": "NIVO SMART in Aktion",
+      "sub": "Kurze Videos – jedes beantwortet eine Frage.",
+      "play": "Video abspielen"
+    },
     "showcase": [
       {
         "id": "month",
@@ -550,6 +555,11 @@
         }
       ]
     },
+    "videos": {
+      "title": "شوف البرنامج وهو شغّال",
+      "sub": "فيديوهات قصيرة، كل واحد بيجاوب على سؤال.",
+      "play": "شغّل الفيديو"
+    },
     "showcase": [
       {
         "id": "month",
@@ -967,6 +977,11 @@
           "text": "Record cash properly, keep staff files and store payslips."
         }
       ]
+    },
+    "videos": {
+      "title": "See NIVO SMART in action",
+      "sub": "Short videos – each one answers one question.",
+      "play": "Play video"
     },
     "showcase": [
       {
